@@ -1,0 +1,97 @@
+package com.sundayroom.app.data
+
+enum class PlaylistLanguage {
+    ENGLISH,
+    SPANISH,
+    FOREIGN,
+    UNKNOWN
+}
+
+enum class PlaylistLanguageMode {
+    ALL,
+    ENGLISH,
+    SPANISH,
+    ENGLISH_OR_SPANISH,
+    ENGLISH_OR_SUBTITLED_FOREIGN
+}
+
+enum class PlaylistSort {
+    SOURCE_ORDER,
+    NAME,
+    GROUP_THEN_NAME
+}
+
+data class PlaylistRules(
+    val languageMode: PlaylistLanguageMode = PlaylistLanguageMode.ALL,
+    val excludeAdult: Boolean = true,
+    val deduplicate: Boolean = true,
+    val sort: PlaylistSort = PlaylistSort.SOURCE_ORDER
+)
+
+object PlaylistRulesEngine {
+    fun resolve(
+        records: List<ProviderChannelRecord>,
+        customizations: Map<StableContentId, ChannelCustomization>,
+        rules: PlaylistRules = PlaylistRules()
+    ): List<ResolvedChannel> {
+        val resolved = records.asSequence()
+            .map { record -> record to customizations[record.contentId] }
+            .filter { (record, customization) ->
+                customization?.hidden != true &&
+                    (!rules.excludeAdult || !record.isAdult) &&
+                    languageMatches(record, rules.languageMode)
+            }
+            .map { (record, customization) ->
+                ResolvedCandidate(
+                    dedupeKey = dedupeKey(record),
+                    channel = ResolvedChannel(
+                        contentId = record.contentId,
+                        providerId = record.providerId,
+                        sourceId = record.sourceId,
+                        name = customization?.customName?.trim().takeUnless { it.isNullOrBlank() } ?: record.name,
+                        group = customization?.customGroup?.trim().takeUnless { it.isNullOrBlank() } ?: record.group,
+                        logoUrl = customization?.customLogoUrl?.trim().takeUnless { it.isNullOrBlank() } ?: record.logoUrl,
+                        guideChannelId = customization?.guideChannelId?.trim().takeUnless { it.isNullOrBlank() }
+                            ?: record.guideChannelId,
+                        language = record.language,
+                        favorite = customization?.favorite == true
+                    )
+                )
+            }
+            .let { sequence ->
+                if (rules.deduplicate) sequence.distinctBy { it.dedupeKey } else sequence
+            }
+            .map { it.channel }
+            .toList()
+
+        return when (rules.sort) {
+            PlaylistSort.SOURCE_ORDER -> resolved
+            PlaylistSort.NAME -> resolved.sortedBy { it.name.lowercase() }
+            PlaylistSort.GROUP_THEN_NAME -> resolved.sortedWith(
+                compareBy<ResolvedChannel> { it.group.lowercase() }
+                    .thenBy { it.name.lowercase() }
+            )
+        }
+    }
+
+    private fun languageMatches(record: ProviderChannelRecord, mode: PlaylistLanguageMode): Boolean = when (mode) {
+        PlaylistLanguageMode.ALL -> true
+        PlaylistLanguageMode.ENGLISH -> record.language == PlaylistLanguage.ENGLISH
+        PlaylistLanguageMode.SPANISH -> record.language == PlaylistLanguage.SPANISH
+        PlaylistLanguageMode.ENGLISH_OR_SPANISH -> record.language in setOf(
+            PlaylistLanguage.ENGLISH,
+            PlaylistLanguage.SPANISH
+        )
+        PlaylistLanguageMode.ENGLISH_OR_SUBTITLED_FOREIGN ->
+            record.language == PlaylistLanguage.ENGLISH ||
+                (record.language == PlaylistLanguage.FOREIGN && record.hasEnglishSubtitles)
+    }
+
+    private fun dedupeKey(record: ProviderChannelRecord): String =
+        "${record.name.trim().lowercase()}|${record.group.trim().lowercase()}"
+
+    private data class ResolvedCandidate(
+        val dedupeKey: String,
+        val channel: ResolvedChannel
+    )
+}

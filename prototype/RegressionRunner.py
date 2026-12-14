@@ -1,0 +1,110 @@
+"""Run the credential-safe Sunday Room regression checks as one report."""
+import argparse
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PYTHON = Path(sys.executable)
+
+
+def _run(name: str, command: list[str], timeout: int = 120, environment: dict | None = None) -> dict:
+    try:
+        result = subprocess.run(
+            command,
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            env=environment,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return {"name": name, "ok": False, "exit_code": 2, "error": type(error).__name__}
+    return {
+        "name": name,
+        "ok": result.returncode == 0,
+        "exit_code": result.returncode,
+    }
+
+
+def _tool(name: str, script: str, args: list[str], timeout: int = 120) -> dict:
+    command = [str(PYTHON), str(ROOT / "prototype" / script), *args]
+    result = _run(name, command, timeout=timeout)
+    if result["ok"]:
+        result["summary"] = "passed"
+    return result
+
+
+def _android_environment() -> dict[str, str]:
+    environment = os.environ.copy()
+    if environment.get("JAVA_HOME"):
+        return environment
+    toolchain_root = ROOT / "work" / "android-toolchain" / "jdk"
+    candidates = sorted(
+        path for path in toolchain_root.glob("*")
+        if (path / "bin" / "java.exe").exists() or (path / "bin" / "java").exists()
+    )
+    if candidates:
+        java_home = candidates[-1]
+        environment["JAVA_HOME"] = str(java_home)
+        environment["PATH"] = str(java_home / "bin") + os.pathsep + environment.get("PATH", "")
+    return environment
+
+
+def run_regression(adb: str | None = None, skip_android: bool = False) -> dict:
+    test_environment = os.environ.copy()
+    test_environment["SUNDAY_ROOM_REGRESSION"] = "1"
+    checks = [
+        _run("prototype_tests", [str(PYTHON), "-m", "unittest", "discover", "-s", "prototype", "-p", "test_*.py"], environment=test_environment),
+        _tool("remote_control", "RemoteControlSimulator.py", ["--repeat", "5", "--json"]),
+        _tool("playback_inspector", "PlaybackInspector.py", ["--fixture", "prototype/playback_inspector_fixture.json", "--json"]),
+        _tool("playback_timeline_inspector", "PlaybackTimelineInspector.py", ["--timeline", "prototype/playback_timeline_fixture.txt", "--json"]),
+        _tool("playback_quality_comparator", "PlaybackQualityComparator.py", ["--baseline", "prototype/playback_timeline_fixture.txt", "--candidate", "prototype/playback_timeline_candidate_fixture.txt", "--json"]),
+        _tool("network_simulator", "NetworkSimulator.py", ["--fixture", "prototype/network_simulator_fixture.json", "--json"]),
+        _tool("cloud_sync_tester", "CloudSyncTester.py", ["--fixture", "prototype/cloud_sync_tester_fixture.json", "--json"]),
+    ]
+    if not skip_android:
+        gradle = ROOT / "gradlew.bat"
+        result = _run(
+            "android_unit_tests",
+            [str(gradle), "testDebugUnitTest", "--no-daemon", "--console=plain"],
+            environment=_android_environment(),
+        )
+        checks.append(result)
+    if adb:
+        checks.append(_tool("shield_smoke", "Doctor.py", ["shield", "--adb", adb, "--json"]))
+        checks.append(
+            _tool(
+                "shield_journey",
+                "ShieldJourney.py",
+                ["--adb", adb, "--cycles", "5", "--json"],
+                timeout=360,
+            )
+        )
+    return {
+        "ok": all(check["ok"] for check in checks),
+        "checks": checks,
+        "check_count": len(checks),
+        "passed": sum(check["ok"] for check in checks),
+        "failed": sum(not check["ok"] for check in checks),
+        "redacted": True,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--adb", help="Optional ADB executable for the redacted Shield smoke.")
+    parser.add_argument("--skip-android", action="store_true", help="Skip the Gradle unit-test check.")
+    parser.add_argument("--json", action="store_true", help="Print compact machine-readable output.")
+    args = parser.parse_args()
+    report = run_regression(args.adb, args.skip_android)
+    print(json.dumps(report, separators=(",", ":") if args.json else None, sort_keys=True))
+    return 0 if report["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

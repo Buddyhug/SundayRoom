@@ -1,0 +1,96 @@
+# Sunday Room architecture
+
+## Status
+
+This is the architecture checkpoint for the Shield alpha and the approved Cloud and Playlist Studio expansion. The current release remains an Android TV/Kotlin/Media3 application. Cloud, web, Apple, and mobile clients are planned boundaries, not playback dependencies.
+
+## Boundaries
+
+```text
+Platform UI and input
+        |
+Playback session (one Media3 player on Shield)
+        |
+Platform-independent domain models and rules
+        |
+Local-first repositories and encrypted credential adapters
+        |
+Optional sync transport and versioned cloud API
+```
+
+- **Playback.** A device owns its player, provider connection, buffering policy, and current stream. Cloud never relays television streams in the initial design.
+- **PC companion.** The optional Windows home server can host the phone companion, Playlist Studio, and token-protected playback metadata on the LAN. Its bounded metadata store can persist across restarts, but it does not proxy live streams, receive provider credentials, or become a prerequisite for Shield playback. See `docs/Companion-Server.md` for the local deployment contract.
+- **Provider data.** A refresh produces an immutable provider snapshot: source ID, channel metadata, guide ID, language hints, artwork, and source revision. Provider rows are replaceable.
+- **Provider sources.** `ProviderSourceRecord` and `ProviderSourceCatalog` identify M3U and Xtream inputs without serializing passwords, playlist URLs, or playback URLs. Multiple snapshots can be merged through `ProviderSourceResolver` before the existing customization and rules engine runs.
+- **User data.** Favorites, names, groups, logos, guide overrides, hidden flags, rules, watch state, watchlists, progress, and history resets are separate records keyed by stable content IDs. A provider refresh must not erase them.
+- **Stable IDs.** New domain IDs use `sr1:<kind>:<provider>:<source>`. They are derived from provider/source identifiers and never from a credential-bearing playback URL.
+- **Local-first.** Reads and playback work from the local store when offline. Sync is a background enhancement. `LocalStateDatabase` and `SqliteStringRepository` now persist non-sensitive watch state, favorites, guide mappings, playlist cache, guide cache, provider library cache snapshots, migrated non-secret UI/provider metadata, and the durable local sync queue with one-way migrations. Playlist, guide, migrated preference, and queue reads prefer SQLite, convert legacy SharedPreferences values safely, and retain old files/preferences as rollback fallbacks while the migration is exercised. The backup codec accepts exactly one validated watch-state record, rejects malformed rows and URLs, and never touches provider credentials. Provider cache snapshots and sync queue payloads contain catalog metadata and provider identifiers only; passwords, session tokens, and authorized playback URLs remain outside the cache. The external provider-library file remains a mirrored fallback for Shield storage until its retirement is tested.
+- **Platforms.** Pure data, rules, repository interfaces, and sync contracts avoid Android UI and Media3 types. Each client can use its native player and focus/navigation model.
+
+## Provider connection capacity
+
+- Xtream account metadata is read from `user_info.active_cons` and `user_info.max_connections` without storing either credential-bearing URLs or passwords in the status model.
+- Before a user-initiated Xtream channel switch, SundayRoom refreshes the account status. Selecting the already-playing stream does not open another connection.
+- If the provider reports capacity is full and Sunday Room has no known current app-owned stream, the requested channel is skipped and the current playback is preserved. If the current app-owned stream is the only connection Sunday Room can safely interrupt, the Shield asks for confirmation before switching and reuses the same Media3 player.
+- Automatic RedZone failover is allowed to recover the current player without a second confirmation. Unknown or unlimited provider limits remain permissive because M3U providers do not expose a standard connection-count API; playback errors remain the final authority.
+
+## Sync and deletion semantics
+
+The first contract is `sundayroom.v1`, implemented as pure Kotlin types in `data/SyncContracts.kt`.
+
+- Changes carry a profile, entity type, entity ID, revision, timestamp, device ID, and optional payload.
+- A higher revision wins; timestamp and device ID provide deterministic tie-breakers. Equal-version tombstones win over live data so a delete cannot be resurrected by a stale device.
+- Deletes are tombstones until the server and every active local replica have acknowledged them.
+- History resets are explicit markers with a scope and cutoff timestamp. Items at or before the cutoff are suppressed; later activity remains visible.
+- `OfflineSyncQueue` is the platform-independent merge seam: it holds local entity changes and reset markers, converges remote pages with the same deterministic winner rules, advances an opaque cursor, and blocks new work after device revocation. `DurableOfflineSyncQueue` and `SqliteSyncQueueStorage` now persist that state locally. `RetryingSyncTransport` and `SyncQueueCoordinator` define bounded retry, pull-before-push ordering, server acknowledgements, and remote-page application without touching playback. `AuthenticatedSyncTransport` and `HttpSyncEndpoint` now define the credential-scoped `POST /api/v1/sync/pull` and `POST /api/v1/sync/push` boundary; an actual cloud service, token issuer, and server persistence remain later layers around this seam.
+- A sync transport must be retryable and idempotent. It must not be called by the player before starting playback.
+- Conflict results are shown as state, not silently merged into provider source data. The future Studio keeps an undo/version record for user rule changes.
+
+## Security and storage
+
+- Xtream and provider passwords remain in a platform secure store. The Android implementation uses Android Keystore; the portable interface accepts credentials only in memory and exposes no serialization method.
+- Sync payloads contain provider references and customizations, not passwords, raw authorized stream URLs, or provider session tokens.
+- The HTTP sync adapter accepts only an HTTP(S) base URL without embedded credentials, sends access tokens only in an in-memory Authorization header, uses bounded timeouts, disables redirects, and exposes status-only transport errors. Request and response bodies are never logged.
+- Cloud storage is for metadata, preferences, playlist source information, rules, backups, and device/profile state. Stream URLs are resolved locally from a secure provider session.
+- Backups must be encrypted before upload and revocable per device. Device removal invalidates its sync token and queued uploads.
+- The local companion returns a device token once during pairing and stores only a credential digest; revocation blocks catalog reads immediately. The current HTTP service is LAN-only and not an Internet-facing cloud deployment.
+- Self-hosting is a transport/storage deployment option behind the same versioned API, not a second domain model.
+
+## Captions and AI translation
+
+Caption processing is a separate, optional track-selection service. It must never be required to start or maintain live playback.
+
+- Prefer embedded Media3 caption tracks first, then a matching OpenSubtitles.com track, then an explicitly enabled translation processor.
+- Dutch (`nl`) to English (`en`) is supported by the portable policy contract. Spanish (`es`) to English (`en`) remains supported as the existing content-language path. Additional pairs are data-driven and require their own quality tests.
+- The user must opt in to AI translation. Embedded or provider captions win over generated captions; generated text must carry timestamps, source language, target language, and translation provenance.
+- Prefer local/open-source Whisper-compatible processing for downloaded or short local media when device capacity allows. A remote provider such as Gemini may be evaluated for bounded live translation, but it requires a user key, a budget/latency cap, and a disclosure that audio or captions leave the device.
+- Gemini, OpenAI, and OpenSubtitles AI are interchangeable future adapters, not hard-coded dependencies. Do not add a paid service or API key to the Shield milestone without approval.
+- Android maps captions to Media3 tracks. Future Apple clients use native AVFoundation/AVPlayerItem caption selection; voice commands use Apple App Intents/Siri integration rather than treating Siri as a general subtitle API.
+
+Fantasy play events use a provider-neutral normalized event contract with stable event and player IDs plus explicit scoring rules. Matchup totals alone never create recap plays; an approved provider event adapter must supply the event feed before connected scoring is shown.
+
+## External integration boundaries
+
+The roadmap uses provider adapters behind versioned interfaces. TMDB and TVmaze are metadata sources; Trakt and SIMKL are optional watch-state authorities; Yahoo Fantasy and SportsDataIO are sports-data adapters; Supabase is a future sync/storage transport; Gemini/OpenAI are optional AI adapters. None may become a prerequisite for local playback, and all credentials remain outside source control and sync payloads.
+
+## Current implementation conflicts and contained migrations
+
+1. `PlaylistChannel` currently combines source metadata and a playback URL because the Shield parser/player needs a convenient runtime object. New cloud-facing models use `ProviderChannelRecord` plus `ChannelCustomization`; migrate the Android cache at the SQLite checkpoint rather than destabilizing current playback.
+2. Some local state still lives in preference-backed stores. Keep the interfaces stable, then add a SQLite implementation with a one-way migration and rollback export.
+3. Xtream parsing currently builds authorized URLs in memory for Media3. Keep that path for the Shield, but do not place those URLs in sync DTOs or cloud backups.
+4. `PlatformCapabilityMatrix` correctly marks Apple TV, mobile, and web as future clients. Do not turn it into a shared UI layer; share contracts and rules only.
+5. Smart failover, multi-provider consolidation, cloud auth, and web editing remain later checkpoints. They must not be smuggled into the one-player Shield acceptance flow.
+
+## Integration checkpoints
+
+| Checkpoint | Gate | Result |
+|---|---|---|
+| A - current Shield alpha | Game Day, one player, guide no-retune, M3U/Xtream/XMLTV, local state, and stable contract tests pass | Continue native Kotlin/Media3 |
+| B - local data foundation | SQLite schema, migration/export, provider snapshot/customization separation, offline restart, and tombstone tests pass | Begin cloud evaluation |
+| C - Cloud foundation | Auth, household profiles, device pairing/revocation, encrypted backup, pull/push sync, offline reconciliation, and self-host transport tests pass | Begin Playlist Studio |
+| D - Playlist Studio | Refresh re-applies rules, bulk edits are versioned/undoable, private exports are revocable, and source failover is observable | Add web administration |
+| E - client expansion | Contract conformance and native playback tests pass on Android mobile, Apple TV, and web companion | Add platform-specific clients |
+
+## Couchside review
+
+The installed `com.buddyhug.couchside` Shield build and its public project were reviewed for product lessons. Useful patterns to carry forward are source-first navigation, category shelves, an explicit source selector, clear pairing/connection status, and local-first operation. SundayRoom will borrow those interaction principles only; it will not copy code, branding, assets, or license-dependent implementation. Couchside remains a separate product and is not a SundayRoom runtime dependency.

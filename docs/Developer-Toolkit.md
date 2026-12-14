@@ -1,0 +1,83 @@
+# SundayRoom developer toolkit
+
+This toolkit improves diagnostics and regression coverage without becoming part of the playback runtime. It must use fixtures or explicitly authorized streams, redact credentials and playback URLs, and never relay television streams through a diagnostic service.
+
+## Immediate tools
+
+| Tool | Status | Use and boundary |
+|---|---|---|
+| Google Android CLI | Installed, `1.1.17205650` | Official Windows CLI for SDK, device, UI, and journey operations. `android init --no-metrics` completed and installed the Android CLI skill resources. The optional Codex plugin commands still depend on the current Codex CLI/plugin support and were not assumed installed. |
+| ADB | Working from the bundled SDK | The project already has Platform Tools and uses the connected Shield. Keep the bundled path or add it to the developer PATH; do not add a second SDK until needed. |
+| FFmpeg/FFprobe | Installed, `9.1` | Gyan Windows build used for stream and media diagnostics only. It is a third-party binary distribution, not an Android runtime dependency. |
+| GitHub Actions | Available through repository workflows | Add CI after focused local tests are stable. Requires a GitHub repository and permission to configure Actions; no provider credentials belong in workflow logs. |
+| GitHub MCP, Context7 MCP | Not configured in this Codex environment | Connect only when the user or organization authorizes the relevant app/MCP. Prefer official documentation and pin versions in automation. |
+| Playwright MCP | Not configured as a dedicated MCP | Browser automation can use the available browser tooling when needed. Keep end-to-end web tests separate from the Shield APK. |
+| Figma MCP | Not configured | Useful only when a maintained design file is supplied; do not add it as a build dependency. |
+
+The Android CLI's official Codex plugin can be evaluated with `codex plugin marketplace add android/android-cli-plugin` and `codex plugin add android-cli@android-cli-plugin` when the local Codex CLI supports those commands. Installation is intentionally separate from the app repository.
+
+## Future tools and authorization gates
+
+- **Supabase MCP:** evaluate at the Cloud checkpoint after SQLite, migrations, and offline conflict tests. Requires a project, least-privilege keys, and an explicit decision between hosted and self-hosted deployment.
+- **Sentry MCP:** add after playback diagnostics have stable redaction and event schemas. Requires an organization/project authorization and a DSN; never attach stream URLs or credentials to events.
+- **Apple/Xcode MCP:** evaluate only on macOS with Xcode and Apple signing access. The Windows Shield build does not require it.
+- **Gemini API:** optional remote subtitle/search provider after local/open-source processing is measured. Requires a user-supplied key, per-profile opt-in, a budget cap, and a clear data-processing disclosure. Do not put the key in the APK.
+- **OpenAI API and OpenSubtitles AI translation:** optional alternatives, not defaults. They require separate keys/credits and explicit approval before paid use.
+
+## Toolkit sequence
+
+### Stream Doctor
+
+Use FFprobe/FFmpeg to inspect authorized HLS, MPEG-TS, codecs, bitrate, segment timing, audio/caption tracks, stalls, and failover candidates. Redact query strings and provider host credentials in every report.
+
+Run `py prototype/Doctor.py stream --fixture path/to/fixture.ts --json` for a local fixture. For an authorized live test, pipe the URL instead of putting it in shell history: `Get-Content secret-url.txt | py prototype/Doctor.py stream --url-stdin --json`. Reports contain only the target host and media diagnostics.
+
+### Playlist Doctor
+
+Validate M3U, Xtream, and XMLTV files for parse errors, stable identifiers, duplicate channels, language/category flags, adult filtering, EPG mappings, missing logos, and refresh-safe customization overlays.
+
+Run `py prototype/Doctor.py playlist app/src/main/assets/sample.m3u --xmltv app/src/main/assets/sample.xmltv --json` for the included fixtures. Provider URLs are never printed.
+
+### Playlist Studio local alpha
+
+Start `py prototype/Start_Sunday_Room.py` and open its printed `/studio` URL. The browser editor keeps provider rows separate from custom names, groups, guide IDs, hidden flags, and favorites; refreshes with the same source label reapply those overlays. Export remains a local download. Cloud accounts, shared household state, private hosted exports, and automatic source refresh remain later gates.
+
+### Remote Control Simulator
+
+Implemented as a credential-safe fixture state machine in `prototype/RemoteControlSimulator.py`. Run `py prototype/RemoteControlSimulator.py --repeat 5 --json` to verify matchup-card expansion, guide no-retune browsing, one explicit guide tune, one provider connection, stable Media3 identity, and restored broadcast-card focus. The fixture contract is intentionally separate from live ADB/UI automation; attach the future Android CLI journey only after the deterministic contract is green.
+
+### Network Simulator
+
+Implemented as a credential-safe deterministic scenario runner in `prototype/NetworkSimulator.py`. Run `py prototype/NetworkSimulator.py --fixture prototype/network_simulator_fixture.json --json` to exercise delayed guide responses, loss and retry, disconnect preservation, HTTP refresh errors, slow responses, and stale generation handling. It must never require real provider credentials or provider URLs. The scenarios validate the same one-player/one-connection boundary used by the Shield app; a future local HTTP fixture server can feed these events through the Android CLI journey.
+
+### Playback Inspector
+
+Implemented as a redacted fixture inspector in `prototype/PlaybackInspector.py`. Run `py prototype/PlaybackInspector.py --fixture prototype/playback_inspector_fixture.json --json` to report Media3-style player identity, buffer durations, load errors, track selection, tune timing, failover attempts, and connection count. It flags player restarts, multiple provider connections, layout retunes, and invalid timings without printing URLs or credentials. A future ADB journey can feed the same schema from the Shield's existing Stream info surface.
+
+### Playback timeline recorder
+
+Implemented in the Android app as a bounded `PlaybackTimelineRecorder`. It keeps recent monotonic state, ready, first-frame, recovery, stall, error, and failover events for the single Media3 player, stamps the active buffer-profile key, sanitizes fields at capture time, and exports a versioned tab-delimited report from the expanded Game Day sidebar. The export contains relative timing and playback diagnostics only; it never includes channel URLs, query strings, credentials, or session tokens.
+
+`prototype/PlaybackTimelineInspector.py` summarizes an exported timeline without accepting provider data. Run `py prototype/PlaybackTimelineInspector.py --timeline path/to/sunday-room-playback-timeline.txt --json` to compare first-ready time, first-frame time, stalls, recoveries, errors, failovers, and buffer reserve by attempt. The fixture is included in the local regression suite.
+
+`prototype/PlaybackQualityComparator.py` compares a redacted `Balanced` export with one candidate using explicit startup, stall, error, failover, and player-identity gates. A passing report says only `candidate_eligible_for_manual_shield_review`; it never changes the Android default. A failing report says `keep_balanced`.
+
+### Cloud Sync Tester
+
+Implemented as a local-only contract tester in `prototype/CloudSyncTester.py`. Run `py prototype/CloudSyncTester.py --fixture prototype/cloud_sync_tester_fixture.json --json` to replay offline conflicts, equal-version tombstones, history resets, device revocation, and credential-boundary checks against `sundayroom.v1`. The Android `HttpSyncEndpoint` now adds a separately tested pull/push envelope boundary with status classification, but no Supabase or hosted cloud service is selected or contacted.
+
+### Automated Regression Tester
+
+The first local runner is implemented as `prototype/RegressionRunner.py`. Run `py prototype/RegressionRunner.py --skip-android --json` for the deterministic tools, add `--adb path/to/adb.exe` for the redacted Shield smoke and five-cycle physical journey, and omit `--skip-android` for Android unit tests. When `JAVA_HOME` is unset, the runner uses the bundled JDK under `work/android-toolchain/jdk` when present. It reports exit status only, never raw command output or provider data. The repository workflow at `.github/workflows/regression.yml` runs the fixture suite and Android build on GitHub-hosted Windows runners; physical ADB coverage remains a local release gate because hosted runners cannot reach the Shield.
+
+The current Shield smoke seam is `py prototype/Doctor.py shield --adb path/to/adb.exe --json`; it checks device readiness, package visibility, and Game Day launch without dumping logcat or provider data.
+
+The physical remote journey is `py prototype/ShieldJourney.py --adb path/to/adb.exe --cycles 5 --json`. It launches the installed APK, expands the focused matchup player, opens the guide, browses without selecting, selects one different guide cell, presses Back, and verifies card focus and the Media3 surface return. Reports contain only pass/fail checks and redaction metadata.
+
+## Recommended gates
+
+1. Build Stream Doctor and Playlist Doctor before optimizing buffering or multi-provider refresh.
+2. Build Remote Control Simulator and Playback Inspector before adding more TV surfaces.
+3. Build Network Simulator before declaring provider recovery reliable.
+4. Build Cloud Sync Tester before Supabase or another cloud transport.
+5. Add Automated Regression Tester to GitHub Actions after local and physical Shield flows are deterministic.

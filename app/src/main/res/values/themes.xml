@@ -1,0 +1,12 @@
+<resources>
+    <style name="Theme.SundayRoom" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:colorAccent">@color/room_lime</item>
+        <item name="android:navigationBarColor">@color/room_background</item>
+        <item name="android:statusBarColor">@color/room_background</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

@@ -1,17 +1,509 @@
-"""Start a private Sunday Room on your home Wi-Fi. Requires Python 3."""
+"""Start a private Sunday Room companion on the home network."""
+import argparse
+import hashlib
 import json
+import os
+import re
 import secrets
 import socket
 import threading
+import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import parse_qs, urlsplit
+
+from SyncService import SyncServiceError, SyncStore, sync_state_path
 
 HTML = Path(__file__).with_name('SundayRoom.html').read_bytes()
+STUDIO_HTML = Path(__file__).with_name('PlaylistStudio.html').read_bytes()
+SAMPLE_M3U = Path(__file__).parents[1].joinpath('app', 'src', 'main', 'assets', 'sample.m3u').read_bytes()
+SAMPLE_XMLTV = Path(__file__).parents[1].joinpath('app', 'src', 'main', 'assets', 'sample.xmltv').read_bytes()
 TOKEN = secrets.token_hex(16)
+SERVER_VERSION = '0.7.0'
+COMPANION_API_VERSION = 'sundayroom.v1'
+MAX_CATALOG_CHANNELS = 5_000
+MAX_CATALOG_BODY_BYTES = 2 * 1024 * 1024
+MAX_CATALOG_HISTORY = 20
 events = deque(maxlen=500)
 lock = threading.Lock()
+
+
+class CatalogConflict(Exception):
+    def __init__(self, current_revision):
+        super().__init__('catalog_conflict')
+        self.current_revision = current_revision
+
+
+class CatalogVersionNotFound(Exception):
+    pass
+
+FORBIDDEN_STATE_KEYS = {
+    'url', 'uri', 'password', 'token', 'access_token', 'username',
+    'playlist', 'stream', 'streamurl', 'playbackurl',
+}
+
+
+def json_bytes(payload):
+    return json.dumps(payload, separators=(',', ':')).encode('utf-8')
+
+
+def room_token_path():
+    return Path(os.environ.get('TEMP') or Path.home()) / 'sundayroom-room-token.txt'
+
+
+def room_link_path():
+    return Path(os.environ.get('TEMP') or Path.home()) / 'sundayroom-room-link.txt'
+
+
+def write_room_token():
+    path = room_token_path()
+    try:
+        path.write_text(TOKEN, encoding='utf-8')
+    except OSError:
+        return None
+    return path
+
+
+def write_room_link(host, port):
+    path = room_link_path()
+    try:
+        path.write_text(
+            f'http://{host}:{port}/?room={TOKEN}\n'
+            f'http://{host}:{port}/studio?room={TOKEN}\n',
+            encoding='utf-8',
+        )
+    except OSError:
+        return None
+    return path
+
+
+def default_state():
+    return {
+        'version': 1,
+        'updatedAtMs': 0,
+        'playback': {
+            'channel': 'NFL RedZone',
+            'isPlaying': False,
+            'positionMs': 0,
+        },
+        'catalog': default_catalog(),
+        'catalogHistory': [],
+        'devices': [],
+    }
+
+
+def default_catalog():
+    return {
+        'apiVersion': COMPANION_API_VERSION,
+        'revision': 0,
+        'sourceRevision': '',
+        'fetchedAtMs': 0,
+        'channels': [],
+    }
+
+
+def validate_playback_state(item):
+    if not isinstance(item, dict):
+        raise ValueError()
+    lowered_keys = {str(key).lower() for key in item}
+    if lowered_keys & FORBIDDEN_STATE_KEYS:
+        raise ValueError()
+    channel = item.get('channel', 'NFL RedZone')
+    is_playing = item.get('isPlaying', False)
+    position_ms = item.get('positionMs', 0)
+    if not isinstance(channel, str) or not 0 < len(channel.strip()) <= 120:
+        raise ValueError()
+    if not isinstance(is_playing, bool):
+        raise ValueError()
+    if isinstance(position_ms, bool) or not isinstance(position_ms, int) or not 0 <= position_ms <= 86_400_000:
+        raise ValueError()
+    return {
+        'channel': channel.strip(),
+        'isPlaying': is_playing,
+        'positionMs': position_ms,
+    }
+
+
+def stable_channel_id(provider_id, source_id):
+    def normalize(value):
+        return re.sub(r'[^a-z0-9._~-]+', '-', value.strip().lower()).strip('-') or 'unknown'
+
+    if '://' in provider_id or '://' in source_id:
+        raise ValueError()
+    return f'sr1:channel:{normalize(provider_id)}:{normalize(source_id)}'
+
+
+def validate_metadata_url(value):
+    if value is None or value == '':
+        return None
+    if not isinstance(value, str) or len(value) > 2_048:
+        raise ValueError()
+    parsed = urlsplit(value)
+    if parsed.scheme.lower() not in {'http', 'https'} or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError()
+    return value
+
+
+def validate_catalog_channel(item):
+    if not isinstance(item, dict):
+        raise ValueError()
+    allowed_keys = {
+        'contentId', 'providerId', 'sourceId', 'name', 'group', 'logoUrl',
+        'guideChannelId', 'language', 'hasEnglishSubtitles', 'isAdult',
+    }
+    if set(item) - allowed_keys:
+        raise ValueError()
+    provider_id = item.get('providerId')
+    source_id = item.get('sourceId')
+    name = item.get('name')
+    if not isinstance(provider_id, str) or not 0 < len(provider_id.strip()) <= 120:
+        raise ValueError()
+    if not isinstance(source_id, str) or not 0 < len(source_id.strip()) <= 240:
+        raise ValueError()
+    if not isinstance(name, str) or not 0 < len(name.strip()) <= 240:
+        raise ValueError()
+    group = item.get('group', 'Other')
+    if not isinstance(group, str) or not 0 < len(group.strip()) <= 120:
+        raise ValueError()
+    guide_id = item.get('guideChannelId')
+    if guide_id is not None and (not isinstance(guide_id, str) or len(guide_id) > 240):
+        raise ValueError()
+    language = item.get('language', 'UNKNOWN')
+    if not isinstance(language, str) or not 0 < len(language.strip()) <= 32:
+        raise ValueError()
+    has_subtitles = item.get('hasEnglishSubtitles', False)
+    is_adult = item.get('isAdult', False)
+    if not isinstance(has_subtitles, bool) or not isinstance(is_adult, bool):
+        raise ValueError()
+    content_id = item.get('contentId') or stable_channel_id(provider_id, source_id)
+    if not isinstance(content_id, str) or content_id != stable_channel_id(provider_id, source_id):
+        raise ValueError()
+    return {
+        'contentId': content_id,
+        'providerId': provider_id.strip(),
+        'sourceId': source_id.strip(),
+        'name': name.strip(),
+        'group': group.strip(),
+        'logoUrl': validate_metadata_url(item.get('logoUrl')),
+        'guideChannelId': guide_id.strip() if isinstance(guide_id, str) and guide_id.strip() else None,
+        'language': language.strip(),
+        'hasEnglishSubtitles': has_subtitles,
+        'isAdult': is_adult,
+    }
+
+
+def validate_catalog(item):
+    if not isinstance(item, dict):
+        raise ValueError()
+    if item.get('apiVersion', COMPANION_API_VERSION) != COMPANION_API_VERSION:
+        raise ValueError()
+    source_revision = item.get('sourceRevision', '')
+    fetched_at = item.get('fetchedAtMs', 0)
+    channels = item.get('channels', [])
+    if not isinstance(source_revision, str) or len(source_revision) > 240 or '://' in source_revision:
+        raise ValueError()
+    if isinstance(fetched_at, bool) or not isinstance(fetched_at, int) or fetched_at < 0:
+        raise ValueError()
+    if not isinstance(channels, list) or len(channels) > MAX_CATALOG_CHANNELS:
+        raise ValueError()
+    normalized = [validate_catalog_channel(channel) for channel in channels]
+    if len({channel['contentId'] for channel in normalized}) != len(normalized):
+        raise ValueError()
+    return {
+        'apiVersion': COMPANION_API_VERSION,
+        'revision': 0,
+        'sourceRevision': source_revision.strip(),
+        'fetchedAtMs': fetched_at,
+        'channels': normalized,
+    }
+
+
+def validate_catalog_history(items):
+    if not isinstance(items, list) or len(items) > MAX_CATALOG_HISTORY:
+        raise ValueError()
+    normalized = []
+    previous_revision = 0
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError()
+        revision = item.get('revision')
+        if isinstance(revision, bool) or not isinstance(revision, int) or revision < 1 or revision <= previous_revision:
+            raise ValueError()
+        catalog = validate_catalog(item)
+        catalog['revision'] = revision
+        normalized.append(catalog)
+        previous_revision = revision
+    return normalized
+
+
+def validate_devices(items):
+    if not isinstance(items, list) or len(items) > 32:
+        raise ValueError()
+    normalized = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError()
+        device_id = item.get('deviceId')
+        label = item.get('label')
+        digest = item.get('credentialDigest')
+        created_at = item.get('createdAtMs')
+        revoked_at = item.get('revokedAtMs')
+        if not isinstance(device_id, str) or not re.fullmatch(r'[A-Za-z0-9._-]{1,80}', device_id):
+            raise ValueError()
+        if not isinstance(label, str) or not 0 < len(label.strip()) <= 120:
+            raise ValueError()
+        if not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest):
+            raise ValueError()
+        if isinstance(created_at, bool) or not isinstance(created_at, int) or created_at < 0:
+            raise ValueError()
+        if revoked_at is not None and (isinstance(revoked_at, bool) or not isinstance(revoked_at, int) or revoked_at < 0):
+            raise ValueError()
+        normalized.append({
+            'deviceId': device_id,
+            'label': label.strip(),
+            'credentialDigest': digest,
+            'createdAtMs': created_at,
+            'revokedAtMs': revoked_at,
+        })
+    if len({device['deviceId'] for device in normalized}) != len(normalized):
+        raise ValueError()
+    return normalized
+
+
+def digest_device_token(token):
+    return hashlib.sha256(token.encode('utf-8')).hexdigest()
+
+
+class CompanionStore:
+    def __init__(self, path=None):
+        self.path = Path(path) if path else None
+        self.lock = threading.Lock()
+        self.state = self._load()
+
+    def snapshot(self):
+        with self.lock:
+            return self._public_snapshot()
+
+    def catalog_snapshot(self):
+        with self.lock:
+            return json.loads(json.dumps(self.state['catalog']))
+
+    def catalog_history_snapshot(self):
+        with self.lock:
+            return [
+                {
+                    'apiVersion': catalog['apiVersion'],
+                    'revision': catalog['revision'],
+                    'sourceRevision': catalog['sourceRevision'],
+                    'fetchedAtMs': catalog['fetchedAtMs'],
+                    'channelCount': len(catalog['channels']),
+                }
+                for catalog in reversed(self.state['catalogHistory'])
+            ]
+
+    def update_playback(self, playback):
+        validated = validate_playback_state(playback)
+        with self.lock:
+            self.state['version'] += 1
+            self.state['updatedAtMs'] = int(time.time() * 1000)
+            self.state['playback'] = validated
+            self._persist()
+            return self._public_snapshot()
+
+    def update_catalog(self, catalog, expected_revision=None):
+        validated = validate_catalog(catalog)
+        if expected_revision is not None and (
+            isinstance(expected_revision, bool)
+            or not isinstance(expected_revision, int)
+            or expected_revision < 0
+        ):
+            raise ValueError()
+        with self.lock:
+            current_revision = self.state['catalog']['revision']
+            if expected_revision is not None and expected_revision != current_revision:
+                raise CatalogConflict(current_revision)
+            return self._commit_catalog_locked(validated)
+
+    def restore_catalog(self, revision, expected_revision=None):
+        if isinstance(revision, bool) or not isinstance(revision, int) or revision < 1:
+            raise ValueError()
+        if expected_revision is not None and (
+            isinstance(expected_revision, bool)
+            or not isinstance(expected_revision, int)
+            or expected_revision < 0
+        ):
+            raise ValueError()
+        with self.lock:
+            current_revision = self.state['catalog']['revision']
+            if expected_revision is not None and expected_revision != current_revision:
+                raise CatalogConflict(current_revision)
+            target = next(
+                (catalog for catalog in self.state['catalogHistory'] if catalog['revision'] == revision),
+                None,
+            )
+            if target is None:
+                raise CatalogVersionNotFound()
+            return self._commit_catalog_locked(validate_catalog(target))
+
+    def _commit_catalog_locked(self, validated):
+        current = self.state['catalog']
+        if current['revision'] > 0:
+            self.state['catalogHistory'].append(json.loads(json.dumps(current)))
+            self.state['catalogHistory'] = self.state['catalogHistory'][-MAX_CATALOG_HISTORY:]
+        validated['revision'] = current['revision'] + 1
+        self.state['version'] += 1
+        self.state['updatedAtMs'] = int(time.time() * 1000)
+        self.state['catalog'] = validated
+        self._persist()
+        return json.loads(json.dumps(validated))
+
+    def list_devices(self):
+        with self.lock:
+            return self._public_devices()
+
+    def _public_devices(self):
+        return [
+            {
+                'deviceId': device['deviceId'],
+                'label': device['label'],
+                'createdAtMs': device['createdAtMs'],
+                'revokedAtMs': device['revokedAtMs'],
+            }
+            for device in self.state['devices']
+        ]
+
+    def _public_snapshot(self):
+        snapshot = json.loads(json.dumps(self.state))
+        snapshot.pop('catalogHistory', None)
+        snapshot['devices'] = self._public_devices()
+        return snapshot
+
+    def pair_device(self, device_id, label):
+        if not isinstance(device_id, str) or not re.fullmatch(r'[A-Za-z0-9._-]{1,80}', device_id):
+            raise ValueError()
+        if not isinstance(label, str) or not 0 < len(label.strip()) <= 120:
+            raise ValueError()
+        token = secrets.token_urlsafe(32)
+        now = int(time.time() * 1000)
+        record = {
+            'deviceId': device_id,
+            'label': label.strip(),
+            'credentialDigest': digest_device_token(token),
+            'createdAtMs': now,
+            'revokedAtMs': None,
+        }
+        with self.lock:
+            self.state['devices'] = [
+                device for device in self.state['devices'] if device['deviceId'] != device_id
+            ] + [record]
+            self.state['version'] += 1
+            self.state['updatedAtMs'] = now
+            self._persist()
+        return {
+            'apiVersion': COMPANION_API_VERSION,
+            'deviceId': device_id,
+            'label': label.strip(),
+            'deviceToken': token,
+            'createdAtMs': now,
+        }
+
+    def revoke_device(self, device_id):
+        if not isinstance(device_id, str) or not device_id:
+            raise ValueError()
+        with self.lock:
+            for device in self.state['devices']:
+                if device['deviceId'] == device_id:
+                    if device['revokedAtMs'] is None:
+                        device['revokedAtMs'] = int(time.time() * 1000)
+                        self.state['version'] += 1
+                        self.state['updatedAtMs'] = device['revokedAtMs']
+                        self._persist()
+                    return {
+                        'deviceId': device['deviceId'],
+                        'label': device['label'],
+                        'createdAtMs': device['createdAtMs'],
+                        'revokedAtMs': device['revokedAtMs'],
+                    }
+        return None
+
+    def is_device_token_active(self, token):
+        if not isinstance(token, str) or not token:
+            return False
+        digest = digest_device_token(token)
+        with self.lock:
+            return any(
+                device['credentialDigest'] == digest and device['revokedAtMs'] is None
+                for device in self.state['devices']
+            )
+
+    def _load(self):
+        if self.path is None or not self.path.exists():
+            return default_state()
+        try:
+            item = json.loads(self.path.read_text(encoding='utf-8'))
+            if not isinstance(item, dict):
+                raise ValueError()
+            version = item.get('version')
+            updated_at = item.get('updatedAtMs')
+            if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+                raise ValueError()
+            if isinstance(updated_at, bool) or not isinstance(updated_at, int) or updated_at < 0:
+                raise ValueError()
+            raw_catalog = item.get('catalog', default_catalog())
+            catalog = validate_catalog(raw_catalog)
+            raw_revision = raw_catalog.get('revision', 0) if isinstance(raw_catalog, dict) else 0
+            if isinstance(raw_revision, bool) or not isinstance(raw_revision, int) or raw_revision < 0:
+                raise ValueError()
+            catalog['revision'] = raw_revision
+            catalog_history = validate_catalog_history(item.get('catalogHistory', []))
+            return {
+                'version': version,
+                'updatedAtMs': updated_at,
+                'playback': validate_playback_state(item.get('playback')),
+                'catalog': catalog,
+                'catalogHistory': catalog_history,
+                'devices': validate_devices(item.get('devices', [])),
+            }
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            return default_state()
+
+    def _persist(self):
+        if self.path is None:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.path.with_name(f'.{self.path.name}.{secrets.token_hex(4)}.tmp')
+        try:
+            temporary.write_text(
+                json.dumps(self.state, separators=(',', ':')),
+                encoding='utf-8',
+            )
+            os.replace(temporary, self.path)
+        finally:
+            try:
+                temporary.unlink()
+            except FileNotFoundError:
+                pass
+
+
+def default_state_file():
+    root = (
+        os.environ.get('SUNDAYROOM_COMPANION_DIR')
+        or os.environ.get('LOCALAPPDATA')
+        or os.environ.get('XDG_STATE_HOME')
+    )
+    if root:
+        return Path(root) / 'SundayRoom' / 'companion-state.json'
+    return Path.home() / '.local' / 'state' / 'SundayRoom' / 'companion-state.json'
+
+
+store = CompanionStore()
+sync_store = SyncStore()
+
+
+def state_snapshot():
+    return store.snapshot()
+
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
@@ -29,14 +521,69 @@ class Handler(BaseHTTPRequestHandler):
     def route(self):
         url = urlsplit(self.path)
         query = parse_qs(url.query)
-        if query.get('room') != [TOKEN]:
-            return '', {}
-        return url.path, query
+        if query.get('room') == [TOKEN]:
+            return url.path, query, 'room'
+        if store.is_device_token_active(self.headers.get('X-SundayRoom-Device')):
+            return url.path, query, 'device'
+        return '', {}, None
+
+    def sync_authenticated(self):
+        authorization = self.headers.get('Authorization', '')
+        prefix = 'Bearer '
+        if not authorization.startswith(prefix):
+            return False
+        token = authorization[len(prefix):].strip()
+        return bool(token) and store.is_device_token_active(token)
+
+    def sync_post(self, path):
+        if not self.sync_authenticated():
+            return self.respond(401)
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+            if not 0 < size <= 2 * 1024 * 1024:
+                return self.respond(413)
+            item = json.loads(self.rfile.read(size))
+            if not isinstance(item, dict) or item.get('apiVersion') != COMPANION_API_VERSION:
+                raise SyncServiceError()
+            profile_id = item.get('profileId')
+            if path == '/api/v1/sync/pull':
+                return self.respond(200, json_bytes(sync_store.pull(profile_id, item.get('cursor'))))
+            return self.respond(
+                200,
+                json_bytes(sync_store.push(profile_id, item.get('changes'), item.get('resets'))),
+            )
+        except (SyncServiceError, TypeError, json.JSONDecodeError):
+            return self.respond(400)
 
     def do_GET(self):
-        path, query = self.route()
+        raw_path = urlsplit(self.path).path
+        if raw_path == '/healthz':
+            return self.respond(200, json_bytes({
+                'service': 'sunday-room-home-server',
+                'version': SERVER_VERSION,
+                'status': 'ok',
+            }))
+        if raw_path == '/studio':
+            return self.respond(200, STUDIO_HTML, 'text/html; charset=utf-8')
+        if raw_path == '/assets/sample.m3u':
+            return self.respond(200, SAMPLE_M3U, 'audio/x-mpegurl; charset=utf-8')
+        if raw_path == '/assets/sample.xmltv':
+            return self.respond(200, SAMPLE_XMLTV, 'application/xml; charset=utf-8')
+        path, query, scope = self.route()
         if path == '/':
             return self.respond(200, HTML, 'text/html; charset=utf-8')
+        if path == '/api/state':
+            return self.respond(200, json_bytes(state_snapshot()))
+        if path == '/api/catalog':
+            return self.respond(200, json_bytes(store.catalog_snapshot()))
+        if path == '/api/catalog/history':
+            if scope != 'room':
+                return self.respond(404)
+            return self.respond(200, json_bytes(store.catalog_history_snapshot()))
+        if path == '/api/devices':
+            if scope != 'room':
+                return self.respond(404)
+            return self.respond(200, json_bytes(store.list_devices()))
         if path != '/api':
             return self.respond(404)
         try:
@@ -44,42 +591,107 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self.respond(400)
         with lock:
-            batch = [e for e in events if e['id'] > cursor]
-        self.respond(200, json.dumps(batch).encode())
+            batch = [event for event in events if event['id'] > cursor]
+        self.respond(200, json_bytes(batch))
 
     def do_POST(self):
-        if self.route()[0] != '/api':
+        raw_path = urlsplit(self.path).path
+        if raw_path in ('/api/v1/sync/pull', '/api/v1/sync/push'):
+            return self.sync_post(raw_path)
+        path, _, scope = self.route()
+        if path not in ('/api', '/api/state', '/api/catalog', '/api/catalog/restore', '/api/devices/pair', '/api/devices/revoke'):
             return self.respond(404)
         try:
             size = int(self.headers.get('Content-Length', '0'))
-            if not 0 < size <= 8192:
+            max_size = MAX_CATALOG_BODY_BYTES if path == '/api/catalog' else 8192
+            if not 0 < size <= max_size:
                 return self.respond(413)
             item = json.loads(self.rfile.read(size))
+            if not isinstance(item, dict):
+                raise ValueError()
+            if path == '/api/state':
+                return self.respond(200, json_bytes(store.update_playback(item.get('playback'))))
+            if path == '/api/catalog':
+                if scope != 'room':
+                    return self.respond(404)
+                expected_revision = item.pop('expectedRevision', None)
+                return self.respond(200, json_bytes(store.update_catalog(item, expected_revision)))
+            if path == '/api/catalog/restore':
+                if scope != 'room':
+                    return self.respond(404)
+                expected_revision = item.get('expectedRevision')
+                return self.respond(200, json_bytes(store.restore_catalog(item.get('revision'), expected_revision)))
+            if path == '/api/devices/pair':
+                if scope != 'room':
+                    return self.respond(404)
+                return self.respond(201, json_bytes(store.pair_device(item.get('deviceId'), item.get('label'))))
+            if path == '/api/devices/revoke':
+                if scope != 'room':
+                    return self.respond(404)
+                revoked = store.revoke_device(item.get('deviceId'))
+                return self.respond(200, json_bytes(revoked)) if revoked else self.respond(404)
             if item['league'] not in (0, 1):
                 raise ValueError()
             for key, limit in [('msg', 650), ('client', 64), ('author', 40)]:
                 if not isinstance(item[key], str) or not 0 < len(item[key]) <= limit:
                     raise ValueError()
-            event = {key:item[key] for key in ('league','author','msg','client')}
+            event = {key: item[key] for key in ('league', 'author', 'msg', 'client')}
             event['play'] = item.get('play') is True
-        except (ValueError, TypeError, KeyError):
+        except CatalogConflict as error:
+            return self.respond(409, json_bytes({
+                'error': str(error),
+                'currentRevision': error.current_revision,
+            }))
+        except CatalogVersionNotFound:
+            return self.respond(404)
+        except (ValueError, TypeError, KeyError, json.JSONDecodeError):
             return self.respond(400)
         with lock:
-            event['id'] = events[-1]['id']+1 if events else 1
+            event['id'] = events[-1]['id'] + 1 if events else 1
             events.append(event)
-        self.respond(201,b'{}')
+        self.respond(201, b'{}')
 
-if __name__ == '__main__':
-    server = ThreadingHTTPServer(('', 0), Handler)
+
+def local_host():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         try:
             sock.connect(('192.0.2.1', 9))
-            host = sock.getsockname()[0]
+            return sock.getsockname()[0]
         except OSError:
-            host = socket.gethostbyname(socket.gethostname())
-    print(f'Open on your home network: http://{host}:{server.server_port}/?room={TOKEN}', flush=True)
-    print('In the game view, open Phone chat and scan the code. Ctrl+C ends the room.', flush=True)
+            return socket.gethostbyname(socket.gethostname())
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Run the private Sunday Room PC companion.')
+    parser.add_argument('--host', default='', help='Bind address; default exposes the room on the local network.')
+    parser.add_argument('--port', type=int, default=0, help='TCP port; default chooses an available port.')
+    parser.add_argument(
+        '--state-file',
+        type=Path,
+        default=None,
+        help='Persistent metadata state path; default uses the platform state directory.',
+    )
+    args = parser.parse_args()
+    global store
+    store = CompanionStore(args.state_file or default_state_file())
+    global sync_store
+    sync_store = SyncStore(sync_state_path(args.state_file or default_state_file()))
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    host = local_host()
+    token_path = write_room_token()
+    link_path = write_room_link(host, server.server_port)
+    print(f'Open on your home network after appending the room token: http://{host}:{server.server_port}/', flush=True)
+    print(f'Health check: http://{host}:{server.server_port}/healthz', flush=True)
+    print(f'Playlist Studio: http://{host}:{server.server_port}/studio', flush=True)
+    print(f'Room token handoff: {token_path or "unavailable"}', flush=True)
+    print(f'Room link handoff: {link_path or "unavailable"}', flush=True)
+    print(f'Metadata state: {store.path}', flush=True)
+    print('In the game view, open Phone companion and scan the code. Ctrl+C ends the room.', flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         server.server_close()
+
+
+if __name__ == '__main__':
+    main()

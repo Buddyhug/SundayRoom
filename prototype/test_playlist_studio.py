@@ -1,0 +1,156 @@
+import re
+import unittest
+from pathlib import Path
+
+
+STUDIO = Path(__file__).with_name("PlaylistStudio.html")
+
+
+class PlaylistStudioTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.html = STUDIO.read_text(encoding="utf-8")
+
+    def test_history_controls_are_present(self):
+        for control in ("versionSelect", "undo", "redo", "restoreVersion", "versionStatus"):
+            self.assertIn(f'id="{control}"', self.html)
+
+    def test_mutations_record_reversible_versions(self):
+        self.assertIn("const history = { entries: [], cursor: -1, restoring: false };", self.html)
+        self.assertIn("const recordVersion = label =>", self.html)
+        self.assertIn("history.entries.splice(history.cursor + 1)", self.html)
+        self.assertIn("restoreSnapshot(target.snapshot)", self.html)
+        self.assertGreaterEqual(len(re.findall(r"recordVersion\(", self.html)), 7)
+
+    def test_source_refresh_preserves_custom_overlay_contract(self):
+        self.assertIn("const previous = new Map(state.channels.map(row => [row.id, row]));", self.html)
+        self.assertIn("const incomingProviders = new Set(next.map(row => row.providerId));", self.html)
+        self.assertIn("const retained = state.channels.filter(row => !incomingProviders.has(row.providerId));", self.html)
+        self.assertIn("state.channels = [...retained, ...refreshed];", self.html)
+        self.assertIn("applyM3u(m3u, 'sample.m3u', false);", self.html)
+        self.assertIn("recordVersion('Load sample fixtures');", self.html)
+
+    def test_m3u_url_import_stays_browser_local_and_has_file_fallback(self):
+        for control in ('m3uUrl', 'loadM3uUrl'):
+            self.assertIn(f'id="{control}"', self.html)
+        self.assertIn('const loadM3uUrl = async () =>', self.html)
+        self.assertIn("const fetchRemoteText = async value =>", self.html)
+        self.assertIn("fetch(parsed.href, { cache: 'no-store' })", self.html)
+        self.assertIn('Download the M3U file and choose it above.', self.html)
+        self.assertIn("$('m3uUrl').value = '';", self.html)
+
+    def test_xmltv_url_import_and_stale_catalog_responses_are_guarded(self):
+        for control in ('xmltvUrl', 'loadXmltvUrl'):
+            self.assertIn(f'id="{control}"', self.html)
+        self.assertIn('const applyXmltv = (text, label, saveVersion = true) =>', self.html)
+        self.assertIn('const loadXmltvUrl = async () =>', self.html)
+        self.assertIn('catalogRequestSerial', self.html)
+        self.assertIn('if (requestSerial !== companion.catalogRequestSerial) return;', self.html)
+        self.assertIn('expectedRevision: companion.catalogRevision', self.html)
+        self.assertIn('Catalog changed on the companion.', self.html)
+
+    def test_optional_companion_catalog_controls_are_metadata_only(self):
+        for control in ('companionNotice', 'loadCatalog', 'publishCatalog', 'companionStatus'):
+            self.assertIn(f'id="{control}"', self.html)
+        self.assertIn('>Load metadata</button>', self.html)
+        self.assertIn("const catalogPayload = () =>", self.html)
+        self.assertIn("fetch(apiPath('/api/catalog'))", self.html)
+        self.assertIn("Metadata only; stream URLs stayed local.", self.html)
+        self.assertIn("const mergeCatalog = catalog =>", self.html)
+
+    def test_catalog_history_controls_use_metadata_only_restore(self):
+        for control in ('catalogVersion', 'loadCatalogHistory', 'restoreCatalog'):
+            self.assertIn(f'id="{control}"', self.html)
+        self.assertIn("const loadCatalogHistory = async () =>", self.html)
+        self.assertIn("fetch(apiPath('/api/catalog/history'))", self.html)
+        self.assertIn("const restoreCatalog = async () =>", self.html)
+        self.assertIn("fetch(apiPath('/api/catalog/restore')", self.html)
+        self.assertIn("expectedRevision: companion.catalogRevision", self.html)
+        self.assertIn("playback URLs remained local.", self.html)
+        self.assertIn("render();\n          await loadCatalogHistory();", self.html)
+        self.assertIn("$('companionStatus').textContent = 'Ready. Import a playlist, then publish or load metadata.';\n        loadCatalog();", self.html)
+
+    def test_device_management_shows_tokens_once_and_lists_redacted_devices(self):
+        for control in ('deviceId', 'deviceLabel', 'pairDevice', 'loadDevices', 'deviceSelect', 'revokeDevice', 'deviceToken'):
+            self.assertIn(f'id="{control}"', self.html)
+        self.assertIn('<label for="deviceSelect">Active device</label>', self.html)
+        self.assertIn("fetch(apiPath('/api/devices'))", self.html)
+        self.assertIn("fetch(apiPath('/api/devices/pair')", self.html)
+        self.assertIn("fetch(apiPath('/api/devices/revoke')", self.html)
+        self.assertIn("$('deviceToken').value = String(paired.deviceToken || '')", self.html)
+        self.assertIn("Tokens are not returned by this list.", self.html)
+        self.assertIn("The companion stores only its hash.", self.html)
+
+    def test_m3u_export_rejects_credential_bearing_playback_urls(self):
+        self.assertIn("const exportSensitiveKeys = new Set", self.html)
+        self.assertIn("const safeExportPlaybackUrl = value =>", self.html)
+        self.assertIn("parsed.username || parsed.password", self.html)
+        self.assertIn("exportSensitiveKeys.has(key.toLowerCase())", self.html)
+        self.assertIn("pathSegments.length >= 4", self.html)
+        self.assertIn("['live', 'movie', 'series']", self.html)
+        self.assertIn("credential-bearing or invalid URL", self.html)
+        self.assertIn("No visible channels had a safe export URL.", self.html)
+
+    def test_studio_ids_match_portable_catalog_contract(self):
+        self.assertIn("const stableId = (source, tvgId, url) => `sr1:channel:${providerIdFor(source)}:${sourceIdFor(tvgId, url)}`;", self.html)
+        self.assertIn("contentId: row.id", self.html)
+        self.assertIn("const original = { ...pending, url: trimmed };", self.html)
+
+    def test_bulk_edits_are_single_reversible_operations(self):
+        for control in ('selectAll', 'bulkGroup', 'applyBulkGroup', 'bulkVisibility', 'applyBulkVisibility', 'bulkFavorite', 'applyBulkFavorite'):
+            self.assertIn(f'id="{control}"', self.html)
+        self.assertIn("selectedIds: new Set()", self.html)
+        self.assertIn("const selectedRows = () => visibleRows().filter(row => state.selectedIds.has(row.id));", self.html)
+        self.assertIn("recordVersion(`Group ${rows.length} channels`);", self.html)
+        self.assertIn("recordVersion(`${mode === 'hide' ? 'Hide' : 'Show'} ${rows.length} channels`);", self.html)
+        self.assertIn("recordVersion(`${mode === 'on' ? 'Favorite' : 'Unfavorite'} ${rows.length} channels`);", self.html)
+        self.assertIn("state.selectedIds.clear();", self.html)
+
+    def test_visible_rows_support_local_deterministic_sorting(self):
+        self.assertIn('id="sort"', self.html)
+        for value in ('source', 'name', 'group', 'favorite'):
+            self.assertIn(f'<option value="{value}"', self.html)
+        self.assertIn("const filtered = state.channels.filter(row =>", self.html)
+        self.assertIn("left.name.localeCompare(right.name) || left.id.localeCompare(right.id)", self.html)
+        self.assertIn("Number(right.favorite) - Number(left.favorite)", self.html)
+        self.assertIn("['group', 'language', 'sort', 'source', 'excludeAdult', 'dedupe', 'favoritesOnly']", self.html)
+
+    def test_custom_logo_is_an_overlay_not_provider_snapshot_data(self):
+        self.assertIn("logo: ''", self.html)
+        self.assertIn("logo: row.logo || ''", self.html)
+        self.assertIn("logo: old.logo || ''", self.html)
+        self.assertIn('class="logo" type="url"', self.html)
+        self.assertIn("rowElement.querySelector('.logo').addEventListener", self.html)
+        self.assertIn("const logo = row.logo || row.original.logo;", self.html)
+        self.assertIn("row.logo = '';", self.html)
+
+    def test_multi_source_and_favorite_filters_are_local(self):
+        self.assertIn('id="source"', self.html)
+        self.assertIn('id="favoritesOnly"', self.html)
+        self.assertIn('const refreshSources = () =>', self.html)
+        self.assertIn("if (providerId && row.providerId !== providerId) return false;", self.html)
+        self.assertIn("if (favoritesOnly && !row.favorite) return false;", self.html)
+        self.assertIn("['group', 'language', 'sort', 'source', 'excludeAdult', 'dedupe', 'favoritesOnly']", self.html)
+
+    def test_bulk_guide_mapping_is_reversible(self):
+        for control in ('bulkGuide', 'applyBulkGuide'):
+            self.assertIn(f'id="{control}"', self.html)
+        self.assertIn("$('applyBulkGuide').disabled = !hasSelection || !$('bulkGuide').value.trim();", self.html)
+        self.assertIn("const applyBulkGuide = () =>", self.html)
+        self.assertIn("rows.forEach(row => { row.guideId = guideId; });", self.html)
+        self.assertIn("recordVersion(`Map ${rows.length} channels`);", self.html)
+
+    def test_smart_playlists_store_only_filter_rules(self):
+        for control in ('smartPlaylist', 'smartPlaylistName', 'saveSmartPlaylist', 'deleteSmartPlaylist'):
+            self.assertIn(f'id="{control}"', self.html)
+        self.assertIn("const smartPlaylistStorageKey = 'sundayroom.studio.smartPlaylists.v1';", self.html)
+        self.assertIn("const currentSmartRules = () => ({", self.html)
+        self.assertIn("const applySmartPlaylist = () =>", self.html)
+        self.assertIn("const deleteSmartPlaylist = () =>", self.html)
+        self.assertIn("filters only.", self.html)
+        storage_section = self.html.split('const saveSmartPlaylists = () =>', 1)[1].split('loadSmartPlaylists();', 1)[0]
+        self.assertNotIn("original.url", storage_section)
+
+
+if __name__ == "__main__":
+    unittest.main()

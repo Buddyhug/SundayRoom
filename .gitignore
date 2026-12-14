@@ -1,8 +1,11 @@
 .gradle/
+.kotlin/
 build/
+work/
 local.properties
 .env
 .env.*
 *.jks
 *.keystore
 __pycache__/
+shield-latest.png

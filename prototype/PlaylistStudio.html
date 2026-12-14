@@ -1,0 +1,981 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sunday Room Playlist Studio</title>
+  <style>
+    :root { color-scheme: dark; --bg:#101412; --panel:#18201a; --panel-2:#222c24; --text:#f4f5ed; --muted:#b6bdb4; --accent:#bff65b; --warn:#ffd36b; --danger:#ff9e9e; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui, sans-serif; }
+    header { padding:28px clamp(20px,5vw,72px) 22px; border-bottom:1px solid #314036; }
+    h1 { margin:0; font-size:clamp(26px,4vw,44px); letter-spacing:-.03em; }
+    h2 { margin:0 0 10px; font-size:18px; }
+    p { margin:6px 0; color:var(--muted); }
+    .eyebrow { color:var(--accent); text-transform:uppercase; letter-spacing:.14em; font-size:11px; font-weight:700; }
+    main { width:min(1500px, calc(100% - 40px)); margin:22px auto 50px; }
+    .grid { display:grid; grid-template-columns:310px 1fr; gap:18px; align-items:start; }
+    .panel { background:var(--panel); border:1px solid #314036; border-radius:14px; padding:18px; }
+    .panel + .panel { margin-top:14px; }
+    label { display:block; margin:13px 0 6px; color:var(--muted); font-size:13px; }
+    input[type="text"], input[type="file"], select { width:100%; border:1px solid #4a5a4c; background:#0d110e; color:var(--text); border-radius:8px; padding:10px; }
+    input[type="url"] { width:100%; border:1px solid #4a5a4c; background:#0d110e; color:var(--text); border-radius:8px; padding:10px; }
+    textarea { width:100%; min-height:70px; resize:vertical; border:1px solid #4a5a4c; background:#0d110e; color:var(--text); border-radius:8px; padding:10px; font:12px/1.35 ui-monospace, monospace; }
+    input[type="file"] { font-size:12px; }
+    input[type="checkbox"] { accent-color:var(--accent); transform:scale(1.15); margin-right:8px; }
+    button { border:0; border-radius:8px; background:var(--accent); color:#0d120e; font-weight:750; padding:10px 13px; cursor:pointer; }
+    button.secondary { background:var(--panel-2); color:var(--text); border:1px solid #4a5a4c; }
+    button:disabled { opacity:.45; cursor:not-allowed; }
+    .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
+    .status { margin-top:14px; color:var(--muted); min-height:22px; }
+    .status strong { color:var(--accent); }
+    .toolbar { display:grid; grid-template-columns:minmax(180px,2fr) repeat(4,minmax(120px,1fr)); gap:8px; margin-bottom:12px; }
+    .smart-toolbar { display:grid; grid-template-columns:minmax(160px,1fr) minmax(180px,2fr) auto auto; gap:8px; margin:12px 0; }
+    .checks { display:flex; flex-wrap:wrap; gap:14px; margin:12px 0; color:var(--muted); }
+    .checks label { margin:0; }
+    .bulk-actions { display:grid; gap:8px; margin:12px 0; padding:10px; border:1px solid #314036; border-radius:10px; background:var(--panel-2); }
+    .bulk-actions label { margin:0; }
+    .bulk-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:center; }
+    .table-wrap { overflow:auto; border:1px solid #314036; border-radius:10px; }
+    table { width:100%; border-collapse:collapse; min-width:840px; }
+    th, td { padding:10px 9px; border-bottom:1px solid #2a352d; text-align:left; vertical-align:top; }
+    th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.08em; position:sticky; top:0; background:var(--panel-2); }
+    td small { display:block; color:var(--muted); margin-top:3px; }
+    td input[type="text"] { min-width:130px; padding:7px; }
+    .pill { display:inline-block; border:1px solid #4a5a4c; border-radius:999px; padding:3px 7px; color:var(--muted); font-size:12px; }
+    .hidden { opacity:.55; }
+    .empty { padding:40px; text-align:center; color:var(--muted); }
+    .notice { border-left:3px solid var(--warn); padding-left:10px; }
+    @media (max-width:850px) { .grid { grid-template-columns:1fr; } .toolbar { grid-template-columns:1fr; } main { width:min(100% - 24px, 1500px); } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="eyebrow">Sunday Room / Playlist Studio</div>
+    <h1>Shape your live guide.</h1>
+    <p>Import M3U and XMLTV locally, apply reversible channel overlays, then export a clean playlist.</p>
+  </header>
+  <main>
+    <div class="grid">
+      <aside>
+        <section class="panel">
+          <h2>Local sources</h2>
+          <p class="notice">Files stay in this browser tab. Metadata is sent to the PC companion only when you choose Publish.</p>
+          <label for="m3uFile">M3U playlist</label>
+          <input id="m3uFile" type="file" accept=".m3u,.m3u8,text/plain">
+          <label for="m3uUrl">M3U URL</label>
+          <input id="m3uUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://provider.example/playlist.m3u">
+          <div class="actions">
+            <button id="loadM3uUrl" class="secondary" type="button">Load M3U URL</button>
+          </div>
+          <label for="xmltvFile">XMLTV guide</label>
+          <input id="xmltvFile" type="file" accept=".xml,.xmltv,text/xml">
+          <label for="xmltvUrl">XMLTV URL</label>
+          <input id="xmltvUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://provider.example/guide.xmltv">
+          <div class="actions">
+            <button id="loadXmltvUrl" class="secondary" type="button">Load XMLTV URL</button>
+          </div>
+          <label for="sourceName">Source label</label>
+          <input id="sourceName" type="text" value="Local source">
+          <div class="actions">
+            <button id="loadFixtures" class="secondary" type="button">Use sample fixtures</button>
+            <button id="resetChanges" class="secondary" type="button">Reset overlays</button>
+          </div>
+          <div id="status" class="status">Choose a playlist to begin.</div>
+        </section>
+        <section class="panel">
+          <h2>PC companion</h2>
+          <p id="companionNotice">Offline mode: import files locally, or open the printed Studio link with its room token.</p>
+          <div class="actions">
+            <button id="loadCatalog" class="secondary" type="button" disabled>Load metadata</button>
+            <button id="publishCatalog" type="button" disabled>Publish metadata</button>
+          </div>
+          <label for="catalogVersion">Saved catalog revision</label>
+          <select id="catalogVersion" disabled><option value="">No saved catalog revisions</option></select>
+          <div class="actions">
+            <button id="loadCatalogHistory" class="secondary" type="button" disabled>Load history</button>
+            <button id="restoreCatalog" type="button" disabled>Restore selected</button>
+          </div>
+          <div id="companionStatus" class="status"></div>
+        </section>
+        <section class="panel">
+          <h2>Paired devices</h2>
+          <p>Pair a Shield on the home network. The device token is shown once and is never stored in catalog metadata.</p>
+          <label for="deviceId">Device ID</label>
+          <input id="deviceId" type="text" autocomplete="off" spellcheck="false" placeholder="shield-living-room">
+          <label for="deviceLabel">Device label</label>
+          <input id="deviceLabel" type="text" autocomplete="off" placeholder="Living room Shield">
+          <div class="actions">
+            <button id="pairDevice" type="button" disabled>Pair device</button>
+            <button id="loadDevices" class="secondary" type="button" disabled>Refresh devices</button>
+          </div>
+          <label for="deviceSelect">Active device</label>
+          <select id="deviceSelect" disabled><option value="">No paired devices</option></select>
+          <div class="actions">
+            <button id="revokeDevice" class="secondary" type="button" disabled>Revoke selected</button>
+          </div>
+          <label for="deviceToken">One-time device token</label>
+          <textarea id="deviceToken" readonly placeholder="A new token appears here only after pairing."></textarea>
+          <div id="deviceStatus" class="status"></div>
+        </section>
+        <section class="panel">
+          <h2>Exports</h2>
+          <p>Exports include only the rows currently visible after filters and overlays.</p>
+          <div class="actions">
+            <button id="exportM3u" type="button" disabled>Export M3U</button>
+            <button id="exportXmltv" class="secondary" type="button" disabled>Export XMLTV</button>
+          </div>
+        </section>
+        <section class="panel">
+          <h2>Versions</h2>
+          <p>Overlay edits and source refreshes stay undoable in this browser tab.</p>
+          <label for="versionSelect">Saved version</label>
+          <select id="versionSelect"></select>
+          <div class="actions">
+            <button id="undo" class="secondary" type="button" disabled>Undo</button>
+            <button id="redo" class="secondary" type="button" disabled>Redo</button>
+            <button id="restoreVersion" class="secondary" type="button" disabled>Restore selected</button>
+          </div>
+          <div id="versionStatus" class="status"></div>
+        </section>
+      </aside>
+      <section class="panel">
+        <div class="toolbar">
+          <input id="search" type="text" placeholder="Search channels or groups">
+          <select id="group"><option value="">All groups</option></select>
+          <select id="language">
+            <option value="">All languages</option>
+            <option value="english">English</option>
+            <option value="spanish">Spanish</option>
+            <option value="foreign">Foreign / subtitled</option>
+          </select>
+          <select id="sort">
+            <option value="source">Source order</option>
+            <option value="name">Name A–Z</option>
+            <option value="group">Group A–Z</option>
+            <option value="favorite">Favorites first</option>
+          </select>
+          <select id="source"><option value="">All sources</option></select>
+        </div>
+        <div class="smart-toolbar">
+          <select id="smartPlaylist"><option value="">Saved smart playlists</option></select>
+          <input id="smartPlaylistName" type="text" placeholder="Name current filters">
+          <button id="saveSmartPlaylist" class="secondary" type="button">Save filters</button>
+          <button id="deleteSmartPlaylist" class="secondary" type="button" disabled>Delete saved</button>
+        </div>
+        <div class="checks">
+          <label><input id="excludeAdult" type="checkbox" checked>Hide adult categories</label>
+          <label><input id="dedupe" type="checkbox" checked>Deduplicate visible rows</label>
+          <label><input id="favoritesOnly" type="checkbox">Favorites only</label>
+        </div>
+        <div class="bulk-actions">
+          <label><input id="selectAll" type="checkbox">Select visible rows</label>
+          <div class="bulk-row"><input id="bulkGroup" type="text" placeholder="New group for selected"><button id="applyBulkGroup" class="secondary" type="button" disabled>Apply group</button></div>
+          <div class="bulk-row"><input id="bulkGuide" type="text" placeholder="XMLTV id for selected"><button id="applyBulkGuide" class="secondary" type="button" disabled>Apply guide mapping</button></div>
+          <div class="bulk-row"><select id="bulkVisibility"><option value="">Set visibility…</option><option value="show">Show selected</option><option value="hide">Hide selected</option></select><button id="applyBulkVisibility" class="secondary" type="button" disabled>Apply visibility</button></div>
+          <div class="bulk-row"><select id="bulkFavorite"><option value="">Set favorite…</option><option value="on">Favorite selected</option><option value="off">Unfavorite selected</option></select><button id="applyBulkFavorite" class="secondary" type="button" disabled>Apply favorite</button></div>
+        </div>
+        <div id="count" class="status"></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Select</th><th>Channel</th><th>Group</th><th>Guide mapping</th><th>Language</th><th>Overlay</th></tr></thead>
+            <tbody id="rows"><tr><td class="empty" colspan="6">Import an M3U playlist or load the sample fixtures.</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script>
+    (() => {
+      const state = { channels: [], guideText: '', guideIds: new Map(), programs: [], selectedIds: new Set() };
+      const maxRemoteM3uCharacters = 8 * 1024 * 1024;
+      const roomToken = new URL(window.location.href).searchParams.get('room') || '';
+      const companion = { catalogRevision: 0, catalogRequestSerial: 0, catalogHistory: [], devices: [] };
+      const history = { entries: [], cursor: -1, restoring: false };
+      const $ = id => document.getElementById(id);
+      const sensitivePattern = /(^|\b)(adult|xxx|porn|18\+)(\b|$)/i;
+      const attribute = (text, key) => {
+        const match = text.match(new RegExp(`${key}="([^"]*)"`, 'i'));
+        return match ? match[1].trim() : '';
+      };
+      const fnv1a = value => {
+        let hash = 2166136261;
+        for (let index = 0; index < value.length; index += 1) {
+          hash ^= value.charCodeAt(index);
+          hash = Math.imul(hash, 16777619);
+        }
+        return (`00000000${(hash >>> 0).toString(16)}`).slice(-8);
+      };
+      const stablePart = value => String(value || '').trim().toLowerCase().replace(/[^a-z0-9._~-]+/g, '-').replace(/^-+|-+$/g, '') || 'unknown';
+      const providerIdFor = source => `studio-${fnv1a(source)}`;
+      const sourceIdFor = (tvgId, url) => stablePart(tvgId || `url-${fnv1a(url)}`);
+      const stableId = (source, tvgId, url) => `sr1:channel:${providerIdFor(source)}:${sourceIdFor(tvgId, url)}`;
+      const smartPlaylistStorageKey = 'sundayroom.studio.smartPlaylists.v1';
+      const smartPlaylists = { entries: [], selectedId: '' };
+      const normalizeSmartEntry = entry => {
+        if (!entry || typeof entry !== 'object') return null;
+        const name = String(entry.name || '').trim().slice(0, 80);
+        if (!name) return null;
+        const rules = entry.rules && typeof entry.rules === 'object' ? entry.rules : {};
+        return {
+          id: String(entry.id || '').trim() || `smart-${fnv1a(name.toLowerCase())}`,
+          name,
+          rules: {
+            search: String(rules.search || '').slice(0, 200),
+            group: String(rules.group || '').slice(0, 160),
+            language: String(rules.language || ''),
+            sort: ['source', 'name', 'group', 'favorite'].includes(rules.sort) ? rules.sort : 'source',
+            source: String(rules.source || '').slice(0, 160),
+            excludeAdult: rules.excludeAdult !== false,
+            dedupe: rules.dedupe !== false,
+            favoritesOnly: rules.favoritesOnly === true
+          }
+        };
+      };
+      const loadSmartPlaylists = () => {
+        try {
+          const saved = JSON.parse(window.localStorage.getItem(smartPlaylistStorageKey) || '[]');
+          smartPlaylists.entries = Array.isArray(saved) ? saved.map(normalizeSmartEntry).filter(Boolean) : [];
+        } catch (_) {
+          smartPlaylists.entries = [];
+        }
+      };
+      const saveSmartPlaylists = () => {
+        try { window.localStorage.setItem(smartPlaylistStorageKey, JSON.stringify(smartPlaylists.entries)); } catch (_) {}
+      };
+      loadSmartPlaylists();
+      const languageOf = value => {
+        const text = value.toLowerCase();
+        if (/\b(spanish|espanol|español|latino|latina)\b/.test(text)) return 'spanish';
+        if (/\b(english|eng|usa|us)\b/.test(text)) return 'english';
+        if (/\b(french|german|italian|dutch|nl|fr|de|it)\b/.test(text)) return 'foreign';
+        return 'unknown';
+      };
+      const parseM3u = (text, source) => {
+        const rows = [];
+        let pending = null;
+        text.replace(/^\uFEFF/, '').split(/\r?\n/).forEach(line => {
+          const trimmed = line.trim();
+          if (!trimmed) return;
+          if (/^#EXTINF/i.test(trimmed)) {
+            const comma = trimmed.lastIndexOf(',');
+            const metadata = comma >= 0 ? trimmed.slice(0, comma) : trimmed;
+            const fallbackName = comma >= 0 ? trimmed.slice(comma + 1).trim() : 'Unnamed channel';
+            const name = attribute(metadata, 'tvg-name') || fallbackName;
+            const group = attribute(metadata, 'group-title') || 'Other';
+            const tvgId = attribute(metadata, 'tvg-id');
+            pending = { name, group, tvgId, logo: attribute(metadata, 'tvg-logo') };
+            return;
+          }
+          if (trimmed.startsWith('#') || !pending) return;
+           const original = { ...pending, url: trimmed };
+           const providerId = providerIdFor(source);
+           const sourceId = sourceIdFor(original.tvgId, original.url);
+           const id = stableId(source, original.tvgId, original.url);
+           rows.push({
+             id,
+             providerId,
+             sourceId,
+             original,
+            name: original.name,
+            group: original.group,
+            guideId: original.tvgId,
+            language: languageOf(`${original.name} ${original.group}`),
+            hidden: false,
+            favorite: false,
+            logo: ''
+          });
+          pending = null;
+        });
+        return rows;
+      };
+      const parseXmltv = text => {
+        const document = new DOMParser().parseFromString(text, 'application/xml');
+        if (document.querySelector('parsererror')) throw new Error('XMLTV could not be parsed');
+        const ids = new Map();
+        document.querySelectorAll('channel').forEach(channel => {
+          const id = channel.getAttribute('id') || '';
+          const name = channel.querySelector('display-name')?.textContent.trim() || id;
+          if (id) ids.set(id, name);
+        });
+        const programs = [...document.querySelectorAll('programme')].map(program => ({
+          channel: program.getAttribute('channel') || '',
+          node: program
+        }));
+        return { ids, programs };
+      };
+      const snapshot = () => ({
+        channels: state.channels.map(row => ({
+          id: row.id,
+           original: { ...row.original },
+           providerId: row.providerId,
+           sourceId: row.sourceId,
+           name: row.name,
+          group: row.group,
+          guideId: row.guideId,
+          language: row.language,
+          hidden: row.hidden,
+          favorite: row.favorite,
+          logo: row.logo || ''
+        })),
+        guideText: state.guideText
+      });
+      const snapshotKey = value => JSON.stringify(value);
+      const restoreSnapshot = saved => {
+        state.channels = saved.channels.map(row => ({ ...row, original: { ...row.original } }));
+        state.selectedIds.clear();
+        state.guideText = saved.guideText || '';
+        if (state.guideText) {
+          const parsed = parseXmltv(state.guideText);
+          state.guideIds = parsed.ids;
+          state.programs = parsed.programs;
+        } else {
+          state.guideIds = new Map();
+          state.programs = [];
+        }
+      };
+      const renderHistory = () => {
+        $('versionSelect').innerHTML = history.entries.map((entry, index) => `<option value="${index}">v${index + 1} — ${escapeHtml(entry.label)}</option>`).join('');
+        if (history.cursor >= 0) $('versionSelect').value = String(history.cursor);
+        $('undo').disabled = history.cursor <= 0;
+        $('redo').disabled = history.cursor < 0 || history.cursor >= history.entries.length - 1;
+        $('restoreVersion').disabled = history.cursor < 0 || history.entries.length === 0;
+        $('versionStatus').textContent = history.cursor >= 0 ? `Version ${history.cursor + 1} of ${history.entries.length}` : 'No saved versions.';
+      };
+      const recordVersion = label => {
+        if (history.restoring) return;
+        const saved = snapshot();
+        const current = history.entries[history.cursor];
+        if (current && snapshotKey(current.snapshot) === snapshotKey(saved)) {
+          current.label = label;
+          renderHistory();
+          return;
+        }
+        if (history.cursor < history.entries.length - 1) history.entries.splice(history.cursor + 1);
+        history.entries.push({ label, snapshot: saved });
+        history.cursor = history.entries.length - 1;
+        renderHistory();
+      };
+      const restoreVersion = index => {
+        const target = history.entries[index];
+        if (!target) return;
+        history.restoring = true;
+        restoreSnapshot(target.snapshot);
+        history.cursor = index;
+        history.restoring = false;
+        $('status').innerHTML = `<strong>Restored.</strong> Version ${index + 1}: ${escapeHtml(target.label)}.`;
+        render();
+      };
+      const mergeChannels = next => {
+        const previous = new Map(state.channels.map(row => [row.id, row]));
+        const incomingProviders = new Set(next.map(row => row.providerId));
+        const retained = state.channels.filter(row => !incomingProviders.has(row.providerId));
+        const refreshed = next.map(row => {
+          const old = previous.get(row.id);
+          return old ? { ...row, name: old.name, group: old.group, guideId: old.guideId, hidden: old.hidden, favorite: old.favorite, logo: old.logo || '' } : row;
+        });
+        state.channels = [...retained, ...refreshed];
+        const currentIds = new Set(state.channels.map(row => row.id));
+        state.selectedIds = new Set([...state.selectedIds].filter(id => currentIds.has(id)));
+      };
+      const visibleRows = () => {
+        const query = $('search').value.trim().toLowerCase();
+        const group = $('group').value;
+        const language = $('language').value;
+        const providerId = $('source').value;
+        const favoritesOnly = $('favoritesOnly').checked;
+        const seen = new Set();
+        const filtered = state.channels.filter(row => {
+          if ($('excludeAdult').checked && sensitivePattern.test(`${row.name} ${row.group}`)) return false;
+          if (group && row.group !== group) return false;
+          if (language && row.language !== language) return false;
+          if (providerId && row.providerId !== providerId) return false;
+          if (favoritesOnly && !row.favorite) return false;
+          if (query && !`${row.name} ${row.group} ${row.guideId}`.toLowerCase().includes(query)) return false;
+          if ($('dedupe').checked) {
+            const key = `${row.name.trim().toLowerCase()}|${row.group.trim().toLowerCase()}`;
+            if (seen.has(key)) return false;
+            seen.add(key);
+          }
+          return true;
+        });
+        const sort = $('sort').value;
+        if (sort === 'name') return filtered.sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
+        if (sort === 'group') return filtered.sort((left, right) => left.group.localeCompare(right.group) || left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
+        if (sort === 'favorite') return filtered.sort((left, right) => Number(right.favorite) - Number(left.favorite) || left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
+        return filtered;
+      };
+      const selectedRows = () => visibleRows().filter(row => state.selectedIds.has(row.id));
+      const renderBulkControls = () => {
+        const visible = visibleRows();
+        const selected = selectedRows();
+        $('selectAll').checked = visible.length > 0 && selected.length === visible.length;
+        $('selectAll').indeterminate = selected.length > 0 && selected.length < visible.length;
+        const hasSelection = selected.length > 0;
+        $('applyBulkGroup').disabled = !hasSelection || !$('bulkGroup').value.trim();
+        $('applyBulkGuide').disabled = !hasSelection || !$('bulkGuide').value.trim();
+        $('applyBulkVisibility').disabled = !hasSelection || !$('bulkVisibility').value;
+        $('applyBulkFavorite').disabled = !hasSelection || !$('bulkFavorite').value;
+      };
+      const refreshGroups = () => {
+        const selected = $('group').value;
+        const groups = [...new Set(state.channels.map(row => row.group).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+        $('group').innerHTML = '<option value="">All groups</option>' + groups.map(group => `<option>${escapeHtml(group)}</option>`).join('');
+        if (groups.includes(selected)) $('group').value = selected;
+      };
+      const refreshSources = () => {
+        const selected = $('source').value;
+        const sources = [...new Map(state.channels.map(row => [row.providerId, safeHost(row.original.url)]))]
+          .sort((left, right) => left[1].localeCompare(right[1]) || left[0].localeCompare(right[0]));
+        $('source').innerHTML = '<option value="">All sources</option>' + sources.map(([providerId, label]) => `<option value="${escapeHtml(providerId)}">${escapeHtml(label)}</option>`).join('');
+        if (sources.some(([providerId]) => providerId === selected)) $('source').value = selected;
+      };
+      const escapeHtml = value => String(value).replace(/[&<>"']/g, character => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[character]));
+      const currentSmartRules = () => ({
+        search: $('search').value,
+        group: $('group').value,
+        language: $('language').value,
+        sort: $('sort').value,
+        source: $('source').value,
+        excludeAdult: $('excludeAdult').checked,
+        dedupe: $('dedupe').checked,
+        favoritesOnly: $('favoritesOnly').checked
+      });
+      const refreshSmartPlaylists = () => {
+        const selected = smartPlaylists.entries.some(entry => entry.id === smartPlaylists.selectedId) ? smartPlaylists.selectedId : '';
+        smartPlaylists.selectedId = selected;
+        $('smartPlaylist').innerHTML = '<option value="">Saved smart playlists</option>' + smartPlaylists.entries.map(entry => `<option value="${escapeHtml(entry.id)}">${escapeHtml(entry.name)}</option>`).join('');
+        $('smartPlaylist').value = selected;
+        $('deleteSmartPlaylist').disabled = !selected;
+      };
+      const saveSmartPlaylist = () => {
+        const name = $('smartPlaylistName').value.trim();
+        if (!name) {
+          $('status').textContent = 'Name the smart playlist first.';
+          return;
+        }
+        const entry = normalizeSmartEntry({ id: `smart-${fnv1a(name.toLowerCase())}`, name, rules: currentSmartRules() });
+        const existingIndex = smartPlaylists.entries.findIndex(saved => saved.id === entry.id);
+        if (existingIndex >= 0) smartPlaylists.entries[existingIndex] = entry; else smartPlaylists.entries.push(entry);
+        smartPlaylists.selectedId = entry.id;
+        saveSmartPlaylists();
+        $('smartPlaylistName').value = '';
+        $('status').innerHTML = `<strong>Saved.</strong> ${escapeHtml(entry.name)} stores filters only.`;
+        render();
+      };
+      const applySmartPlaylist = () => {
+        const entry = smartPlaylists.entries.find(saved => saved.id === $('smartPlaylist').value);
+        if (!entry) {
+          smartPlaylists.selectedId = '';
+          render();
+          return;
+        }
+        smartPlaylists.selectedId = entry.id;
+        const rules = entry.rules;
+        $('search').value = rules.search;
+        $('group').value = rules.group;
+        $('language').value = rules.language;
+        $('sort').value = rules.sort;
+        $('source').value = rules.source;
+        $('excludeAdult').checked = rules.excludeAdult;
+        $('dedupe').checked = rules.dedupe;
+        $('favoritesOnly').checked = rules.favoritesOnly;
+        render();
+        $('status').innerHTML = `<strong>Loaded.</strong> ${escapeHtml(entry.name)} filters are active.`;
+      };
+      const deleteSmartPlaylist = () => {
+        const id = $('smartPlaylist').value;
+        const entry = smartPlaylists.entries.find(saved => saved.id === id);
+        if (!entry) return;
+        smartPlaylists.entries = smartPlaylists.entries.filter(saved => saved.id !== id);
+        smartPlaylists.selectedId = '';
+        saveSmartPlaylists();
+        render();
+        $('status').innerHTML = `<strong>Deleted.</strong> ${escapeHtml(entry.name)} was removed from this browser.`;
+      };
+      const render = () => {
+        renderHistory();
+        refreshGroups();
+        refreshSources();
+        refreshSmartPlaylists();
+        const rows = visibleRows();
+        $('count').textContent = `${rows.length} visible of ${state.channels.length} imported channels`;
+        $('rows').innerHTML = rows.length ? rows.map(row => {
+          const guideName = row.guideId && state.guideIds.get(row.guideId) ? state.guideIds.get(row.guideId) : 'Unmapped';
+          return `<tr data-id="${escapeHtml(row.id)}">
+            <td><input class="selected" type="checkbox" ${state.selectedIds.has(row.id) ? 'checked' : ''} aria-label="Select ${escapeHtml(row.name)}"></td>
+            <td><input class="name" type="text" value="${escapeHtml(row.name)}"><small>${escapeHtml(row.original.tvgId || row.id)}</small></td>
+            <td><input class="group-name" type="text" value="${escapeHtml(row.group)}"><small>${escapeHtml(safeHost(row.original.url))}</small></td>
+            <td><input class="guide" type="text" value="${escapeHtml(row.guideId || '')}" placeholder="XMLTV id"><small>${escapeHtml(guideName)}</small></td>
+            <td><span class="pill">${escapeHtml(row.language)}</span></td>
+            <td><label><input class="hidden-row" type="checkbox" ${row.hidden ? 'checked' : ''}>Hide</label><label><input class="favorite" type="checkbox" ${row.favorite ? 'checked' : ''}>Favorite</label><label>Logo <input class="logo" type="url" value="${escapeHtml(row.logo || '')}" placeholder="Custom logo URL"></label></td>
+          </tr>`;
+        }).join('') : '<tr><td class="empty" colspan="6">No channels match the current filters.</td></tr>';
+        $('exportM3u').disabled = rows.length === 0;
+        $('exportXmltv').disabled = !state.guideText;
+        $('rows').querySelectorAll('tr[data-id]').forEach(rowElement => {
+          const row = state.channels.find(item => item.id === rowElement.dataset.id);
+          rowElement.querySelector('.selected').addEventListener('change', event => {
+            if (event.target.checked) state.selectedIds.add(row.id); else state.selectedIds.delete(row.id);
+            renderBulkControls();
+          });
+          rowElement.querySelector('.name').addEventListener('change', event => { row.name = event.target.value.trim() || row.original.name; recordVersion(`Rename ${row.original.name}`); render(); });
+          rowElement.querySelector('.group-name').addEventListener('change', event => { row.group = event.target.value.trim() || 'Other'; recordVersion(`Move ${row.name}`); render(); });
+          rowElement.querySelector('.guide').addEventListener('change', event => { row.guideId = event.target.value.trim(); recordVersion(`Map ${row.name}`); render(); });
+          rowElement.querySelector('.hidden-row').addEventListener('change', event => { row.hidden = event.target.checked; recordVersion(`${row.hidden ? 'Hide' : 'Show'} ${row.name}`); render(); });
+          rowElement.querySelector('.favorite').addEventListener('change', event => { row.favorite = event.target.checked; recordVersion(`${row.favorite ? 'Favorite' : 'Unfavorite'} ${row.name}`); });
+          rowElement.querySelector('.logo').addEventListener('change', event => { row.logo = event.target.value.trim(); recordVersion(`${row.logo ? 'Set' : 'Clear'} logo ${row.name}`); render(); });
+        });
+        renderBulkControls();
+      };
+      const applyBulkGroup = () => {
+        const group = $('bulkGroup').value.trim();
+        const rows = selectedRows();
+        if (!group || !rows.length) return;
+        rows.forEach(row => { row.group = group; });
+        recordVersion(`Group ${rows.length} channels`);
+        $('bulkGroup').value = '';
+        render();
+      };
+      const applyBulkGuide = () => {
+        const guideId = $('bulkGuide').value.trim();
+        const rows = selectedRows();
+        if (!guideId || !rows.length) return;
+        rows.forEach(row => { row.guideId = guideId; });
+        recordVersion(`Map ${rows.length} channels`);
+        $('bulkGuide').value = '';
+        render();
+      };
+      const applyBulkVisibility = () => {
+        const mode = $('bulkVisibility').value;
+        const rows = selectedRows();
+        if (!mode || !rows.length) return;
+        rows.forEach(row => { row.hidden = mode === 'hide'; });
+        recordVersion(`${mode === 'hide' ? 'Hide' : 'Show'} ${rows.length} channels`);
+        $('bulkVisibility').value = '';
+        render();
+      };
+      const applyBulkFavorite = () => {
+        const mode = $('bulkFavorite').value;
+        const rows = selectedRows();
+        if (!mode || !rows.length) return;
+        rows.forEach(row => { row.favorite = mode === 'on'; });
+        recordVersion(`${mode === 'on' ? 'Favorite' : 'Unfavorite'} ${rows.length} channels`);
+        $('bulkFavorite').value = '';
+        render();
+      };
+      const safeHost = url => {
+        try { return new URL(url).hostname || 'local fixture'; } catch (_) { return 'local fixture'; }
+      };
+      const readFile = (file, callback) => {
+        const reader = new FileReader();
+        reader.onload = () => callback(String(reader.result || ''));
+        reader.onerror = () => { $('status').textContent = 'Could not read that file.'; };
+        reader.readAsText(file);
+      };
+      const fetchRemoteText = async value => {
+        let parsed;
+        try {
+          parsed = new URL(value);
+          if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Only HTTP and HTTPS URLs are supported.');
+        } catch (error) {
+          throw error;
+        }
+        const response = await fetch(parsed.href, { cache: 'no-store' });
+        if (!response.ok) throw new Error(`Provider returned HTTP ${response.status}.`);
+        const contentLength = Number(response.headers.get('content-length') || 0);
+        if (contentLength > maxRemoteM3uCharacters) throw new Error('That remote file is larger than the 8 MB browser import limit.');
+        const text = await response.text();
+        if (text.length > maxRemoteM3uCharacters) throw new Error('That remote file is larger than the 8 MB browser import limit.');
+        return text;
+      };
+      const applyM3u = (text, label, saveVersion = true) => {
+        const next = parseM3u(text, `m3u:${label || 'local'}`);
+        if (!next.length) throw new Error('No M3U channels found');
+        mergeChannels(next);
+        $('sourceName').value = label || $('sourceName').value;
+        const sourceCount = new Set(state.channels.map(row => row.providerId)).size;
+        $('status').innerHTML = `<strong>Imported.</strong> ${next.length} channels from ${escapeHtml(label || 'local source')}; ${state.channels.length} total across ${sourceCount} source${sourceCount === 1 ? '' : 's'}.`;
+        render();
+        if (saveVersion) recordVersion(`Import ${label || 'local source'}`);
+      };
+      const loadM3uUrl = async () => {
+        const value = $('m3uUrl').value.trim();
+        if (!value) {
+          $('status').textContent = 'Enter an M3U URL first.';
+          return;
+        }
+        const button = $('loadM3uUrl');
+        button.disabled = true;
+        $('status').textContent = 'Loading the M3U in this browser tab…';
+        try {
+          const text = await fetchRemoteText(value);
+          applyM3u(text, `remote M3U · ${safeHost(value)}`);
+        } catch (error) {
+          $('status').textContent = error.name === 'TypeError'
+            ? 'The provider blocked browser URL loading. Download the M3U file and choose it above.'
+            : `Could not load that M3U URL: ${error.message}`;
+        } finally {
+          $('m3uUrl').value = '';
+          button.disabled = false;
+        }
+      };
+      const applyXmltv = (text, label, saveVersion = true) => {
+        const parsed = parseXmltv(text);
+        state.guideText = text;
+        state.guideIds = parsed.ids;
+        state.programs = parsed.programs;
+        $('status').innerHTML = `<strong>Guide loaded.</strong> ${parsed.ids.size} channels and ${parsed.programs.length} programmes from ${escapeHtml(label || 'remote source')}.`;
+        render();
+        if (saveVersion) recordVersion(`Import ${label || 'guide source'}`);
+      };
+      const loadXmltvUrl = async () => {
+        const value = $('xmltvUrl').value.trim();
+        if (!value) {
+          $('status').textContent = 'Enter an XMLTV URL first.';
+          return;
+        }
+        const button = $('loadXmltvUrl');
+        button.disabled = true;
+        $('status').textContent = 'Loading the XMLTV guide in this browser tab…';
+        try {
+          const text = await fetchRemoteText(value);
+          applyXmltv(text, 'remote XMLTV');
+        } catch (error) {
+          $('status').textContent = error.name === 'TypeError'
+            ? 'The provider blocked browser URL loading. Download the XMLTV file and choose it above.'
+            : `Could not load that XMLTV URL: ${error.message}`;
+        } finally {
+          $('xmltvUrl').value = '';
+          button.disabled = false;
+        }
+      };
+      const apiPath = path => roomToken ? `${path}?room=${encodeURIComponent(roomToken)}` : '';
+      const readJson = async response => {
+        const text = await response.text();
+        let body = {};
+        try { body = text ? JSON.parse(text) : {}; } catch (_) { body = {}; }
+        if (!response.ok) throw new Error(body.error || `Companion request failed (${response.status})`);
+        return body;
+      };
+      const safeMetadataUrl = value => {
+        if (!value) return null;
+        try {
+          const parsed = new URL(value);
+          if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return null;
+          return value;
+        } catch (_) { return null; }
+      };
+      const exportSensitiveKeys = new Set(['username', 'password', 'user', 'pass', 'token', 'auth', 'apikey', 'api_key', 'access_token', 'refresh_token']);
+      const safeExportPlaybackUrl = value => {
+        if (!value) return null;
+        try {
+          const parsed = new URL(value);
+          if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return null;
+          for (const key of parsed.searchParams.keys()) if (exportSensitiveKeys.has(key.toLowerCase())) return null;
+          const pathSegments = parsed.pathname.split('/').filter(Boolean);
+          if (pathSegments.length >= 4 && ['live', 'movie', 'series'].includes(pathSegments[0].toLowerCase())) return null;
+          return value;
+        } catch (_) { return null; }
+      };
+      const catalogPayload = () => ({
+        apiVersion: 'sundayroom.v1',
+        sourceRevision: `studio-${fnv1a(`${$('sourceName').value}\n${state.channels.map(row => row.id).join('|')}`)}`,
+        fetchedAtMs: Date.now(),
+        channels: state.channels.map(row => {
+          const providerId = row.providerId || providerIdFor(`m3u:${$('sourceName').value || 'local'}`);
+          const sourceId = row.sourceId || sourceIdFor(row.original.tvgId, row.original.url);
+          return {
+            contentId: row.id,
+            providerId,
+            sourceId,
+            name: row.original.name,
+            group: row.original.group,
+            logoUrl: safeMetadataUrl(row.original.logo),
+            guideChannelId: row.original.tvgId || null,
+            language: String(row.language || 'unknown').toUpperCase(),
+            hasEnglishSubtitles: row.language === 'foreign',
+            isAdult: sensitivePattern.test(`${row.original.name} ${row.original.group}`)
+          };
+        })
+      });
+      const mergeCatalog = catalog => {
+        const byId = new Map((catalog.channels || []).map(channel => [channel.contentId, channel]));
+        let matched = 0;
+        state.channels = state.channels.map(row => {
+          const source = byId.get(row.id);
+          if (!source) return row;
+          matched += 1;
+          return {
+            ...row,
+            original: {
+              ...row.original,
+              name: source.name,
+              group: source.group,
+              tvgId: source.guideChannelId || row.original.tvgId,
+              logo: source.logoUrl || row.original.logo
+            },
+            language: String(source.language || row.language).toLowerCase()
+          };
+        });
+        companion.catalogRevision = Number(catalog.revision || 0);
+        return matched;
+      };
+      const loadCatalog = async () => {
+        if (!roomToken) return;
+        const requestSerial = ++companion.catalogRequestSerial;
+        try {
+          const catalog = await readJson(await fetch(apiPath('/api/catalog')));
+          if (requestSerial !== companion.catalogRequestSerial) return;
+          const matched = mergeCatalog(catalog);
+          $('companionStatus').innerHTML = `<strong>Catalog v${companion.catalogRevision} loaded.</strong> ${matched} local rows refreshed; playback URLs remained local.`;
+          if (matched) recordVersion(`Refresh catalog v${companion.catalogRevision}`);
+          render();
+          await loadCatalogHistory();
+        } catch (error) {
+          $('companionStatus').textContent = error.message;
+        }
+      };
+      const publishCatalog = async () => {
+        if (!roomToken) return;
+        if (!state.channels.length) {
+          $('companionStatus').textContent = 'Import an M3U before publishing metadata.';
+          return;
+        }
+        const requestSerial = ++companion.catalogRequestSerial;
+        try {
+          const catalog = await readJson(await fetch(apiPath('/api/catalog'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...catalogPayload(), expectedRevision: companion.catalogRevision })
+          }));
+          if (requestSerial !== companion.catalogRequestSerial) return;
+          companion.catalogRevision = Number(catalog.revision || 0);
+          $('companionStatus').innerHTML = `<strong>Catalog v${companion.catalogRevision} published.</strong> Metadata only; stream URLs stayed local.`;
+          await loadCatalogHistory();
+        } catch (error) {
+          $('companionStatus').textContent = error.message === 'catalog_conflict'
+            ? 'Catalog changed on the companion. Click Load metadata, review the refresh, then publish again.'
+            : error.message;
+        }
+      };
+      const refreshCatalogHistory = () => {
+        const select = $('catalogVersion');
+        select.innerHTML = companion.catalogHistory.length
+          ? companion.catalogHistory.map(entry => `<option value="${entry.revision}">Revision ${entry.revision} · ${entry.channelCount} channels</option>`).join('')
+          : '<option value="">No saved catalog revisions</option>';
+        select.disabled = !roomToken || !companion.catalogHistory.length;
+        $('restoreCatalog').disabled = select.disabled;
+      };
+      const loadCatalogHistory = async () => {
+        if (!roomToken) return;
+        try {
+          const history = await readJson(await fetch(apiPath('/api/catalog/history')));
+          companion.catalogHistory = Array.isArray(history) ? history : [];
+          refreshCatalogHistory();
+          if (companion.catalogHistory.length) $('catalogVersion').value = String(companion.catalogHistory[0].revision);
+        } catch (error) {
+          $('companionStatus').textContent = error.message;
+        }
+      };
+      const restoreCatalog = async () => {
+        const revision = Number($('catalogVersion').value);
+        if (!roomToken || !Number.isInteger(revision) || revision < 1) return;
+        const requestSerial = ++companion.catalogRequestSerial;
+        try {
+          const catalog = await readJson(await fetch(apiPath('/api/catalog/restore'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ revision, expectedRevision: companion.catalogRevision })
+          }));
+          if (requestSerial !== companion.catalogRequestSerial) return;
+          const matched = mergeCatalog(catalog);
+          $('companionStatus').innerHTML = `<strong>Catalog v${companion.catalogRevision} restored.</strong> ${matched} local rows refreshed; playback URLs remained local.`;
+          if (matched) recordVersion(`Restore catalog v${companion.catalogRevision}`);
+          render();
+          await loadCatalogHistory();
+        } catch (error) {
+          $('companionStatus').textContent = error.message === 'catalog_conflict'
+            ? 'Catalog changed on the companion. Click Load metadata, then choose a revision again.'
+            : error.message;
+        }
+      };
+      const refreshDevices = () => {
+        const select = $('deviceSelect');
+        select.innerHTML = companion.devices.length
+          ? companion.devices.map(device => `<option value="${escapeHtml(device.deviceId)}">${escapeHtml(device.label)} · ${escapeHtml(device.deviceId)}</option>`).join('')
+          : '<option value="">No paired devices</option>';
+        select.disabled = !roomToken || !companion.devices.length;
+        $('revokeDevice').disabled = select.disabled;
+      };
+      const loadDevices = async () => {
+        if (!roomToken) return;
+        try {
+          const devices = await readJson(await fetch(apiPath('/api/devices')));
+          companion.devices = Array.isArray(devices) ? devices : [];
+          refreshDevices();
+          $('deviceStatus').textContent = companion.devices.length
+            ? `${companion.devices.length} paired device${companion.devices.length === 1 ? '' : 's'}. Tokens are not returned by this list.`
+            : 'No paired devices.';
+        } catch (error) {
+          $('deviceStatus').textContent = error.message;
+        }
+      };
+      const pairDevice = async () => {
+        const deviceId = $('deviceId').value.trim();
+        const label = $('deviceLabel').value.trim();
+        if (!/^[A-Za-z0-9._-]{1,80}$/.test(deviceId)) {
+          $('deviceStatus').textContent = 'Use 1–80 letters, numbers, dots, dashes, or underscores for the device ID.';
+          return;
+        }
+        if (!label || label.length > 120) {
+          $('deviceStatus').textContent = 'Enter a device label up to 120 characters.';
+          return;
+        }
+        const button = $('pairDevice');
+        button.disabled = true;
+        try {
+          const paired = await readJson(await fetch(apiPath('/api/devices/pair'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ deviceId, label })
+          }));
+          $('deviceToken').value = String(paired.deviceToken || '');
+          $('deviceStatus').textContent = 'Paired. Save the one-time token now. The companion stores only its hash.';
+          await loadDevices();
+          $('deviceSelect').value = deviceId;
+        } catch (error) {
+          $('deviceStatus').textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      };
+      const revokeDevice = async () => {
+        const deviceId = $('deviceSelect').value;
+        if (!deviceId || !window.confirm(`Revoke ${deviceId}?`)) return;
+        const button = $('revokeDevice');
+        button.disabled = true;
+        try {
+          await readJson(await fetch(apiPath('/api/devices/revoke'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ deviceId })
+          }));
+          $('deviceToken').value = '';
+          $('deviceStatus').textContent = `Revoked ${deviceId}.`;
+          await loadDevices();
+        } catch (error) {
+          $('deviceStatus').textContent = error.message;
+          refreshDevices();
+        }
+      };
+      const download = (name, text, mime) => {
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([text], { type: mime }));
+        link.download = name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      };
+      const exportM3u = () => {
+        const output = ['#EXTM3U'];
+        let exported = 0;
+        let skipped = 0;
+        visibleRows().filter(row => !row.hidden).forEach(row => {
+          const playbackUrl = safeExportPlaybackUrl(row.original.url);
+          if (!playbackUrl) {
+            skipped += 1;
+            return;
+          }
+          const attributes = [`tvg-id="${row.guideId || row.original.tvgId}"`, `tvg-name="${row.name.replaceAll('"', '')}"`, `group-title="${row.group.replaceAll('"', '')}"`];
+          const logo = row.logo || row.original.logo;
+          if (logo) attributes.push(`tvg-logo="${logo.replaceAll('"', '')}"`);
+          output.push(`#EXTINF:-1 ${attributes.join(' ')},${row.name}`);
+          output.push(playbackUrl);
+          exported += 1;
+        });
+        if (!exported) {
+          $('status').textContent = 'No visible channels had a safe export URL.';
+          return;
+        }
+        download('sunday-room-playlist.m3u', `${output.join('\n')}\n`, 'audio/x-mpegurl');
+        $('status').textContent = skipped ? `Exported ${exported} channels; skipped ${skipped} credential-bearing or invalid URL${skipped === 1 ? '' : 's'}.` : `Exported ${exported} channels.`;
+      };
+      const exportXmltv = () => {
+        if (!state.guideText) return;
+        const document = new DOMParser().parseFromString(state.guideText, 'application/xml');
+        document.querySelectorAll('channel').forEach(channel => {
+          const id = channel.getAttribute('id') || '';
+          const row = state.channels.find(item => item.guideId === id || item.original.tvgId === id);
+          if (row) {
+            const display = channel.querySelector('display-name');
+            if (display) display.textContent = row.name;
+          }
+        });
+        const xml = new XMLSerializer().serializeToString(document);
+        download('sunday-room-guide.xmltv', xml, 'application/xml');
+      };
+      $('m3uFile').addEventListener('change', event => { const file = event.target.files[0]; if (file) readFile(file, text => { try { applyM3u(text, file.name); } catch (error) { $('status').textContent = error.message; } }); });
+      $('loadM3uUrl').addEventListener('click', loadM3uUrl);
+      $('xmltvFile').addEventListener('change', event => { const file = event.target.files[0]; if (!file) return; readFile(file, text => { try { applyXmltv(text, file.name); } catch (error) { $('status').textContent = error.message; } }); });
+      $('loadXmltvUrl').addEventListener('click', loadXmltvUrl);
+      $('search').addEventListener('input', () => { smartPlaylists.selectedId = ''; render(); });
+      ['group', 'language', 'sort', 'source', 'excludeAdult', 'dedupe', 'favoritesOnly'].forEach(id => $(id).addEventListener('change', () => { smartPlaylists.selectedId = ''; render(); }));
+      $('smartPlaylist').addEventListener('change', applySmartPlaylist);
+      $('saveSmartPlaylist').addEventListener('click', saveSmartPlaylist);
+      $('deleteSmartPlaylist').addEventListener('click', deleteSmartPlaylist);
+      $('selectAll').addEventListener('change', event => {
+        visibleRows().forEach(row => { if (event.target.checked) state.selectedIds.add(row.id); else state.selectedIds.delete(row.id); });
+        render();
+      });
+      $('bulkGroup').addEventListener('input', renderBulkControls);
+      $('bulkGuide').addEventListener('input', renderBulkControls);
+      $('bulkVisibility').addEventListener('change', renderBulkControls);
+      $('bulkFavorite').addEventListener('change', renderBulkControls);
+      $('applyBulkGroup').addEventListener('click', applyBulkGroup);
+      $('applyBulkGuide').addEventListener('click', applyBulkGuide);
+      $('applyBulkVisibility').addEventListener('click', applyBulkVisibility);
+      $('applyBulkFavorite').addEventListener('click', applyBulkFavorite);
+      $('exportM3u').addEventListener('click', exportM3u);
+      $('exportXmltv').addEventListener('click', exportXmltv);
+      $('loadCatalog').addEventListener('click', loadCatalog);
+      $('publishCatalog').addEventListener('click', publishCatalog);
+      $('loadCatalogHistory').addEventListener('click', loadCatalogHistory);
+      $('catalogVersion').addEventListener('change', refreshCatalogHistory);
+      $('restoreCatalog').addEventListener('click', restoreCatalog);
+      $('pairDevice').addEventListener('click', pairDevice);
+      $('loadDevices').addEventListener('click', loadDevices);
+      $('revokeDevice').addEventListener('click', revokeDevice);
+      $('resetChanges').addEventListener('click', () => { state.channels.forEach(row => { row.name = row.original.name; row.group = row.original.group; row.guideId = row.original.tvgId; row.hidden = false; row.favorite = false; row.logo = ''; }); recordVersion('Reset overlays'); render(); });
+      $('undo').addEventListener('click', () => { if (history.cursor > 0) restoreVersion(history.cursor - 1); });
+      $('redo').addEventListener('click', () => { if (history.cursor < history.entries.length - 1) restoreVersion(history.cursor + 1); });
+      $('versionSelect').addEventListener('change', event => { $('versionStatus').textContent = `Version ${Number(event.target.value) + 1} selected`; });
+      $('restoreVersion').addEventListener('click', () => restoreVersion(Number($('versionSelect').value)));
+      $('loadFixtures').addEventListener('click', async () => {
+        try {
+          const [m3u, xmltv] = await Promise.all([fetch('assets/sample.m3u').then(response => response.text()), fetch('assets/sample.xmltv').then(response => response.text())]);
+          applyM3u(m3u, 'sample.m3u', false);
+          const parsed = parseXmltv(xmltv);
+          state.guideText = xmltv; state.guideIds = parsed.ids; state.programs = parsed.programs;
+          $('status').innerHTML = `<strong>Sample fixtures loaded.</strong> ${state.channels.length} channels, ${parsed.programs.length} programmes.`;
+          recordVersion('Load sample fixtures');
+          render();
+        } catch (error) { $('status').textContent = 'Sample fixtures require the PC server or a local web origin.'; }
+      });
+      if (roomToken) {
+        $('companionNotice').textContent = 'Connected to the local PC companion. Publishing sends catalog metadata only.';
+        $('loadCatalog').disabled = false;
+        $('publishCatalog').disabled = false;
+        $('loadCatalogHistory').disabled = false;
+        $('pairDevice').disabled = false;
+        $('loadDevices').disabled = false;
+        $('companionStatus').textContent = 'Ready. Import a playlist, then publish or load metadata.';
+        loadCatalog();
+        loadDevices();
+      }
+      recordVersion('Initial');
+      render();
+      window.SundayRoomStudio = { parseM3u, parseXmltv, stableId, safeHost, snapshot, snapshotKey, catalogPayload, mergeCatalog, apiPath, fetchRemoteText };
+    })();
+  </script>
+</body>
+</html>

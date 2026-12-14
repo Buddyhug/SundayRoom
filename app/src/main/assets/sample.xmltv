@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tv generator-info-name="Sunday Room sample fixture">
+  <channel id="redzone">
+    <display-name>NFL RedZone · Sample Fixture</display-name>
+  </channel>
+  <channel id="giants">
+    <display-name>Giants TV · Sample Fixture</display-name>
+  </channel>
+  <programme start="20261211130000 -0500" stop="20261211160000 -0500" channel="redzone">
+    <title>Sunday Whiparound</title>
+  </programme>
+  <programme start="20261211160000 -0500" stop="20261211190000 -0500" channel="redzone">
+    <title>Late Window</title>
+  </programme>
+  <programme start="20261211130000 -0500" stop="20261211150000 -0500" channel="giants">
+    <title>Giants Game Day</title>
+  </programme>
+  <programme start="20261211150000 -0500" stop="20261211170000 -0500" channel="giants">
+    <title>Postgame Room</title>
+  </programme>
+</tv>

@@ -1,0 +1,139 @@
+# Sunday Room backlog
+
+The backlog keeps the original Shield roadmap and adds Cloud and Playlist Studio as sequenced work. `Now` items prepare the current milestone without changing its playback contract.
+
+## Now - Phase 1 foundation
+
+- [x] `ARC-01` Add versioned stable IDs for channels and media that do not contain playback URLs or credentials.
+- [x] `ARC-02` Model provider snapshots separately from channel customizations and expose a pure playlist rules engine.
+- [x] `ARC-03` Define local-first repository, sync transport, secure credential, tombstone, and history-reset interfaces.
+- [ ] `ARC-04` Add SQLite-backed local repositories behind the new interfaces; migrate existing preference/cache data with an export fallback.
+- [x] `ARC-05` Add credential-safe provider source records for multiple M3U/Xtream inputs while preserving the current single-player Shield path.
+- [x] `ARC-06` Add conformance fixtures for M3U, Xtream, XMLTV, stable IDs, source refresh, custom overlays, and offline restart.
+- [x] `ARC-07` Add a restart-persistent, metadata-only local companion store with an explicit external-drive path and no stream relay.
+- [x] `ARC-08` Add versioned local catalog snapshots plus hashed, revocable companion device pairing.
+- [x] `PLAY-07` Preflight Xtream connection capacity, skip busy switches, and confirm before interrupting the app-owned stream.
+- [x] `SUB-01` Define caption language and opt-in translation contracts, including Dutch (`nl`) and Spanish (`es`) to English (`en`).
+- [x] `SUB-02` Add Shield caption preferences and Media3 track selection without interrupting the current player.
+- [x] `FAN-01` Add a player-linked sample play recap card below **What do I need?** in the expanded matchup sidebar.
+- [x] `FAN-02` Add recap spoiler modes, roster filters, refresh/freshness status, a normalized event adapter, and a sample fallback seam.
+- [x] `FAN-03` Add a background-loaded, read-only Sleeper matchup adapter with saved league/roster selection, live roster totals, and automatic sample fallback.
+- [x] `FAN-05` Restore the saved Sleeper matchup after relaunch without delaying the initial Game Day screen or replacing a newer manual sample/reconnect choice.
+- [ ] `FAN-04` Add an approved play-event adapter and per-player scoring attribution; do not infer live plays from matchup totals.
+
+### Phase 1 acceptance criteria
+
+- A provider refresh replaces provider rows without deleting custom names, groups, logos, guide mappings, favorites, or hidden flags.
+- The same provider/source identifier resolves to the same stable ID on Shield, web, and future Apple/mobile clients.
+- Playback starts with local data and a secure local provider session when cloud connectivity is unavailable.
+- No sync payload, backup, log, or screenshot contains a provider password or credential-bearing stream URL.
+- The existing Game Day acceptance flow still uses one Media3 player and never waits on cloud connectivity.
+- A full Xtream account skips a new channel when no current app-owned connection can be safely interrupted; when the app owns the current connection, switching requires an explicit remote confirmation and reuses the same player.
+- Embedded captions remain preferred; Dutch-to-English and Spanish-to-English AI translation requires explicit opt-in and must not delay tuning, retune the stream, or restart the player.
+- Caption translation reports timestamps and provenance, bounds latency/cost, and never logs raw audio, provider credentials, or authorized stream URLs.
+- Shield audio and embedded-caption choices reuse the current Media3 player, persist normalized language tags locally, and never retune or restart the current stream. AI translation remains a separate explicit opt-in adapter.
+- The recap card shows only plays linked to players on the current matchup rosters, labels sample impact math, and remains available without cloud or league connectivity.
+- Recap mode and roster filters change only the local card, delayed mode hides active sample plays, refresh never touches the Media3 player, and a failed future provider can fall back to labeled sample data.
+- Sleeper connection loads only on user action and off the UI thread, stores only non-secret league/roster identifiers, never stores credentials, and leaves playback untouched on success or failure.
+- Saved Sleeper identifiers retry in the background after relaunch; the app renders sample fixtures immediately, keeps playback available during the request, and discards a late restore if the user chooses sample data or starts a newer connection.
+- Sleeper matchup totals are labeled connected data; its public read-only API does not supply play-by-play events, so the recap card must not invent events or player points.
+
+### Phase 1 and 2 external integrations
+
+- [ ] `API-01` Add TMDB metadata with local caching, attribution, rate limiting, and a provider-independent catalog adapter.
+- [ ] `API-02` Add TVmaze metadata with caching, attribution, and retry handling for its public rate limits.
+- [ ] `API-03` Add OpenSubtitles modern REST lookup/cache for embedded-track fallback; keep the API key out of the client and logs.
+- [ ] `API-04` Evaluate local/open-source Whisper-compatible captioning before remote AI; add optional Gemini and OpenAI adapters only behind user consent and budget controls.
+- [ ] `API-05` Add read-only Yahoo Fantasy only after access approval; map its events through the normalized adapter and retain labeled sample scores and player-linked recap fixtures as the default fallback. Yahoo OAuth remains outside the Shield default path.
+- [ ] `API-06` Evaluate SportsDataIO only after license/cost approval; do not use trial/scrambled feeds as a live-data acceptance test.
+
+## Next - Phase 2 Cloud foundation
+
+- [ ] `CLD-01` Evaluate Supabase/PostgreSQL, Auth, Realtime, and Storage against the versioned contract; document the self-hosted equivalent.
+- [ ] `CLD-02` Add universal account, household profiles, profile switching, and device inventory.
+- [ ] `CLD-03` Add device pairing, revocation, token rotation, encrypted backup, restore preview, and selective restore.
+- [ ] `CLD-04` Add offline pull/push queues, cursors, deterministic conflict resolution, tombstone retention, and reset markers.
+- [ ] `CLD-05` Sync favorites, watchlists, watch progress, history, channel customizations, and playlist rules; keep provider secrets local.
+- [ ] `CLD-06` Evaluate Supabase Auth/PostgreSQL/Realtime/Storage and a self-hosted equivalent behind the `sundayroom.v1` interfaces.
+- [ ] `CLD-07` Add Trakt and SIMKL adapters for watch history, progress, and explicit reset semantics after cloud authority is defined.
+
+### Phase 2 acceptance criteria
+
+- Two devices make an offline edit, reconnect, converge deterministically, and retain a deletion/reset without resurrection.
+- Removing a device revokes its access and prevents later queued writes.
+- A cloud outage does not block channel browsing, playback, guide use, or local history.
+- Backup restore is encrypted, profile-scoped, previewable, and does not restore provider passwords.
+
+## Later - Phase 3 Playlist Studio
+
+- [ ] `STU-01` Build a responsive web portal for M3U and Xtream source management.
+- [ ] `STU-02` Consolidate multiple sources with stable IDs, deduplication, filtering, sorting, and provider/source health.
+- [ ] `STU-03` Add English, Spanish, detectable English-subtitled foreign content, and adult-content rules.
+- [ ] `STU-04` Add custom groups, names, logos, EPG mappings, pinned/hide rules, and bulk editing.
+- [ ] `STU-05` Refresh source snapshots and reapply customizations without losing user changes.
+- [ ] `STU-06` Add smart playlists, observable source failover, and rule/version history with undo and restore.
+- [ ] `STU-07` Add private, revocable M3U/XMLTV exports with expiration, scope, and download audit.
+
+### Phase 3 acceptance criteria
+
+- Refreshing a source changes only provider-owned fields unless a user explicitly changes a customization.
+- A bulk edit creates one reversible versioned operation and can be undone after a refresh.
+- Export URLs are private, revocable, time-bounded, and contain no provider credentials.
+- A failover decision is visible and does not silently change a user’s custom mapping.
+
+## Later - Phase 4 and 5 clients and advanced features
+
+- [ ] `CLI-01` Add Android mobile and Apple TV clients with native playback engines and contract conformance tests.
+- [ ] `CLI-02` Add the desktop web companion for browsing, administration, and remote control; do not relay live streams through the cloud. The PC companion now has a token-protected local metadata snapshot and health endpoint as the first seam.
+- [ ] `CLI-03` Add Apple App Intents/Siri controls and native AVFoundation caption selection after the Apple client checkpoint; Siri is not a subtitle translation backend.
+- [ ] `ADV-01` Add advanced sports mapping, smart playlists, health monitoring, and authorized DVR storage after reliability gates pass.
+- [ ] `ADV-02` Evaluate Fire TV and macOS only after the shared contracts and platform capability matrix are stable.
+
+## Release gates
+
+1. Playback reliability and one-provider-connection behavior remain green on physical Shield hardware.
+2. Local-first tests pass before any cloud implementation is enabled by default.
+3. Security review covers credentials, exports, device revocation, backups, and logs.
+4. Each new client passes the same data-contract and deletion/reset fixtures before feature parity is discussed.
+
+## Developer toolkit backlog
+
+- [x] `DEV-01` Stream Doctor using FFmpeg/FFprobe with redacted diagnostics.
+- [x] `DEV-02` Playlist Doctor for M3U, Xtream, XMLTV, stable IDs, and customization overlays.
+- [x] `DEV-03` Remote Control Simulator for deterministic Shield focus and Back/Select flows.
+- [x] `DEV-04` Network Simulator for fixture delay, loss, disconnect, and stale-response cases.
+- [x] `DEV-05` Playback Inspector for Media3 player identity, buffering, tracks, and failover.
+- [x] `DEV-06` Cloud Sync Tester for offline conflicts, tombstones, resets, and revocation.
+- [x] `DEV-07` Automated Regression Tester wired to Gradle, fixtures, ADB/Android CLI, and GitHub Actions; physical Shield journey remains a local hardware gate.
+- [x] `DEV-08` Add a bounded, redacted playback timeline recorder for first-ready time, buffering, errors, selected tracks, buffer reserve, failover, and player identity; export sanitized diagnostics without provider URLs or credentials.
+- [ ] `PLAY-08` Run paired Shield buffering experiments against the unchanged `Balanced` profile and one candidate profile using the same authorized feed, device, and network; require a rollback decision before changing the default.
+
+The first `ARC-04` slice is now live: SQLite stores non-sensitive local watch state, favorites, guide mappings, playlist cache, guide cache, provider library cache snapshots, and migrated non-secret UI/provider metadata with one-way migrations; playlist, guide, and preference reads prefer SQLite and migrate existing external/SharedPreferences copies while retaining them as rollback fallbacks. Watch state also has a validated external backup export/import flow. The import is limited to one watch-state record, rejects malformed rows and URLs, and leaves playback untouched. Provider cache snapshots contain no passwords, session tokens, or authorized playback URLs, and the external provider-library file remains a mirrored fallback while the migration is exercised. Remaining `ARC-04` work is longer restart/rollback evidence and retiring fallback mirrors; encrypted Xtream credentials remain in the secure credential store. `DEV-01` and `DEV-02` are implemented by `prototype/Doctor.py`; the Shield command is the first `DEV-07` smoke seam, not the complete release runner.
+
+`CLD-01` now has a documented managed-Supabase versus self-hosted evaluation gate in `docs/Cloud-Evaluation.md`. It does not add a cloud dependency, credentials, paid service, or playback relay.
+
+`CLD-04` now has a durable local slice in `app/src/main/java/com/sundayroom/app/data/SyncQueue.kt` and `app/src/main/java/com/sundayroom/app/data/LocalStateDatabase.kt`, plus a retryable pull-before-push coordinator in `app/src/main/java/com/sundayroom/app/data/SyncCoordinator.kt`: offline entity/reset queuing, deterministic remote convergence, cursor advancement, tombstone/reset suppression, restart restoration, acknowledgement handling, and revoked-device write blocking are covered by the Kotlin sync tests. `HttpSyncEndpoint` now exercises the versioned authenticated pull/push envelope with bounded timeouts and status classification, and the optional PC companion provides a local paired-device fixture service in `prototype/SyncService.py`. The backlog item remains open for a real token issuer, server-side production persistence, encrypted backup, and cloud/self-host deployment tests.
+
+`DEV-07` now has a local redacted runner in `prototype/RegressionRunner.py` that combines the prototype suite, Remote Control Simulator, Playback Inspector, Network Simulator, Cloud Sync Tester, optional Gradle unit tests, Shield smoke, and the five-cycle `prototype/ShieldJourney.py` physical remote flow. `.github/workflows/regression.yml` runs the credential-safe fixture suite, local regression runner, Android unit tests, and debug APK build on GitHub-hosted Windows runners; physical ADB acceptance remains local because hosted runners cannot reach the Shield.
+
+`DEV-03` now has a deterministic five-cycle contract in `prototype/RemoteControlSimulator.py`, paired with the redacted physical `prototype/ShieldJourney.py` flow. Together they prove guide browsing does not retune, an explicit guide selection is attempted once, the provider connection boundary remains intact, the persistent Media3 surface host is preserved, and Back restores the Game Day broadcast-card focus.
+
+`DEV-05` now has a redacted fixture contract in `prototype/PlaybackInspector.py`. It detects player identity changes, multiple provider connections, layout retunes, invalid timings, buffering, load errors, tracks, and failover attempts without accepting provider URLs into its report.
+
+`DEV-08` now records a bounded, redacted Android playback timeline around the existing Media3 player. The expanded Game Day sidebar exports a versioned report through the user-selected Android document provider, including Shield Downloads or an attached drive, with relative event timing, first-ready and first-frame events, rebuffer recovery, buffer reserve, selected tracks, errors, failover events, and lifecycle counters for player prepares, media-item changes, and surface moves; `prototype/PlaybackTimelineInspector.py` summarizes exports without provider data. No provider URL or credential is accepted into the export.
+
+`PLAY-08` now has a local comparator in `prototype/PlaybackQualityComparator.py` with explicit gates, profile-label matching, lifecycle-churn guards, and a keep-`Balanced` rollback decision. The backlog item remains open until two paired exports are captured from the same authorized feed, Shield, and network.
+
+`DEV-04` now has five deterministic scenarios in `prototype/NetworkSimulator.py`: delayed guide response, loss/retry, disconnect preservation, stale refresh discard, and HTTP refresh failure. The runner verifies that network faults do not create a second provider connection, change the player identity, retune during browse, or replace the last good catalog on failure.
+
+`DEV-06` now has a local-only `sundayroom.v1` tester in `prototype/CloudSyncTester.py`. It covers deterministic offline conflict winners, equal revision/timestamp tombstones, history reset suppression, revoked-device queue blocking, and sync payload credential boundaries. It does not claim a cloud backend is implemented.
+
+`STU-01` now has a local-only alpha in `prototype/PlaylistStudio.html`, served by the PC companion at `/studio`. It accepts local M3U/XMLTV files and can try an M3U/XMLTV URL in the browser without sending the URL to the companion; providers that deny CORS fall back to file import. Importing a source replaces only that source while retaining other providers and their overlays, so the local alpha now exercises basic multi-source consolidation and refresh semantics. It is intentionally not marked complete until browser regression tests, hosted/private exports, authentication, and refresh scheduling are implemented. The alpha now covers the local portions of `STU-02`, `STU-04`, and `STU-05`, plus bounded overlay version history with undo/redo/restore from `STU-06`; these are not cloud or private-export completion claims.
+
+The companion metadata store is restart-persistent and can be placed on an external drive with `--state-file`; it still does not store provider credentials or relay streams. It now exposes a versioned sanitized catalog and hashed device pairing/revocation endpoints. Playlist Studio can explicitly load or publish that metadata while keeping playback URLs in the browser, and stale catalog publishes receive a conflict instead of overwriting newer metadata. The companion retains up to 20 sanitized catalog revisions and supports room-token restore as a new revision. The local Studio alpha now supports deterministic local sorting, source and favorites-only filters, selecting visible rows, applying one reversible group/guide/visibility/favorite operation across them, storing custom logo overlays separately from provider snapshots, saving filter-only smart playlists in browser storage, browsing catalog history, restoring a prior catalog revision, and pairing or revoking devices without returning stored tokens from device listings; selections, sort order, smart-playlist rules, and device tokens never touch playback metadata. The next companion checkpoint is private exports with explicit scope, expiration, revocation, and audit semantics.
+
+`FAN-04` now has a provider-neutral normalized play-event and scoring adapter with stable event/player attribution. It remains open until an approved live event source supplies player-linked events; matchup totals continue to produce no inferred plays.
+
+## Cost and approval gate
+
+Prefer free/open-source libraries and local processing. Hosted services, paid API tiers, commercial sports data, AI translation credits, and production cloud plans require explicit approval, usage caps, and a documented data-handling decision before implementation.

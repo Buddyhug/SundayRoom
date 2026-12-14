@@ -1,0 +1,14 @@
+<resources>
+    <color name="room_background">#101412</color>
+    <color name="room_surface">#18201A</color>
+    <color name="room_surface_alt">#222C24</color>
+    <color name="room_text">#F4F5ED</color>
+    <color name="room_muted">#B6BDB4</color>
+    <color name="room_lime">#BFF65B</color>
+    <color name="room_lavender">#C9B9FF</color>
+    <color name="room_gold">#FFD36B</color>
+    <color name="theme_purple">#281D3A</color>
+    <color name="theme_purple_surface">#3A2A50</color>
+    <color name="theme_gold">#F5C56B</color>
+    <color name="theme_gold_muted">#D7B77C</color>
+</resources>

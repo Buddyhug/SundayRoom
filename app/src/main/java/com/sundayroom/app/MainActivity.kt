@@ -1,0 +1,3575 @@
+package com.sundayroom.app
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.media3.common.MediaItem
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.sundayroom.app.data.M3uParser
+import com.sundayroom.app.data.ChannelFilter
+import com.sundayroom.app.data.ChannelOrdering
+import com.sundayroom.app.data.CompanionClient
+import com.sundayroom.app.data.CompanionEndpoint
+import com.sundayroom.app.data.CompanionEndpointParser
+import com.sundayroom.app.data.CompanionPlaybackState
+import com.sundayroom.app.data.FantasyDataSource
+import com.sundayroom.app.data.FantasyDataStatus
+import com.sundayroom.app.data.FantasyInsights
+import com.sundayroom.app.data.MatchupState
+import com.sundayroom.app.data.MatchupStateResolver
+import com.sundayroom.app.data.FantasyProvider
+import com.sundayroom.app.data.FantasyRecapFilter
+import com.sundayroom.app.data.FantasyRecapMode
+import com.sundayroom.app.data.FantasyWatchNextSelector
+import com.sundayroom.app.data.FantasyWatchTarget
+import com.sundayroom.app.data.FantasyWatchTargetBuilder
+import com.sundayroom.app.data.GameDayTab
+import com.sundayroom.app.data.FixtureFantasyDataSource
+import com.sundayroom.app.data.GuideMatchCodec
+import com.sundayroom.app.data.MediaCard
+import com.sundayroom.app.data.MediaEpisode
+import com.sundayroom.app.data.MediaFixtures
+import com.sundayroom.app.data.MediaLibraryFilter
+import com.sundayroom.app.data.MediaLibraryStore
+import com.sundayroom.app.data.MediaKind
+import com.sundayroom.app.data.PlaylistChannel
+import com.sundayroom.app.data.PlaylistStore
+import com.sundayroom.app.data.PlaybackResilience
+import com.sundayroom.app.data.PlaybackBufferProfile
+import com.sundayroom.app.data.PlaybackTimelineRecorder
+import com.sundayroom.app.data.PlaybackTimelineEventType
+import com.sundayroom.app.data.PlaybackTimelineSessionKind
+import com.sundayroom.app.data.PlaybackTrackPreferences
+import com.sundayroom.app.data.RequestGate
+import com.sundayroom.app.data.XmlTvGuide
+import com.sundayroom.app.data.XmlTvParser
+import com.sundayroom.app.data.XmlTvProgram
+import com.sundayroom.app.data.MediaWatchState
+import com.sundayroom.app.data.LocalStateDatabase
+import com.sundayroom.app.data.LocalWatchStateBackupCodec
+import com.sundayroom.app.data.LocalCacheSelector
+import com.sundayroom.app.data.SqliteStringRepository
+import com.sundayroom.app.data.WatchStateCodec
+import com.sundayroom.app.data.WatchNextItem
+import com.sundayroom.app.data.WatchNextSelector
+import com.sundayroom.app.data.XtreamClient
+import com.sundayroom.app.data.XtreamConnectionDecision
+import com.sundayroom.app.data.XtreamConnectionPolicy
+import com.sundayroom.app.data.XtreamConnectionStatus
+import com.sundayroom.app.data.XtreamCredentialStore
+import com.sundayroom.app.data.XtreamCredentials
+import com.sundayroom.app.data.XtreamLibrary
+import com.sundayroom.app.data.XtreamParser
+import com.sundayroom.app.data.XtreamServerAddress
+import com.sundayroom.app.data.SleeperFantasyDataSource
+import java.io.File
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+
+class MainActivity : Activity() {
+    private enum class Screen { GAME_DAY, GUIDE, MOVIES, SERIES, SETTINGS, EXPANDED, MEDIA_PLAYER }
+
+    private val preferences by lazy { getSharedPreferences("sunday_room", Context.MODE_PRIVATE) }
+    private val localStateDatabase by lazy { LocalStateDatabase(this) }
+    private val localWatchStateRepository by lazy { SqliteStringRepository(localStateDatabase, "watch_state") }
+    private val localPreferenceRepository by lazy { SqliteStringRepository(localStateDatabase, "user_preferences") }
+    private val localProviderLibraryCacheRepository by lazy {
+        SqliteStringRepository(localStateDatabase, "provider_library_cache")
+    }
+    private val localPlaylistRepository by lazy {
+        SqliteStringRepository(localStateDatabase, "playlist_cache")
+    }
+    private val localGuideRepository by lazy {
+        SqliteStringRepository(localStateDatabase, "guide_cache")
+    }
+    private var screen = Screen.GAME_DAY
+    private var guideReturnScreen = Screen.GAME_DAY
+    private var dooDooTheme = false
+    private var playlistChannels = emptyList<PlaylistChannel>()
+    private var guide = XmlTvGuide(emptyMap(), emptyList())
+    private var guideMappings = emptyMap<String, String>()
+    private var guideFocusedChannelUrl: String? = null
+    private var guideFocusedProgramTitle: String? = null
+    private var currentChannel: PlaylistChannel? = null
+    private var favoriteUrls = emptySet<String>()
+    private var mediaWatchStates = emptyMap<String, MediaWatchState>()
+    private var lastPlaybackError: String? = null
+    private var xtreamSessionActive = false
+    private var activeXtreamCredentials: XtreamCredentials? = null
+    private var xtreamConnectionStatus = XtreamConnectionStatus.UNKNOWN
+    private var currentPlaybackChannel: PlaylistChannel? = null
+    private var currentPlaybackUsesXtream = false
+    private var libraryMovies = MediaFixtures.movies
+    private var librarySeries = MediaFixtures.series
+    private var providerLibraryLoaded = false
+    private var providerLibraryLoading = false
+    private var providerLibraryCacheLoading = false
+    private var providerLibraryCacheAvailable = false
+    private var providerLibraryCacheSavedAtMs = 0L
+    @Volatile
+    private var providerLibraryRequestId = 0L
+    private val providerLibraryCacheLock = Any()
+    private var providerLibraryStatus = "Provider library is not loaded"
+    private var movieLibraryQuery = ""
+    private var seriesLibraryQuery = ""
+    private var movieLibraryCategory = MediaLibraryFilter.ALL_CATEGORIES
+    private var seriesLibraryCategory = MediaLibraryFilter.ALL_CATEGORIES
+    private var movieLibraryVisibleCount = 100
+    private var seriesLibraryVisibleCount = 100
+    private var mediaPlayerReturnScreen = Screen.MOVIES
+    private var mediaPlayerReturnCardId: String? = null
+    private var currentMediaTitle: String? = null
+    private var currentMediaId: String? = null
+    private var preferredAudioLanguage: String? = null
+    private var preferredCaptionLanguage: String? = null
+    private var companionEndpoint: CompanionEndpoint? = null
+    private var bufferProfile = PlaybackBufferProfile.BALANCED
+    private var fantasyDataSource: FantasyDataSource = FixtureFantasyDataSource()
+    private var fantasySourceLabel = "Sample fixtures"
+    private var fantasySourceStatus = "Sample fantasy data active"
+    private var recapFilter = FantasyRecapFilter.ALL
+    private var recapMode = FantasyRecapMode.LIVE
+    private var expandedTab = GameDayTab.MATCHUP
+
+    private lateinit var player: ExoPlayer
+    private lateinit var playerView: PlayerView
+    private lateinit var root: LinearLayout
+    private lateinit var content: FrameLayout
+    private lateinit var nav: LinearLayout
+    private lateinit var gameScreen: View
+    private lateinit var guideScreen: View
+    private lateinit var moviesScreen: View
+    private lateinit var seriesScreen: View
+    private lateinit var settingsScreen: View
+    private lateinit var expandedScreen: View
+    private lateinit var mediaPlayerScreen: View
+    private lateinit var playerHost: FrameLayout
+    private lateinit var cardVideoSlot: FrameLayout
+    private lateinit var guideVideoSlot: FrameLayout
+    private lateinit var expandedVideoSlot: FrameLayout
+    private lateinit var expandedGuideButton: Button
+    private lateinit var expandedSidebarContent: LinearLayout
+    private var expandedFocusView: View? = null
+    private lateinit var mediaPlayerSlot: FrameLayout
+    private lateinit var mediaPlayerTitle: TextView
+    private lateinit var mediaPlayerStatus: TextView
+    private lateinit var mediaPlayerRetryButton: Button
+    private lateinit var broadcastFocus: BroadcastFocusFrame
+    private lateinit var watchNextList: LinearLayout
+    private lateinit var gameStatus: TextView
+    private lateinit var guideStatus: TextView
+    private lateinit var settingsStatus: TextView
+    private lateinit var channelList: LinearLayout
+    private lateinit var channelSearchInput: EditText
+    private lateinit var channelGroupButton: Button
+    private lateinit var guideRows: LinearLayout
+    private lateinit var retryButton: Button
+    private lateinit var themeButton: Button
+    private lateinit var bufferProfileButton: Button
+    private lateinit var companionUrlInput: EditText
+    private lateinit var companionStatus: TextView
+    private lateinit var xtreamServerInput: EditText
+    private lateinit var xtreamUsernameInput: EditText
+    private lateinit var xtreamPasswordInput: EditText
+    private lateinit var xtreamRememberInput: CheckBox
+    private lateinit var xtreamLoginButton: Button
+    private lateinit var refreshXtreamButton: Button
+    private lateinit var xtreamStatus: TextView
+    private lateinit var sleeperLeagueInput: EditText
+    private lateinit var sleeperRosterInput: EditText
+    private lateinit var fantasyConnectButton: Button
+    private lateinit var fantasyStatusLabel: TextView
+    private var selectedChannelGroup = ChannelFilter.ALL_GROUP
+    private var excludeAdultChannels = true
+    private var playerHostTarget: FrameLayout? = null
+    private var pendingImport: ImportType? = null
+    private var pendingTextExport: PendingTextExport? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var networkExecutor = Executors.newSingleThreadExecutor()
+    @Volatile
+    private var activityDestroyed = false
+    private val sourceRequestGate = RequestGate()
+    private val guideRequestGate = RequestGate()
+    private val connectionCheckGate = RequestGate()
+    private val companionRequestGate = RequestGate()
+    private val fantasyRequestGate = RequestGate()
+    private val automaticFailoverUrls = mutableSetOf<String>()
+    private val playbackTimeline = PlaybackTimelineRecorder()
+    private var bufferingStartedAtMs = 0L
+    private var lastBufferingDurationMs = 0L
+    private var bufferingStallChecks = 0
+    private var playbackAttemptWasReady = false
+    private val bufferingWatchdog = Runnable { handleBufferingStall() }
+    private val mediaWatchTicker = object : Runnable {
+        override fun run() {
+            if (screen == Screen.MEDIA_PLAYER && currentMediaId != null) {
+                saveCurrentMediaWatchState(refreshUi = false)
+                mainHandler.postDelayed(this, MEDIA_WATCH_SAVE_INTERVAL_MS)
+            }
+        }
+    }
+
+    private enum class ImportType { M3U, XMLTV, LOCAL_WATCH_STATE }
+
+    private data class PendingTextExport(
+        val fileName: String,
+        val text: String,
+        val successMessage: String
+    )
+
+    private data class TrackChoice(
+        val label: String,
+        val language: String?
+    )
+
+    private data class ProviderCachePersistence(
+        val local: Boolean,
+        val external: Boolean
+    ) {
+        val persisted: Boolean
+            get() = local || external
+    }
+
+    private val backgroundColor: Int
+        get() = color(if (dooDooTheme) "#1A1224" else "#101412")
+    private val surfaceColor: Int
+        get() = color(if (dooDooTheme) "#291D3A" else "#18201A")
+    private val surfaceAltColor: Int
+        get() = color(if (dooDooTheme) "#3A2A50" else "#222C24")
+    private val textColor: Int
+        get() = color("#F4F5ED")
+    private val mutedColor: Int
+        get() = color(if (dooDooTheme) "#C5B8CF" else "#B6BDB4")
+    private val accentColor: Int
+        get() = color(if (dooDooTheme) "#F5C56B" else "#BFF65B")
+    private val opponentColor: Int
+        get() = color(if (dooDooTheme) "#D7B77C" else "#C9B9FF")
+    private val warmColor: Int
+        get() = color(if (dooDooTheme) "#F3A9FF" else "#FFD36B")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        activityDestroyed = false
+        window.statusBarColor = backgroundColor
+        window.navigationBarColor = backgroundColor
+        dooDooTheme = readLocalBoolean(LOCAL_THEME, KEY_THEME, false)
+        excludeAdultChannels = readLocalBoolean(LOCAL_EXCLUDE_ADULT, KEY_EXCLUDE_ADULT, true)
+        mediaWatchStates = WatchStateCodec.decode(
+            localWatchStateRepository.get(LOCAL_WATCH_STATE_ID)
+                ?: preferences.getString(KEY_MEDIA_WATCH_STATE, "").orEmpty().also {
+                    if (it.isNotBlank()) {
+                        localWatchStateRepository.put(LOCAL_WATCH_STATE_ID, it, System.currentTimeMillis())
+                    }
+                }
+        )
+        guideMappings = GuideMatchCodec.decode(
+            readLocalPreference(LOCAL_GUIDE_MATCHES_ID, KEY_GUIDE_MATCHES).orEmpty()
+        )
+        val savedTrackPreferences = PlaybackTrackPreferences.fromStored(
+            readLocalOptional(LOCAL_PREFERRED_AUDIO_LANGUAGE, KEY_PREFERRED_AUDIO_LANGUAGE),
+            readLocalOptional(LOCAL_PREFERRED_CAPTION_LANGUAGE, KEY_PREFERRED_CAPTION_LANGUAGE)
+        )
+        preferredAudioLanguage = savedTrackPreferences.audioLanguage
+        preferredCaptionLanguage = savedTrackPreferences.captionLanguage
+        companionEndpoint = readLocalOptional(LOCAL_COMPANION_URL, KEY_COMPANION_URL)
+            ?.let { CompanionEndpointParser.parse(it) }
+        bufferProfile = PlaybackBufferProfile.fromKey(
+            readLocalOptional(LOCAL_BUFFER_PROFILE, KEY_BUFFER_PROFILE)
+        )
+        playbackTimeline.setProfileKey(bufferProfile.key)
+        loadPlaylistAndGuide()
+        createPlayer()
+        buildUi()
+        showScreen(Screen.GAME_DAY)
+        restoreXtreamSession()
+        restoreSleeperConnection()
+    }
+
+    private fun createPlayer() {
+        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(30_000)
+            .setUserAgent("SundayRoom/0.1")
+        val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                bufferProfile.minBufferMs,
+                bufferProfile.maxBufferMs,
+                bufferProfile.bufferForPlaybackMs,
+                bufferProfile.bufferForPlaybackAfterRebufferMs
+            )
+            .build()
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(5))
+        player = ExoPlayer.Builder(this)
+            .setLoadControl(loadControl)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .build().apply {
+            playWhenReady = false
+            val trackParameters = trackSelectionParameters.buildUpon()
+                .setPreferredAudioLanguage(preferredAudioLanguage)
+                .setPreferredTextLanguage(preferredCaptionLanguage)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, preferredCaptionLanguage == null)
+                .build()
+            trackSelectionParameters = trackParameters
+            addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    val wasBuffering = bufferingStartedAtMs != 0L
+                    val wasReadyBeforeState = playbackAttemptWasReady
+                    recordPlaybackTimelineState(playbackState)
+                    when (playbackState) {
+                        Player.STATE_BUFFERING -> {
+                            if (bufferingStartedAtMs == 0L) bufferingStartedAtMs = SystemClock.elapsedRealtime()
+                            setPlaybackStatus("Connecting to ${playbackTargetName()}…")
+                            scheduleBufferingWatchdog()
+                        }
+                        Player.STATE_READY -> {
+                            if (wasBuffering && wasReadyBeforeState) recordPlaybackTimelineRecovery()
+                            playbackAttemptWasReady = true
+                            syncCompanionPlaybackState()
+                            if (bufferingStartedAtMs != 0L) {
+                                lastBufferingDurationMs = SystemClock.elapsedRealtime() - bufferingStartedAtMs
+                                bufferingStartedAtMs = 0L
+                            }
+                            cancelBufferingWatchdog()
+                            setPlaybackStatus("${playbackTargetName()} · playing")
+                        }
+                        Player.STATE_ENDED -> {
+                            saveCurrentMediaWatchState(forceWatched = true)
+                        }
+                        Player.STATE_IDLE -> {
+                            bufferingStartedAtMs = 0L
+                            cancelBufferingWatchdog()
+                            if (lastPlaybackError == null) setPlaybackStatus("Ready to play")
+                        }
+                    }
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    cancelBufferingWatchdog()
+                    if (bufferingStartedAtMs != 0L) {
+                        lastBufferingDurationMs = SystemClock.elapsedRealtime() - bufferingStartedAtMs
+                        bufferingStartedAtMs = 0L
+                    }
+                    lastPlaybackError = error.errorCodeName
+                    playbackTimeline.recordError(error.errorCodeName)
+                    syncCompanionPlaybackState()
+                    if (tryAutomaticFailover("Feed unavailable")) return
+                    setPlaybackStatus("Unavailable · check the URL or try another feed")
+                    if (currentMediaId != null && ::mediaPlayerRetryButton.isInitialized) {
+                        mediaPlayerRetryButton.visibility = View.VISIBLE
+                    } else {
+                        retryButton.visibility = View.VISIBLE
+                    }
+                }
+
+                override fun onRenderedFirstFrame() {
+                    recordPlaybackTimelineFirstFrame()
+                }
+            })
+        }
+        playerView = PlayerView(this).apply {
+            player = this@MainActivity.player
+            useController = false
+            controllerShowTimeoutMs = 3_000
+            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+            resizeMode = savedResizeMode()
+            setShutterBackgroundColor(backgroundColor)
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+    }
+
+    private fun loadPlaylistAndGuide() {
+        favoriteUrls = readLocalPreference(LOCAL_FAVORITE_URLS_ID, KEY_FAVORITE_URLS)
+            .orEmpty()
+            .lineSequence()
+            .filter { it.isNotBlank() }
+            .toSet()
+        val localPlaylist = localPlaylistRepository.get(LOCAL_PLAYLIST_CACHE_ID)
+            ?.let { PlaylistStore.decode(it) }
+            .orEmpty()
+        val externalPlaylist = readExternalText(PLAYLIST_CACHE_FILE)
+            ?.let { PlaylistStore.decode(it) }
+            .orEmpty()
+        val legacyPlaylist = preferences.getString(KEY_PLAYLIST, null)
+            ?.let { PlaylistStore.decode(it) }
+            .orEmpty()
+        val loadedPlaylist = when {
+            localPlaylist.isNotEmpty() -> localPlaylist
+            externalPlaylist.isNotEmpty() -> externalPlaylist
+            legacyPlaylist.isNotEmpty() -> {
+                legacyPlaylist
+            }
+            else -> M3uParser.parse(readAsset("sample.m3u"))
+        }
+        playlistChannels = ChannelOrdering.prioritize(
+            loadedPlaylist,
+            favoriteUrls,
+            M3uParser.DEFAULT_MAX_CHANNELS
+        )
+        if (localPlaylist.isEmpty() && loadedPlaylist.isNotEmpty() ||
+            playlistChannels.size < loadedPlaylist.size ||
+            legacyPlaylist.isNotEmpty()
+        ) {
+            persistPlaylistAsync(playlistChannels)
+        }
+        val localGuide = localGuideRepository.get(LOCAL_GUIDE_CACHE_ID)?.takeIf { it.isNotBlank() }
+        val externalGuide = readExternalText(GUIDE_CACHE_FILE)?.takeIf { it.isNotBlank() }
+        val parsedGuide = LocalCacheSelector.firstValid(
+            listOfNotNull(
+            localGuide?.let { "local" to it },
+            externalGuide?.let { "external" to it },
+            "asset" to readAsset("sample.xmltv")
+            )
+        ) { text -> runCatching { XmlTvParser.parse(text) }.getOrNull() }
+        guide = parsedGuide?.value ?: XmlTvGuide(emptyMap(), emptyList())
+        if (parsedGuide?.source == "external" && externalGuide != null) persistGuideAsync(externalGuide)
+        val favoriteUrl = readLocalPreference(LOCAL_FAVORITE_URL_ID, KEY_FAVORITE_URL)
+            currentChannel = playlistChannels.firstOrNull { it.url == favoriteUrl }
+            ?: playlistChannels.firstOrNull { it.name.contains("RedZone", ignoreCase = true) }
+            ?: playlistChannels.firstOrNull()
+    }
+
+    private fun externalDataDirectory(): File? = getExternalFilesDirs(null)
+        .filterNotNull()
+        .onEach { it.mkdirs() }
+        .maxByOrNull { it.usableSpace }
+
+    private fun externalDataFile(name: String): File? = externalDataDirectory()?.resolve(name)
+
+    private fun readExternalText(name: String): String? = runCatching {
+        externalDataFile(name)?.takeIf { it.isFile }?.readText()
+    }.getOrNull()
+
+    private fun writeExternalText(name: String, text: String): Boolean = runCatching {
+        val file = externalDataFile(name) ?: return@runCatching false
+        file.parentFile?.mkdirs()
+        file.writeText(text)
+        true
+    }.getOrDefault(false)
+
+    private fun deleteExternalFile(name: String) {
+        runCatching { externalDataFile(name)?.delete() }
+    }
+
+    private fun persistPlaylistAsync(channels: List<PlaylistChannel>) {
+        executeNetwork {
+            val encoded = PlaylistStore.encode(channels)
+            val localSaved = runCatching {
+                localPlaylistRepository.put(LOCAL_PLAYLIST_CACHE_ID, encoded, System.currentTimeMillis())
+                true
+            }.getOrDefault(false)
+            val externalSaved = writeExternalText(PLAYLIST_CACHE_FILE, encoded)
+            if (localSaved || externalSaved) {
+                preferences.edit().remove(KEY_PLAYLIST).apply()
+            } else {
+                preferences.edit().putString(KEY_PLAYLIST, encoded).apply()
+            }
+        }
+    }
+
+    private fun persistGuideAsync(text: String) {
+        executeNetwork {
+            runCatching {
+                localGuideRepository.put(LOCAL_GUIDE_CACHE_ID, text, System.currentTimeMillis())
+            }
+            writeExternalText(GUIDE_CACHE_FILE, text)
+        }
+    }
+
+    private fun readLocalPreference(entityId: String, legacyKey: String): String? {
+        localPreferenceRepository.get(entityId)?.let { return it }
+        val legacyValue = preferences.all[legacyKey]?.toString() ?: return null
+        localPreferenceRepository.put(entityId, legacyValue, System.currentTimeMillis())
+        return legacyValue
+    }
+
+    private fun readLocalOptional(entityId: String, legacyKey: String): String? =
+        readLocalPreference(entityId, legacyKey)?.takeIf { it.isNotBlank() }
+
+    private fun readLocalBoolean(entityId: String, legacyKey: String, default: Boolean): Boolean =
+        when (readLocalOptional(entityId, legacyKey)?.lowercase()) {
+            "true" -> true
+            "false" -> false
+            else -> default
+        }
+
+    private fun readLocalInt(entityId: String, legacyKey: String, default: Int): Int =
+        readLocalOptional(entityId, legacyKey)?.toIntOrNull() ?: default
+
+    private fun saveLocalBoolean(entityId: String, legacyKey: String, value: Boolean) {
+        saveLocalPreference(entityId, legacyKey, value.toString())
+    }
+
+    private fun saveLocalInt(entityId: String, legacyKey: String, value: Int) {
+        saveLocalPreference(entityId, legacyKey, value.toString())
+    }
+
+    private fun saveLocalPreference(entityId: String, legacyKey: String, value: String) {
+        localPreferenceRepository.put(entityId, value, System.currentTimeMillis())
+        preferences.edit().putString(legacyKey, value).apply()
+    }
+
+    private fun clearLocalPreference(entityId: String, legacyKey: String) {
+        localPreferenceRepository.put(entityId, "", System.currentTimeMillis())
+        preferences.edit().remove(legacyKey).apply()
+    }
+
+    private fun storageStatus(): String = if (externalDataDirectory() != null) {
+        "Playlist, guide, and provider library cache: external Shield storage"
+    } else {
+        "Playlist, guide, and provider library cache: internal Shield storage"
+    }
+
+    private fun executeNetwork(task: () -> Unit) {
+        if (activityDestroyed) return
+        try {
+            networkExecutor.execute(task)
+        } catch (_: RejectedExecutionException) {
+            if (activityDestroyed) return
+            networkExecutor = Executors.newSingleThreadExecutor()
+            networkExecutor.execute(task)
+        }
+    }
+
+    private fun exportLocalWatchState() {
+        launchTextExport(
+            fileName = "sunday-room-local-state.backup",
+            text = LocalWatchStateBackupCodec.encode(mediaWatchStates),
+            successMessage = "Saved local watch state backup"
+        )
+    }
+
+    private fun launchTextExport(fileName: String, text: String, successMessage: String) {
+        pendingTextExport = PendingTextExport(fileName, text, successMessage)
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TITLE, fileName)
+        }
+        startActivityForResult(intent, REQUEST_EXPORT)
+    }
+
+    private fun importLocalWatchState(uri: Uri) {
+        settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text = "Reading local watch state backup…"
+        executeNetwork {
+            val result = runCatching {
+                val text = contentResolver.openInputStream(uri)?.use { input ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(8 * 1024)
+                    var totalBytes = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        totalBytes += count
+                        if (totalBytes > MAX_LOCAL_BACKUP_BYTES) {
+                            throw IllegalArgumentException("backup is too large")
+                        }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray().toString(Charsets.UTF_8)
+                } ?: throw IllegalArgumentException("empty backup file")
+                LocalWatchStateBackupCodec.decode(text)
+            }
+            mainHandler.post {
+                if (activityDestroyed) return@post
+                result.onSuccess { restored ->
+                    mediaWatchStates = restored
+                    val encoded = WatchStateCodec.encode(restored)
+                    preferences.edit().putString(KEY_MEDIA_WATCH_STATE, encoded).apply()
+                    localWatchStateRepository.put(LOCAL_WATCH_STATE_ID, encoded, System.currentTimeMillis())
+                    renderWatchNext()
+                    refreshLibraryScreens()
+                    settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text = "${restored.size} local watch states restored"
+                    toast("Imported local watch state backup")
+                }.onFailure { error ->
+                    settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text = "Backup failed: ${error.message ?: "invalid file"}"
+                    toast("Could not import that local watch state backup")
+                }
+            }
+        }
+    }
+
+    private fun buildUi() {
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(backgroundColor)
+        }
+        nav = buildNavigation()
+        root.addView(nav, LinearLayout.LayoutParams(-1, dp(76)))
+        content = FrameLayout(this).apply {
+            setBackgroundColor(backgroundColor)
+        }
+        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+
+        gameScreen = buildGameScreen()
+        guideScreen = buildGuideScreen()
+        moviesScreen = buildLibraryScreen(MediaKind.MOVIE)
+        seriesScreen = buildLibraryScreen(MediaKind.SERIES)
+        settingsScreen = buildSettingsScreen()
+        expandedScreen = buildExpandedScreen()
+        mediaPlayerScreen = buildMediaPlayerScreen()
+        listOf(gameScreen, guideScreen, moviesScreen, seriesScreen, settingsScreen, expandedScreen, mediaPlayerScreen).forEach { view ->
+            content.addView(view, FrameLayout.LayoutParams(-1, -1))
+        }
+        playerHost = FrameLayout(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isClickable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            addView(playerView, FrameLayout.LayoutParams(-1, -1))
+        }
+        content.addView(playerHost, FrameLayout.LayoutParams(1, 1))
+    }
+
+    private fun buildNavigation(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(28), dp(10), dp(28), dp(10))
+        setBackgroundColor(surfaceColor)
+        addView(label(if (dooDooTheme) "SUNDAY ROOM · DOO DOO & CHUCKLES" else "SUNDAY ROOM", 18f, accentColor, true), LinearLayout.LayoutParams(0, -1, 1f))
+        addView(navButton("Game Day") { showScreen(Screen.GAME_DAY) }, navButtonParams())
+        addView(navButton("Live Guide") { openGuide() }, navButtonParams())
+        addView(navButton("Movies") { showScreen(Screen.MOVIES) }, navButtonParams())
+        addView(navButton("Series") { showScreen(Screen.SERIES) }, navButtonParams())
+        addView(navButton("Settings") { showScreen(Screen.SETTINGS) }, navButtonParams())
+    }
+
+    private fun buildGameScreen(): View {
+        val matchup = fantasyDataSource.currentMatchup()
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        scroll.setOnScrollChangeListener { _, _, _, _, _ -> schedulePlayerHostLayout() }
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(36), dp(26), dp(36), dp(42))
+        }
+        scroll.addView(column)
+
+        val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val headingText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        headingText.addView(label(matchup.weekLabel, 11f, mutedColor, true))
+        headingText.addView(label("Game Day", 34f, textColor, true))
+        heading.addView(headingText, LinearLayout.LayoutParams(0, -2, 1f))
+        heading.addView(button("Open Live Guide") { openGuide() }, LinearLayout.LayoutParams(-2, dp(52)))
+        column.addView(heading)
+        column.addView(space(16))
+
+        val dashboard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = rounded(surfaceColor, dp(18))
+        }
+        val cardHeading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val matchupTitle = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        matchupTitle.addView(label("MY MATCHUP", 11f, mutedColor, true))
+        matchupTitle.addView(label(matchup.myTeam.name, 25f, accentColor, true))
+        matchupTitle.addView(label("vs. ${matchup.opponent.name}", 15f, opponentColor, false))
+        cardHeading.addView(matchupTitle, LinearLayout.LayoutParams(0, -2, 1f))
+        val score = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
+        score.addView(label(if (matchup.status == FantasyDataStatus.SAMPLE) "SAMPLE SCORES" else "${matchup.status.label.uppercase()} SCORES", 10f, warmColor, true))
+        score.addView(label("${scoreLabel(matchup.myTeam.score)}  /  ${scoreLabel(matchup.opponent.score)}", 21f, textColor, true))
+        score.addView(label(matchupMarginLabel(matchup.myTeam.score, matchup.opponent.score), 12f, warmColor, true))
+        score.addView(label("${matchup.leagueName} · $fantasySourceLabel", 11f, mutedColor, false))
+        cardHeading.addView(score)
+
+        val broadcastColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        broadcastColumn.addView(label("CURRENT BROADCAST", 11f, mutedColor, true))
+        broadcastColumn.addView(label("RedZone", 22f, textColor, true))
+        broadcastColumn.addView(space(8))
+
+        broadcastFocus = BroadcastFocusFrame(this).apply {
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            onSelect = { enterExpanded() }
+            contentDescription = "RedZone broadcast. Press Select to expand."
+        }
+        cardVideoSlot = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(progressOverlay(), FrameLayout.LayoutParams(-1, -1))
+        }
+        broadcastFocus.addView(cardVideoSlot, FrameLayout.LayoutParams(-1, dp(360)))
+        broadcastColumn.addView(broadcastFocus, LinearLayout.LayoutParams(-1, dp(368)))
+        broadcastColumn.addView(space(6))
+        val selectHint = label("SELECT TO EXPAND  ·  SAME PLAYER / ONE PROVIDER CONNECTION", 10f, mutedColor, true)
+        selectHint.gravity = Gravity.CENTER
+        broadcastColumn.addView(selectHint, LinearLayout.LayoutParams(-1, dp(32)))
+        broadcastColumn.addView(space(4))
+
+        val sourceRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        gameStatus = label("Ready to play", 13f, mutedColor, false)
+        sourceRow.addView(gameStatus, LinearLayout.LayoutParams(0, -2, 1f))
+        retryButton = button("Retry feed") { currentChannel?.let(::playChannel) }.apply { visibility = View.GONE }
+        sourceRow.addView(retryButton, LinearLayout.LayoutParams(-2, dp(50)))
+        broadcastColumn.addView(sourceRow)
+        broadcastColumn.addView(space(6))
+
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        actions.addView(button("▶  Play RedZone") { currentChannel?.let(::playChannel) }, LinearLayout.LayoutParams(-2, dp(54)))
+        actions.addView(space(10))
+        actions.addView(button("Import M3U") { launchImport(ImportType.M3U) }, LinearLayout.LayoutParams(-2, dp(54)))
+        actions.addView(space(10))
+        actions.addView(button("Settings") { showScreen(Screen.SETTINGS) }, LinearLayout.LayoutParams(-2, dp(54)))
+        broadcastColumn.addView(actions)
+        dashboard.addView(broadcastColumn, LinearLayout.LayoutParams(0, -2, 0.68f))
+
+        val matchupSidebar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(2), dp(4), dp(2))
+        }
+        matchupSidebar.addView(label("MATCHUP", 11f, mutedColor, true))
+        matchupSidebar.addView(cardHeading)
+        matchupSidebar.addView(space(10))
+        matchupSidebar.addView(roster(matchup.myTeam.name, accentColor, scoreLabel(matchup.myTeam.score), matchup.myTeam.players.map(::fantasyPlayerLabel)))
+        matchupSidebar.addView(space(8))
+        matchupSidebar.addView(roster(matchup.opponent.name, opponentColor, scoreLabel(matchup.opponent.score), matchup.opponent.players.map(::fantasyPlayerLabel)))
+        matchupSidebar.addView(space(10))
+        matchupSidebar.addView(label("${matchup.status.label} · $fantasySourceStatus", 12f, warmColor, true))
+        matchupSidebar.addView(space(6))
+        matchupSidebar.addView(button("What do I need?") { showWhatDoINeed() }, LinearLayout.LayoutParams(-1, dp(50)))
+        matchupSidebar.addView(space(6))
+        matchupSidebar.addView(button("Recap relevant plays") { showFantasyRecap() }, LinearLayout.LayoutParams(-1, dp(50)))
+        dashboard.addView(matchupSidebar, LinearLayout.LayoutParams(0, -2, 0.32f))
+
+        column.addView(dashboard)
+        column.addView(space(20))
+
+        val watchNextPanel = panel()
+        watchNextPanel.addView(label("WATCH NEXT", 11f, mutedColor, true))
+        watchNextPanel.addView(label("Fantasy games and local media without leaving Game Day", 20f, textColor, true))
+        watchNextList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        watchNextPanel.addView(watchNextList)
+        column.addView(watchNextPanel)
+        column.addView(space(20))
+
+        val playlistPanel = panel()
+        playlistPanel.addView(label("REDZONE FEED", 11f, mutedColor, true))
+        playlistPanel.addView(label("Select a feed from your playlist", 21f, textColor, true))
+        playlistPanel.addView(label("Star channels to keep them at the top of this list. Favorites are restored after restart.", 13f, mutedColor, false))
+        playlistPanel.addView(space(8))
+        val filterRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        channelSearchInput = inputField("Search channel or group").apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) {
+                    renderChannelList()
+                }
+                override fun afterTextChanged(editable: Editable?) = Unit
+            })
+        }
+        filterRow.addView(channelSearchInput, LinearLayout.LayoutParams(0, dp(56), 1f))
+        filterRow.addView(space(8))
+        channelGroupButton = button(selectedChannelGroup) { showGroupPicker() }.apply {
+            contentDescription = "Filter channels by group"
+            setTextSize(12f)
+        }
+        filterRow.addView(channelGroupButton, LinearLayout.LayoutParams(dp(180), dp(56)))
+        playlistPanel.addView(filterRow)
+        playlistPanel.addView(space(8))
+        channelList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        playlistPanel.addView(channelList)
+        column.addView(playlistPanel)
+        column.addView(space(20))
+
+        renderChannelList()
+        renderWatchNext()
+        return scroll
+    }
+
+    private fun buildGuideScreen(): View {
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        scroll.setOnScrollChangeListener { _, _, _, _, _ -> schedulePlayerHostLayout() }
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(36), dp(26), dp(36), dp(42))
+        }
+        scroll.addView(column)
+        val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val headingText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        headingText.addView(label("SUNDAY  ·  SAMPLE XMLTV", 11f, mutedColor, true))
+        headingText.addView(label("Live Guide", 34f, textColor, true))
+        heading.addView(headingText, LinearLayout.LayoutParams(0, -2, 1f))
+        heading.addView(button("Import XMLTV") { launchImport(ImportType.XMLTV) }, LinearLayout.LayoutParams(-2, dp(52)))
+        column.addView(heading)
+        column.addView(space(14))
+
+        val preview = panel()
+        preview.addView(label("PLAYING NOW", 10f, mutedColor, true))
+        guideStatus = label("Browsing the guide will not retune the current channel.", 14f, textColor, false)
+        preview.addView(guideStatus)
+        guideVideoSlot = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        preview.addView(guideVideoSlot, LinearLayout.LayoutParams(-1, dp(190)))
+        column.addView(preview)
+        column.addView(space(16))
+
+        val guidePanel = panel()
+        guidePanel.addView(label("CHANNEL-BY-TIME", 11f, mutedColor, true))
+        guidePanel.addView(label("Move focus to browse. Press Select to tune.", 19f, textColor, true))
+        guideRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        guidePanel.addView(guideRows)
+        column.addView(guidePanel)
+        renderGuideRows()
+        return scroll
+    }
+
+    private fun buildSettingsScreen(): View {
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(36), dp(26), dp(36), dp(42))
+        }
+        scroll.addView(column)
+        column.addView(label("SUNDAY ROOM  /  DEVICE SETUP", 11f, mutedColor, true))
+        column.addView(label("Settings & media", 34f, textColor, true))
+        column.addView(space(16))
+
+        val themePanel = panel()
+        themePanel.addView(label("OPTIONAL ROOM THEME", 11f, mutedColor, true))
+        themePanel.addView(label("Doo Doo & Chuckles", 22f, accentColor, true))
+        themePanel.addView(label("A persisted purple-and-gold watch-room theme for the sample league.", 14f, mutedColor, false))
+        themeButton = button(themeLabel()) { toggleTheme() }
+        themePanel.addView(themeButton, LinearLayout.LayoutParams(-1, dp(54)))
+        column.addView(themePanel)
+        column.addView(space(16))
+
+        val inputPanel = panel()
+        inputPanel.addView(label("LIVE INPUTS", 11f, mutedColor, true))
+        inputPanel.addView(label("Playlist and XMLTV", 22f, textColor, true))
+        inputPanel.addView(label("Source addresses are entered at runtime and are never written to source control or logs.", 14f, mutedColor, false))
+        val inputActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        inputActions.addView(button("Import M3U playlist") { launchImport(ImportType.M3U) }, LinearLayout.LayoutParams(0, dp(54), 1f))
+        inputActions.addView(space(10))
+        inputActions.addView(button("Import XMLTV guide") { launchImport(ImportType.XMLTV) }, LinearLayout.LayoutParams(0, dp(54), 1f))
+        inputPanel.addView(inputActions)
+        inputPanel.addView(space(8))
+        inputPanel.addView(button("Load M3U from URL") { promptForM3uUrl() }, LinearLayout.LayoutParams(-1, dp(54)))
+        settingsStatus = label("${playlistChannels.size} playlist channels · ${guide.programs.size} guide programmes", 13f, mutedColor, false)
+        inputPanel.addView(settingsStatus)
+        inputPanel.addView(label("Audio default: ${preferredAudioLanguage ?: "Auto"} · Captions default: ${preferredCaptionLanguage ?: "Off"}", 13f, mutedColor, false))
+        bufferProfileButton = button(bufferProfileLabel()) { cycleBufferProfile() }
+        inputPanel.addView(bufferProfileButton, LinearLayout.LayoutParams(-1, dp(54)))
+        inputPanel.addView(label(storageStatus(), 13f, mutedColor, false))
+        inputPanel.addView(button("Export local watch state backup") { exportLocalWatchState() }, LinearLayout.LayoutParams(-1, dp(54)))
+        inputPanel.addView(button("Import local watch state backup") { launchImport(ImportType.LOCAL_WATCH_STATE) }, LinearLayout.LayoutParams(-1, dp(54)))
+        inputPanel.addView(CheckBox(this).apply {
+            text = "Exclude adult categories from search and guide"
+            setTextColor(textColor)
+            setTextSize(14f)
+            isChecked = excludeAdultChannels
+            setOnCheckedChangeListener { _, checked ->
+                excludeAdultChannels = checked
+                saveLocalBoolean(LOCAL_EXCLUDE_ADULT, KEY_EXCLUDE_ADULT, checked)
+                renderChannelList()
+                renderGuideRows()
+                toast(if (checked) "Adult categories hidden" else "Adult categories visible")
+            }
+        }, LinearLayout.LayoutParams(-1, dp(52)))
+        column.addView(inputPanel)
+        column.addView(space(16))
+
+        val companionPanel = panel()
+        companionPanel.addView(label("OPTIONAL PC COMPANION", 11f, mutedColor, true))
+        companionPanel.addView(label("Use this PC as a local watch-room server", 22f, textColor, true))
+        companionPanel.addView(label("Paste the room link from the PC temp handoff file sundayroom-room-link.txt. Sunday Room sends only channel name, play state, and position; playback never waits for the PC.", 14f, mutedColor, false))
+        companionUrlInput = inputField("http://192.168.1.20:57095/?room=…")
+        readLocalOptional(LOCAL_COMPANION_URL, KEY_COMPANION_URL)?.let { companionUrlInput.setText(it) }
+        companionPanel.addView(companionUrlInput, LinearLayout.LayoutParams(-1, dp(56)))
+        companionPanel.addView(space(8))
+        companionPanel.addView(button("Test PC companion") { testCompanionConnection() }, LinearLayout.LayoutParams(-1, dp(54)))
+        companionStatus = label(
+            if (companionEndpoint == null) "Not connected" else "Saved PC companion link",
+            13f,
+            mutedColor,
+            false
+        )
+        companionPanel.addView(companionStatus)
+        column.addView(companionPanel)
+        column.addView(space(16))
+
+        val xtreamPanel = panel()
+        xtreamPanel.addView(label("XTREAM CODES LOGIN", 11f, mutedColor, true))
+        xtreamPanel.addView(label("Load live channels from your provider", 22f, textColor, true))
+        xtreamPanel.addView(label("Credentials can be encrypted with Android Keystore and restored after relaunch. XMLTV can still be imported separately.", 14f, mutedColor, false))
+        xtreamPanel.addView(label("Enter the provider host only; do not paste credentials or a playlist URL.", 13f, mutedColor, false))
+        xtreamPanel.addView(button("Clear saved provider library cache") { clearProviderLibraryCache() }, LinearLayout.LayoutParams(-1, dp(54)))
+        xtreamPanel.addView(space(6))
+        xtreamServerInput = inputField("https://provider.example:8080")
+        xtreamUsernameInput = inputField("Username")
+        xtreamPasswordInput = inputField("Password", secret = true)
+        xtreamRememberInput = CheckBox(this).apply {
+            text = "Remember this login on this Shield"
+            setTextColor(textColor)
+            setTextSize(14f)
+            isChecked = readLocalBoolean(LOCAL_XTREAM_REMEMBER, KEY_XTREAM_REMEMBER, true)
+        }
+        xtreamPanel.addView(xtreamServerInput, LinearLayout.LayoutParams(-1, dp(56)))
+        xtreamPanel.addView(space(8))
+        xtreamPanel.addView(xtreamUsernameInput, LinearLayout.LayoutParams(-1, dp(56)))
+        xtreamPanel.addView(space(8))
+        xtreamPanel.addView(xtreamPasswordInput, LinearLayout.LayoutParams(-1, dp(56)))
+        xtreamPanel.addView(space(10))
+        xtreamPanel.addView(xtreamRememberInput, LinearLayout.LayoutParams(-1, dp(52)))
+        xtreamPanel.addView(space(4))
+        xtreamLoginButton = button("Log in and load live channels") { loginToXtream() }
+        xtreamPanel.addView(xtreamLoginButton, LinearLayout.LayoutParams(-1, dp(54)))
+        xtreamPanel.addView(space(6))
+        refreshXtreamButton = button("Refresh provider channels") { refreshXtream() }.apply {
+            isEnabled = xtreamSessionActive
+        }
+        xtreamPanel.addView(refreshXtreamButton, LinearLayout.LayoutParams(-1, dp(54)))
+        xtreamPanel.addView(space(6))
+        xtreamPanel.addView(button("Forget saved Xtream login") { forgetSavedXtreamLogin() }, LinearLayout.LayoutParams(-1, dp(54)))
+        xtreamStatus = label("No Xtream session", 13f, mutedColor, false)
+        xtreamPanel.addView(xtreamStatus)
+        column.addView(xtreamPanel)
+        column.addView(space(16))
+
+        val fantasyPanel = panel()
+        fantasyPanel.addView(label("FANTASY DATA", 11f, mutedColor, true))
+        fantasyPanel.addView(label("Read-only matchup connection", 22f, textColor, true))
+        fantasyPanel.addView(label("Sleeper provides public league, roster, and matchup totals without a token. Play-event recap stays labeled as unavailable until an approved event feed is connected.", 14f, mutedColor, false))
+        sleeperLeagueInput = inputField("Sleeper league ID")
+        readLocalOptional(LOCAL_SLEEPER_LEAGUE_ID, KEY_SLEEPER_LEAGUE_ID)?.let { sleeperLeagueInput.setText(it) }
+        sleeperRosterInput = inputField("Roster ID (optional)")
+        readLocalOptional(LOCAL_SLEEPER_ROSTER_ID, KEY_SLEEPER_ROSTER_ID)?.let { sleeperRosterInput.setText(it) }
+        fantasyPanel.addView(sleeperLeagueInput, LinearLayout.LayoutParams(-1, dp(56)))
+        fantasyPanel.addView(space(8))
+        fantasyPanel.addView(sleeperRosterInput, LinearLayout.LayoutParams(-1, dp(56)))
+        fantasyPanel.addView(space(8))
+        fantasyConnectButton = button("Connect ${FantasyProvider.SLEEPER.label} read-only") { connectSleeperFantasy() }
+        fantasyPanel.addView(fantasyConnectButton, LinearLayout.LayoutParams(-1, dp(54)))
+        fantasyPanel.addView(space(6))
+        fantasyPanel.addView(button("Use sample fantasy fixtures") { useSampleFantasyFixtures() }, LinearLayout.LayoutParams(-1, dp(54)))
+        fantasyStatusLabel = label(fantasySourceStatus, 13f, mutedColor, false)
+        fantasyPanel.addView(fantasyStatusLabel)
+        fantasyPanel.addView(label("Yahoo Fantasy requires an approved OAuth app; no Yahoo credentials are stored by this milestone.", 13f, mutedColor, false))
+        column.addView(fantasyPanel)
+        column.addView(space(16))
+
+        val samplePanel = panel()
+        samplePanel.addView(label("SAMPLE FIXTURE", 11f, mutedColor, true))
+        samplePanel.addView(label("Yahoo approval does not block playback work", 21f, textColor, true))
+        samplePanel.addView(label("Fantasy scores are clearly labeled sample data. The included HLS fixture is safe for repeatable parser and navigation testing.", 14f, mutedColor, false))
+        samplePanel.addView(button("Reload sample fixtures") { reloadSampleFixtures() }, LinearLayout.LayoutParams(-1, dp(54)))
+        column.addView(samplePanel)
+        return scroll
+    }
+
+    private fun buildLibraryScreen(kind: MediaKind): View {
+        val sourceCards = if (kind == MediaKind.MOVIE) {
+            if (providerLibraryLoaded) libraryMovies else MediaFixtures.movies
+        } else {
+            if (providerLibraryLoaded) librarySeries else MediaFixtures.series
+        }
+        val query = if (kind == MediaKind.MOVIE) movieLibraryQuery else seriesLibraryQuery
+        val selectedCategory = if (kind == MediaKind.MOVIE) movieLibraryCategory else seriesLibraryCategory
+        val categories = if (providerLibraryLoaded) {
+            MediaLibraryFilter.categories(sourceCards).take(MAX_LIBRARY_CATEGORIES)
+        } else {
+            listOf(MediaLibraryFilter.ALL_CATEGORIES)
+        }
+        val category = selectedCategory.takeIf { it in categories } ?: MediaLibraryFilter.ALL_CATEGORIES
+        val filteredCards = MediaLibraryFilter.filter(sourceCards, query, category)
+        val visibleCount = if (kind == MediaKind.MOVIE) movieLibraryVisibleCount else seriesLibraryVisibleCount
+        val cards = filteredCards.take(visibleCount)
+        val title = if (kind == MediaKind.MOVIE) "Movies" else "Series"
+        val eyebrow = if (kind == MediaKind.MOVIE) "SUNDAY ROOM  /  MOVIE SHELF" else "SUNDAY ROOM  /  SERIES SHELF"
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(36), dp(26), dp(36), dp(42))
+        }
+        scroll.addView(column)
+
+        val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val headingText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        headingText.addView(label(eyebrow, 11f, mutedColor, true))
+        headingText.addView(label(title, 34f, textColor, true))
+        heading.addView(headingText, LinearLayout.LayoutParams(0, -2, 1f))
+        heading.addView(button("Game Day") { showScreen(Screen.GAME_DAY) }, LinearLayout.LayoutParams(-2, dp(52)))
+        column.addView(heading)
+        column.addView(space(14))
+        column.addView(
+            label(
+                if (providerLibraryLoaded) "Select a provider title to view details and play authorized media."
+                else "Select a title to view details. These cards are sample metadata until a VOD source is connected.",
+                14f,
+                mutedColor,
+                false
+            )
+        )
+        column.addView(space(14))
+
+        val browsePanel = panel()
+        browsePanel.addView(label("FIND IN ${title.uppercase()}", 11f, mutedColor, true))
+        val searchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val queryInput = EditText(this).apply {
+            hint = if (kind == MediaKind.MOVIE) "Search movies" else "Search series"
+            setSingleLine(true)
+            setText(query)
+            setTextColor(textColor)
+            setHintTextColor(mutedColor)
+            textSize = 16f
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+        searchRow.addView(queryInput, LinearLayout.LayoutParams(0, dp(54), 1f))
+        searchRow.addView(
+            button("Apply search") {
+                val newQuery = queryInput.text.toString().trim()
+                if (kind == MediaKind.MOVIE) {
+                    movieLibraryQuery = newQuery
+                    movieLibraryVisibleCount = MAX_LIBRARY_CARDS
+                } else {
+                    seriesLibraryQuery = newQuery
+                    seriesLibraryVisibleCount = MAX_LIBRARY_CARDS
+                }
+                refreshLibraryScreens()
+            },
+            LinearLayout.LayoutParams(-2, dp(54))
+        )
+        searchRow.addView(
+            button("Clear") {
+                if (kind == MediaKind.MOVIE) {
+                    movieLibraryQuery = ""
+                    movieLibraryVisibleCount = MAX_LIBRARY_CARDS
+                } else {
+                    seriesLibraryQuery = ""
+                    seriesLibraryVisibleCount = MAX_LIBRARY_CARDS
+                }
+                refreshLibraryScreens()
+            },
+            LinearLayout.LayoutParams(-2, dp(54))
+        )
+        browsePanel.addView(searchRow)
+        browsePanel.addView(space(8))
+        browsePanel.addView(
+            button(category) { showLibraryCategoryPicker(kind, categories) },
+            LinearLayout.LayoutParams(-1, dp(54))
+        )
+        browsePanel.addView(
+            label("Showing ${cards.size} of ${filteredCards.size} matching titles", 13f, mutedColor, false)
+        )
+        column.addView(browsePanel)
+        column.addView(space(14))
+
+        if (xtreamSessionActive) {
+            val providerPanel = panel()
+            providerPanel.addView(label("XTREAM LIBRARY", 11f, mutedColor, true))
+            providerPanel.addView(label(providerLibraryStatus, 14f, textColor, false))
+            providerPanel.addView(
+                button(
+                    when {
+                        providerLibraryCacheLoading -> "Restoring saved provider library…"
+                        providerLibraryLoading -> "Loading provider library…"
+                        providerLibraryLoaded -> "Refresh provider library"
+                        else -> "Load provider movies & series"
+                    }
+                ) { loadProviderLibrary() }.apply { isEnabled = !providerLibraryLoading && !providerLibraryCacheLoading },
+                LinearLayout.LayoutParams(-1, dp(54))
+            )
+            providerPanel.addView(
+                button("Clear saved provider library cache") {
+                    clearProviderLibraryCache()
+                }.apply {
+                    isEnabled = providerLibraryCacheAvailable && !providerLibraryLoading && !providerLibraryCacheLoading
+                },
+                LinearLayout.LayoutParams(-1, dp(54))
+            )
+            column.addView(providerPanel)
+            column.addView(space(14))
+        }
+
+        if (cards.isEmpty()) {
+            column.addView(label("No titles match this search and category.", 16f, mutedColor, false))
+            column.addView(space(12))
+        }
+
+        cards.forEach { card ->
+            val cardPanel = panel()
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val copy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            copy.addView(label(if (card.kind == MediaKind.MOVIE) "MOVIE" else "SERIES", 10f, warmColor, true))
+            copy.addView(label(card.title, 24f, accentColor, true))
+            copy.addView(label(card.subtitle, 14f, textColor, false))
+            copy.addView(label("${card.runtimeLabel}${card.seasonLabel?.let { "  ·  $it" }.orEmpty()}", 13f, mutedColor, false))
+            val watchState = mediaWatchStates[card.id]
+            val localStateLabel = when {
+                watchState?.watched == true -> "Watched on this Shield"
+                watchState != null && watchState.positionMs > 0L -> "Local progress at ${formatWatchPosition(watchState.positionMs)}"
+                card.progressLabel != null -> card.progressLabel
+                else -> "Not started"
+            }
+            copy.addView(label(localStateLabel, 13f, warmColor, true))
+            row.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
+            val detailsButton = button("Open details") { showMediaDetails(card) }
+            detailsButton.tag = card.id
+            row.addView(detailsButton, LinearLayout.LayoutParams(-2, dp(54)))
+            cardPanel.addView(row)
+            column.addView(cardPanel)
+            column.addView(space(12))
+        }
+        if (cards.isNotEmpty() && cards.size < filteredCards.size) {
+            val remaining = filteredCards.size - cards.size
+            column.addView(
+                button("Show next ${minOf(MAX_LIBRARY_CARDS, remaining)} titles") {
+                    if (kind == MediaKind.MOVIE) {
+                        movieLibraryVisibleCount += MAX_LIBRARY_CARDS
+                    } else {
+                        seriesLibraryVisibleCount += MAX_LIBRARY_CARDS
+                    }
+                    refreshLibraryScreens()
+                },
+                LinearLayout.LayoutParams(-1, dp(54))
+            )
+            column.addView(space(12))
+        }
+        return scroll
+    }
+
+    private fun showLibraryCategoryPicker(kind: MediaKind, categories: List<String>) {
+        val selected = if (kind == MediaKind.MOVIE) movieLibraryCategory else seriesLibraryCategory
+        val checked = categories.indexOf(selected).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle(if (kind == MediaKind.MOVIE) "Movie category" else "Series category")
+            .setSingleChoiceItems(categories.toTypedArray(), checked) { dialog, which ->
+                val category = categories[which]
+                if (kind == MediaKind.MOVIE) {
+                    movieLibraryCategory = category
+                    movieLibraryVisibleCount = MAX_LIBRARY_CARDS
+                } else {
+                    seriesLibraryCategory = category
+                    seriesLibraryVisibleCount = MAX_LIBRARY_CARDS
+                }
+                dialog.dismiss()
+                refreshLibraryScreens()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showMediaDetails(card: MediaCard) {
+        mediaPlayerReturnCardId = card.id
+        val watchState = mediaWatchStates[card.id]
+        val details = buildString {
+            append(card.subtitle)
+            append("\n")
+            append(card.runtimeLabel)
+            card.seasonLabel?.let { append("\n$it") }
+            append("\n")
+            append(
+                when {
+                    watchState?.watched == true -> "Watched on this Shield"
+                    watchState != null && watchState.positionMs > 0L -> "Local progress at ${formatWatchPosition(watchState.positionMs)}"
+                    card.progressLabel != null -> card.progressLabel
+                    else -> "Not started"
+                }
+            )
+            append("\n\n")
+            append(card.description)
+            append(
+                if (card.playbackUrl != null || card.providerSeriesId != null) {
+                    "\n\nAuthorized provider media. Playback uses the provider URL returned for this title."
+                } else {
+                    "\n\nSample metadata only. Connect a VOD-capable source to enable playback."
+                }
+            )
+        }
+        val builder = AlertDialog.Builder(this)
+            .setTitle(card.title)
+            .setMessage(details)
+            .setNegativeButton("Close", null)
+        val watchAction = {
+            updateMediaWatchState(
+                card,
+                if (watchState?.watched == true) MediaWatchState() else MediaWatchState(watched = true)
+            )
+        }
+        when {
+            card.playbackUrl != null -> {
+                builder.setPositiveButton("Play") { _, _ -> playMedia(card) }
+                builder.setNeutralButton(if (watchState?.watched == true) "Reset watched" else "Mark watched") { _, _ -> watchAction() }
+            }
+            card.providerSeriesId != null -> {
+                builder.setPositiveButton("Load episodes") { _, _ -> loadSeriesEpisodes(card) }
+                builder.setNeutralButton(if (watchState?.watched == true) "Reset watched" else "Mark watched") { _, _ -> watchAction() }
+            }
+            else -> {
+                builder.setPositiveButton(if (watchState?.watched == true) "Reset watched" else "Mark watched") { _, _ -> watchAction() }
+                if (card.kind == MediaKind.SERIES) {
+                    builder.setNeutralButton("Open ${card.seasonLabel ?: "season"}") { _, _ ->
+                        toast("Episode selector is ready for provider-backed series data")
+                    }
+                } else if (watchState != null) {
+                    builder.setNeutralButton("Clear local state") { _, _ ->
+                        updateMediaWatchState(card, null)
+                    }
+                }
+            }
+        }
+        builder.show()
+    }
+
+    private fun updateMediaWatchState(card: MediaCard, state: MediaWatchState?) {
+        mediaWatchStates = if (state == null) {
+            mediaWatchStates - card.id
+        } else {
+            mediaWatchStates + (card.id to state)
+        }
+        preferences.edit()
+            .putString(KEY_MEDIA_WATCH_STATE, WatchStateCodec.encode(mediaWatchStates))
+            .apply()
+        localWatchStateRepository.put(LOCAL_WATCH_STATE_ID, WatchStateCodec.encode(mediaWatchStates), System.currentTimeMillis())
+        renderWatchNext()
+        refreshLibraryScreens()
+        toast(if (state?.watched == true) "Marked ${card.title} watched" else "Local watch state updated")
+    }
+
+    private fun refreshLibraryScreens() {
+        if (!::content.isInitialized) return
+        val moviesVisible = screen == Screen.MOVIES
+        val seriesVisible = screen == Screen.SERIES
+        content.removeView(moviesScreen)
+        content.removeView(seriesScreen)
+        moviesScreen = buildLibraryScreen(MediaKind.MOVIE)
+        seriesScreen = buildLibraryScreen(MediaKind.SERIES)
+        content.addView(moviesScreen, FrameLayout.LayoutParams(-1, -1))
+        content.addView(seriesScreen, FrameLayout.LayoutParams(-1, -1))
+        moviesScreen.visibility = if (moviesVisible) View.VISIBLE else View.GONE
+        seriesScreen.visibility = if (seriesVisible) View.VISIBLE else View.GONE
+        renderWatchNext()
+    }
+
+    private fun restoreProviderLibraryCache(credentials: XtreamCredentials) {
+        val requestId = nextProviderLibraryRequestId()
+        providerLibraryCacheLoading = true
+        providerLibraryStatus = "Checking saved provider library…"
+        refreshLibraryScreens()
+        executeNetwork {
+            val cacheSnapshot = runCatching {
+                val cacheId = providerLibraryCacheId(credentials)
+                val localText = localProviderLibraryCacheRepository.get(cacheId)
+                val externalText = readExternalText(PROVIDER_LIBRARY_CACHE_FILE)
+                val decoded = listOfNotNull(localText, externalText)
+                    .asSequence()
+                    .mapNotNull { text -> MediaLibraryStore.decode(text)?.let { text to it } }
+                    .firstOrNull()
+                val matching = decoded?.takeIf { (_, cache) ->
+                    normalizedProviderServer(cache.server) == normalizedProviderServer(credentials.server) &&
+                        cache.username == credentials.username
+                }
+                if (matching != null && localText != matching.first) {
+                    localProviderLibraryCacheRepository.put(
+                        cacheId,
+                        matching.first,
+                        matching.second.savedAtMs.coerceAtLeast(0L)
+                    )
+                }
+                Triple(localText != null || externalText != null, matching?.first, matching?.second)
+            }.getOrNull()
+            val cachePresent = cacheSnapshot?.first == true
+            val matchingCache = cacheSnapshot?.third
+            val hydratedLibrary = matchingCache?.library?.let { hydrateProviderLibrary(it, credentials) }
+            mainHandler.post {
+                if (requestId != providerLibraryRequestId || !providerCredentialsMatch(credentials, activeXtreamCredentials)) return@post
+                providerLibraryCacheLoading = false
+                providerLibraryCacheAvailable = cachePresent
+                providerLibraryCacheSavedAtMs = matchingCache?.savedAtMs ?: 0L
+                if (hydratedLibrary != null && (hydratedLibrary.movies.isNotEmpty() || hydratedLibrary.series.isNotEmpty())) {
+                    libraryMovies = hydratedLibrary.movies
+                    librarySeries = hydratedLibrary.series
+                    providerLibraryLoaded = true
+                    providerLibraryStatus = "Restored ${hydratedLibrary.movies.size} movies · ${hydratedLibrary.series.size} series · ${MediaLibraryStore.ageLabel(providerLibraryCacheSavedAtMs)}"
+                } else if (!providerLibraryLoaded) {
+                    providerLibraryStatus = if (cachePresent) {
+                        "No matching provider library cache · load latest library"
+                    } else {
+                        "Provider library is not loaded"
+                    }
+                }
+                refreshLibraryScreens()
+            }
+        }
+    }
+
+    private fun hydrateProviderLibrary(library: XtreamLibrary, credentials: XtreamCredentials): XtreamLibrary = library.copy(
+        movies = library.movies.map { card ->
+            val streamId = card.providerStreamId
+            if (streamId.isNullOrBlank()) {
+                card
+            } else {
+                card.copy(
+                    playbackUrl = XtreamParser.moviePlaybackUrl(
+                        credentials.server,
+                        credentials.username,
+                        credentials.password,
+                        streamId,
+                        card.providerExtension ?: "mp4"
+                    )
+                )
+            }
+        }
+    )
+
+    private fun providerCredentialsMatch(first: XtreamCredentials?, second: XtreamCredentials?): Boolean =
+        first != null && second != null &&
+            normalizedProviderServer(first.server) == normalizedProviderServer(second.server) &&
+            first.username == second.username
+
+    private fun invalidateXtreamRequests() {
+        sourceRequestGate.begin()
+        if (::xtreamLoginButton.isInitialized) xtreamLoginButton.isEnabled = true
+        if (::refreshXtreamButton.isInitialized) refreshXtreamButton.isEnabled = xtreamSessionActive
+    }
+
+    private fun nextProviderLibraryRequestId(): Long = synchronized(providerLibraryCacheLock) {
+        providerLibraryRequestId += 1
+        providerLibraryRequestId
+    }
+
+    private fun normalizedProviderServer(server: String): String = runCatching {
+        XtreamServerAddress.normalize(server)
+    }.getOrElse {
+        server.trim().trimEnd('/')
+    }.lowercase()
+
+    private fun loadProviderLibrary() {
+        if (providerLibraryLoading || providerLibraryCacheLoading) return
+        val credentials = activeXtreamCredentials ?: XtreamCredentialStore.load(this)
+        if (credentials == null) {
+            providerLibraryStatus = "Log in to Xtream before loading the provider library"
+            refreshLibraryScreens()
+            return
+        }
+        activeXtreamCredentials = credentials
+        val requestId = nextProviderLibraryRequestId()
+        providerLibraryLoading = true
+        providerLibraryStatus = "Loading provider movies and series…"
+        refreshLibraryScreens()
+        executeNetwork {
+            val result = runCatching {
+                XtreamClient().loadLibrary(credentials.server, credentials.username, credentials.password)
+            }
+            mainHandler.post {
+                if (requestId != providerLibraryRequestId || !providerCredentialsMatch(credentials, activeXtreamCredentials)) return@post
+                providerLibraryLoading = false
+                result.onSuccess { library ->
+                    libraryMovies = library.movies
+                    librarySeries = library.series
+                    providerLibraryLoaded = true
+                    movieLibraryVisibleCount = MAX_LIBRARY_CARDS
+                    seriesLibraryVisibleCount = MAX_LIBRARY_CARDS
+                    val savedAtMs = System.currentTimeMillis()
+                    providerLibraryCacheAvailable = true
+                    providerLibraryCacheSavedAtMs = savedAtMs
+                    providerLibraryStatus = "Loaded ${library.movies.size} movies · ${library.series.size} series · saving cache…"
+                    executeNetwork {
+                        val saved = synchronized(providerLibraryCacheLock) {
+                            if (requestId != providerLibraryRequestId) {
+                                null
+                            } else {
+                                persistProviderLibraryCache(
+                                    credentials = credentials,
+                                    encoded = MediaLibraryStore.encode(
+                                        normalizedProviderServer(credentials.server),
+                                        credentials.username,
+                                        library,
+                                        savedAtMs
+                                    ),
+                                    savedAtMs = savedAtMs
+                                )
+                            }
+                        }
+                        if (saved == null) return@executeNetwork
+                        mainHandler.post {
+                            if (requestId != providerLibraryRequestId || !providerCredentialsMatch(credentials, activeXtreamCredentials)) return@post
+                            providerLibraryCacheAvailable = saved.persisted
+                            providerLibraryCacheSavedAtMs = if (saved.persisted) savedAtMs else 0L
+                            providerLibraryStatus = when {
+                                saved.local && saved.external -> "Loaded ${library.movies.size} movies · ${library.series.size} series · ${MediaLibraryStore.ageLabel(savedAtMs)}"
+                                saved.local -> "Loaded ${library.movies.size} movies · ${library.series.size} series · cached locally"
+                                saved.external -> "Loaded ${library.movies.size} movies · ${library.series.size} series · cached on external storage"
+                                else -> "Loaded ${library.movies.size} movies · ${library.series.size} series · cache unavailable"
+                            }
+                            refreshLibraryScreens()
+                        }
+                    }
+                    refreshLibraryScreens()
+                    toast("Provider library loaded")
+                }.onFailure { error ->
+                    providerLibraryStatus = "Provider library unavailable · ${error.message ?: "request failed"}"
+                    refreshLibraryScreens()
+                    toast("Provider library could not be loaded")
+                }
+            }
+        }
+    }
+
+    private fun clearProviderLibraryCache() {
+        synchronized(providerLibraryCacheLock) {
+            providerLibraryRequestId += 1
+            deleteProviderLibraryCache(activeXtreamCredentials ?: XtreamCredentialStore.load(this))
+        }
+        providerLibraryCacheLoading = false
+        providerLibraryLoading = false
+        providerLibraryCacheAvailable = false
+        providerLibraryCacheSavedAtMs = 0L
+        providerLibraryStatus = if (providerLibraryLoaded) {
+            "Provider library loaded in memory · saved cache cleared"
+        } else {
+            "Saved provider library cache cleared"
+        }
+        refreshLibraryScreens()
+        toast("Saved provider library cache cleared")
+    }
+
+    private fun providerLibraryCacheId(credentials: XtreamCredentials): String =
+        "${normalizedProviderServer(credentials.server)}\u001f${credentials.username.trim()}"
+
+    private fun persistProviderLibraryCache(
+        credentials: XtreamCredentials,
+        encoded: String,
+        savedAtMs: Long
+    ): ProviderCachePersistence {
+        val localSaved = runCatching {
+            localProviderLibraryCacheRepository.put(
+                providerLibraryCacheId(credentials),
+                encoded,
+                savedAtMs
+            )
+            true
+        }.getOrDefault(false)
+        return ProviderCachePersistence(
+            local = localSaved,
+            external = writeExternalText(PROVIDER_LIBRARY_CACHE_FILE, encoded)
+        )
+    }
+
+    private fun deleteProviderLibraryCache(credentials: XtreamCredentials?) {
+        if (credentials != null) {
+            runCatching {
+                localProviderLibraryCacheRepository.delete(
+                    providerLibraryCacheId(credentials),
+                    System.currentTimeMillis()
+                )
+            }
+        }
+        deleteExternalFile(PROVIDER_LIBRARY_CACHE_FILE)
+    }
+
+    private fun loadSeriesEpisodes(card: MediaCard) {
+        val seriesId = card.providerSeriesId ?: return
+        val credentials = activeXtreamCredentials ?: XtreamCredentialStore.load(this)
+        if (credentials == null) {
+            toast("Log in to Xtream before loading episodes")
+            return
+        }
+        toast("Loading episodes for ${card.title}…")
+        executeNetwork {
+            val result = runCatching {
+                XtreamClient().loadSeriesEpisodes(
+                    credentials.server,
+                    credentials.username,
+                    credentials.password,
+                    seriesId
+                )
+            }
+            mainHandler.post {
+                result.onSuccess { episodes ->
+                    if (episodes.isEmpty()) {
+                        toast("No episodes were returned for ${card.title}")
+                    } else {
+                        showEpisodePicker(card, episodes)
+                    }
+                }.onFailure {
+                    toast("Episodes could not be loaded for ${card.title}")
+                }
+            }
+        }
+    }
+
+    private fun showEpisodePicker(card: MediaCard, episodes: List<MediaEpisode>) {
+        val labels = episodes.map { episode ->
+            listOfNotNull(episode.title, episode.runtimeLabel.takeIf { it != "Runtime unavailable" })
+                .joinToString("  ·  ")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Episodes · ${card.title}")
+            .setItems(labels.toTypedArray()) { _, which -> playEpisode(card, episodes[which]) }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun playEpisode(series: MediaCard, episode: MediaEpisode) {
+        playMedia(
+            series.copy(
+                id = "${series.id}-${episode.id}",
+                title = "${series.title} · ${episode.title}",
+                subtitle = series.subtitle,
+                description = episode.description.ifBlank { series.description },
+                runtimeLabel = episode.runtimeLabel,
+                playbackUrl = episode.playbackUrl,
+                providerSeriesId = null,
+                logoUrl = episode.logoUrl ?: series.logoUrl
+            ),
+            returnCardId = series.id
+        )
+    }
+
+    private fun playMedia(card: MediaCard, returnCardId: String? = null) {
+        val url = card.playbackUrl ?: return
+        mediaPlayerReturnScreen = screen
+        mediaPlayerReturnCardId = returnCardId ?: card.id
+        currentMediaTitle = card.title
+        currentMediaId = card.id
+        currentChannel = null
+        currentPlaybackChannel = null
+        currentPlaybackUsesXtream = false
+        lastPlaybackError = null
+        bufferingStartedAtMs = 0L
+        cancelBufferingWatchdog()
+        playbackAttemptWasReady = false
+        playbackTimeline.startAttempt(PlaybackTimelineSessionKind.VOD)
+        mediaPlayerTitle.text = card.title
+        mediaPlayerStatus.text = "Connecting to ${card.title}…"
+        if (::mediaPlayerRetryButton.isInitialized) mediaPlayerRetryButton.visibility = View.GONE
+        playbackTimeline.recordMediaItemChange()
+        player.setMediaItem(MediaItem.fromUri(Uri.parse(url)))
+        playbackTimeline.recordPrepare()
+        player.prepare()
+        mediaWatchStates[card.id]?.takeUnless { it.watched }?.positionMs
+            ?.takeIf { it > 0L }
+            ?.let { player.seekTo(it) }
+        player.playWhenReady = true
+        showScreen(Screen.MEDIA_PLAYER)
+        mainHandler.removeCallbacks(mediaWatchTicker)
+        mainHandler.postDelayed(mediaWatchTicker, MEDIA_WATCH_SAVE_INTERVAL_MS)
+    }
+
+    private fun saveCurrentMediaWatchState(forceWatched: Boolean = false, refreshUi: Boolean = true) {
+        val mediaId = currentMediaId ?: return
+        val previous = mediaWatchStates[mediaId] ?: MediaWatchState()
+        val duration = player.duration.takeIf { it > 0L } ?: previous.durationMs
+        val position = player.currentPosition.coerceAtLeast(0L)
+        val watched = forceWatched || previous.watched || (duration > 0L && position >= (duration * 0.9f).toLong())
+        val state = previous.copy(positionMs = position, durationMs = duration, watched = watched)
+        if (state == previous) return
+        mediaWatchStates = mediaWatchStates + (mediaId to state)
+        preferences.edit()
+            .putString(KEY_MEDIA_WATCH_STATE, WatchStateCodec.encode(mediaWatchStates))
+            .apply()
+        localWatchStateRepository.put(LOCAL_WATCH_STATE_ID, WatchStateCodec.encode(mediaWatchStates), System.currentTimeMillis())
+        renderWatchNext()
+        if (refreshUi && ::moviesScreen.isInitialized) refreshLibraryScreens()
+    }
+
+    private fun buildMediaPlayerScreen(): View {
+        val frame = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(30), dp(26), dp(30), dp(28))
+            setBackgroundColor(backgroundColor)
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val copy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        copy.addView(label("SUNDAY ROOM  /  LIBRARY PLAYBACK", 11f, accentColor, true))
+        mediaPlayerTitle = label("Provider title", 28f, textColor, true)
+        copy.addView(mediaPlayerTitle)
+        mediaPlayerStatus = label("Connecting to provider media…", 13f, mutedColor, false)
+        copy.addView(mediaPlayerStatus)
+        heading.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
+        heading.addView(button("Back to library") { showScreen(mediaPlayerReturnScreen) }, LinearLayout.LayoutParams(-2, dp(52)))
+        frame.addView(heading)
+        frame.addView(space(14))
+        mediaPlayerSlot = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        frame.addView(mediaPlayerSlot, LinearLayout.LayoutParams(-1, 0, 1f))
+        frame.addView(space(10))
+        mediaPlayerRetryButton = button("Retry playback") {
+            if (player.currentMediaItem != null) {
+                lastPlaybackError = null
+                mediaPlayerRetryButton.visibility = View.GONE
+                playbackTimeline.recordPrepare()
+                player.prepare()
+                player.playWhenReady = true
+            }
+        }.apply { visibility = View.GONE }
+        frame.addView(mediaPlayerRetryButton, LinearLayout.LayoutParams(-1, dp(54)))
+        frame.addView(space(10))
+        frame.addView(label("BACK returns to the shelf. Playback uses the current Media3 player.", 12f, mutedColor, false))
+        return frame
+    }
+
+    private fun focusLibraryCard(container: View, cardId: String?): Boolean {
+        if (cardId.isNullOrBlank()) return false
+        if (container.tag == cardId) return container.requestFocus()
+        if (container is ViewGroup) {
+            for (index in 0 until container.childCount) {
+                if (focusLibraryCard(container.getChildAt(index), cardId)) return true
+            }
+        }
+        return false
+    }
+
+    private fun buildExpandedScreen(): View {
+        val frame = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(backgroundColor)
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
+        val left = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(30), dp(28), dp(16), dp(28))
+        }
+        left.addView(label("GAME DAY  /  REDZONE", 12f, accentColor, true))
+        left.addView(label("Broadcast expanded", 27f, textColor, true))
+        expandedVideoSlot = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        left.addView(expandedVideoSlot, LinearLayout.LayoutParams(-1, 0, 1f))
+        left.addView(space(10))
+        left.addView(label("BACK returns to the Saquon Dis card · playback stays on the same player", 12f, mutedColor, false))
+        frame.addView(left, LinearLayout.LayoutParams(0, -1, 0.68f))
+
+        val sidebarScroll = ScrollView(this)
+        val sidebar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(28), dp(30), dp(28))
+        }
+        sidebar.addView(label("MATCHUP SIDEBAR", 11f, mutedColor, true))
+        val tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        listOf(
+            GameDayTab.MATCHUP to "Matchup",
+            GameDayTab.GUIDE to "Guide",
+            GameDayTab.PARTY to "Party"
+        ).forEach { (tab, title) ->
+            tabs.addView(
+                button(title) {
+                    expandedTab = tab
+                    renderExpandedSidebarTab()
+                },
+                LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(6) }
+            )
+        }
+        sidebar.addView(tabs)
+        sidebar.addView(space(10))
+        expandedSidebarContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        sidebar.addView(expandedSidebarContent)
+        renderExpandedSidebarTab()
+        sidebarScroll.addView(sidebar)
+        frame.addView(sidebarScroll, LinearLayout.LayoutParams(0, -1, 0.32f))
+        return frame
+    }
+
+    private fun renderExpandedSidebarTab() {
+        if (!::expandedSidebarContent.isInitialized) return
+        val matchup = fantasyDataSource.currentMatchup()
+        expandedSidebarContent.removeAllViews()
+        expandedFocusView = null
+        when (expandedTab) {
+            GameDayTab.MATCHUP -> {
+                expandedSidebarContent.addView(label(matchup.myTeam.name, 27f, accentColor, true))
+                expandedSidebarContent.addView(label(scoreLabel(matchup.myTeam.score), 24f, textColor, true))
+                expandedSidebarContent.addView(label(matchupMarginLabel(matchup.myTeam.score, matchup.opponent.score), 13f, warmColor, true))
+                expandedSidebarContent.addView(label("Your active players", 13f, mutedColor, false))
+                expandedSidebarContent.addView(roster(matchup.myTeam.name, accentColor, scoreLabel(matchup.myTeam.score), matchup.myTeam.players.map(::fantasyPlayerLabel)))
+                expandedSidebarContent.addView(space(18))
+                expandedSidebarContent.addView(roster(matchup.opponent.name, opponentColor, scoreLabel(matchup.opponent.score), matchup.opponent.players.map(::fantasyPlayerLabel)))
+                expandedSidebarContent.addView(space(18))
+                expandedSidebarContent.addView(label("${matchup.status.label} · $fantasySourceStatus", 13f, mutedColor, false))
+                expandedSidebarContent.addView(space(14))
+                expandedGuideButton = button("Open Live Guide") { openGuide() }
+                expandedFocusView = expandedGuideButton
+                expandedSidebarContent.addView(expandedGuideButton, LinearLayout.LayoutParams(-1, dp(54)))
+                expandedSidebarContent.addView(space(8))
+                val needButton = button("What do I need?") { showWhatDoINeed() }
+                expandedSidebarContent.addView(needButton, LinearLayout.LayoutParams(-1, dp(54)))
+                expandedSidebarContent.addView(space(8))
+                expandedSidebarContent.addView(button("Recap relevant plays") { showFantasyRecap() }, LinearLayout.LayoutParams(-1, dp(54)))
+                expandedSidebarContent.addView(space(8))
+                expandedSidebarContent.addView(button("Audio & captions") { showPlaybackOptions() }, LinearLayout.LayoutParams(-1, dp(54)))
+            }
+            GameDayTab.GUIDE -> {
+                expandedSidebarContent.addView(label("LIVE GUIDE", 11f, mutedColor, true))
+                expandedSidebarContent.addView(label("Browse without changing the current feed", 20f, textColor, true))
+                expandedSidebarContent.addView(space(8))
+                expandedSidebarContent.addView(label("The current RedZone stream keeps playing until you press Select on another channel.", 13f, mutedColor, false))
+                expandedSidebarContent.addView(space(14))
+                expandedGuideButton = button("Open Live Guide") { openGuide() }
+                expandedFocusView = expandedGuideButton
+                expandedSidebarContent.addView(expandedGuideButton, LinearLayout.LayoutParams(-1, dp(54)))
+                expandedSidebarContent.addView(space(8))
+                expandedSidebarContent.addView(button("Back to Matchup") {
+                    expandedTab = GameDayTab.MATCHUP
+                    renderExpandedSidebarTab()
+                }, LinearLayout.LayoutParams(-1, dp(54)))
+            }
+            GameDayTab.PARTY -> {
+                expandedSidebarContent.addView(label("WATCH PARTY", 11f, mutedColor, true))
+                expandedSidebarContent.addView(label("Keep the broadcast primary", 20f, textColor, true))
+                expandedSidebarContent.addView(space(8))
+                expandedSidebarContent.addView(label("Party controls remain optional in this Shield milestone. Playback, matchup context, and diagnostics stay available without a companion connection.", 13f, mutedColor, false))
+                expandedSidebarContent.addView(space(14))
+                val streamInfoButton = button("Stream info") { showStreamDiagnostics() }
+                expandedFocusView = streamInfoButton
+                expandedSidebarContent.addView(streamInfoButton, LinearLayout.LayoutParams(-1, dp(54)))
+                expandedSidebarContent.addView(space(8))
+                expandedSidebarContent.addView(button("Export diagnostics") { exportPlaybackDiagnostics() }, LinearLayout.LayoutParams(-1, dp(54)))
+                expandedSidebarContent.addView(space(8))
+                expandedSidebarContent.addView(button("Open Party Settings") { showScreen(Screen.SETTINGS) }, LinearLayout.LayoutParams(-1, dp(54)))
+            }
+        }
+    }
+
+    private fun showScreen(next: Screen) {
+        if (screen == Screen.MEDIA_PLAYER && next != Screen.MEDIA_PLAYER) {
+            mainHandler.removeCallbacks(mediaWatchTicker)
+            saveCurrentMediaWatchState()
+        }
+        screen = next
+        gameScreen.visibility = if (next == Screen.GAME_DAY) View.VISIBLE else View.GONE
+        guideScreen.visibility = if (next == Screen.GUIDE) View.VISIBLE else View.GONE
+        moviesScreen.visibility = if (next == Screen.MOVIES) View.VISIBLE else View.GONE
+        seriesScreen.visibility = if (next == Screen.SERIES) View.VISIBLE else View.GONE
+        settingsScreen.visibility = if (next == Screen.SETTINGS) View.VISIBLE else View.GONE
+        expandedScreen.visibility = if (next == Screen.EXPANDED) View.VISIBLE else View.GONE
+        mediaPlayerScreen.visibility = if (next == Screen.MEDIA_PLAYER) View.VISIBLE else View.GONE
+        nav.visibility = if (next == Screen.EXPANDED || next == Screen.MEDIA_PLAYER) View.GONE else View.VISIBLE
+
+        when (next) {
+            Screen.GAME_DAY -> {
+                attachPlayer(cardVideoSlot, expanded = false)
+                renderWatchNext()
+                mainHandler.postDelayed({
+                    if (screen == Screen.GAME_DAY) broadcastFocus.requestFocus()
+                }, SCREEN_FOCUS_DELAY_MS)
+            }
+            Screen.GUIDE -> {
+                attachPlayer(guideVideoSlot, expanded = false)
+                renderGuideRows()
+            }
+            Screen.MOVIES -> moviesScreen.post {
+                hidePlayerHost()
+                if (!focusLibraryCard(moviesScreen, mediaPlayerReturnCardId)) moviesScreen.requestFocus()
+                mediaPlayerReturnCardId = null
+            }
+            Screen.SERIES -> seriesScreen.post {
+                hidePlayerHost()
+                if (!focusLibraryCard(seriesScreen, mediaPlayerReturnCardId)) seriesScreen.requestFocus()
+                mediaPlayerReturnCardId = null
+            }
+            Screen.SETTINGS -> settingsScreen.post {
+                hidePlayerHost()
+                settingsScreen.requestFocus()
+            }
+            Screen.EXPANDED -> {
+                attachPlayer(expandedVideoSlot, expanded = true)
+                expandedFocusView?.post { expandedFocusView?.requestFocus() }
+            }
+            Screen.MEDIA_PLAYER -> {
+                attachPlayer(mediaPlayerSlot, expanded = true)
+                mediaPlayerScreen.post { mediaPlayerScreen.requestFocus() }
+            }
+        }
+    }
+
+    private fun openGuide() {
+        guideReturnScreen = screen.takeUnless { it == Screen.GUIDE } ?: Screen.GAME_DAY
+        showScreen(Screen.GUIDE)
+    }
+
+    private fun attachPlayer(slot: FrameLayout, expanded: Boolean) {
+        if (playerHostTarget !== slot) playbackTimeline.recordSurfaceMove()
+        playerHostTarget = slot
+        playerHost.visibility = View.VISIBLE
+        playerView.useController = expanded
+        playerView.setShutterBackgroundColor(backgroundColor)
+        schedulePlayerHostLayout()
+    }
+
+    private fun hidePlayerHost() {
+        if (!::playerHost.isInitialized) return
+        playerHostTarget = null
+        playerHost.visibility = View.GONE
+    }
+
+    private fun schedulePlayerHostLayout() {
+        if (!::playerHost.isInitialized || playerHost.visibility != View.VISIBLE) return
+        playerHost.post { positionPlayerHost() }
+    }
+
+    private fun positionPlayerHost() {
+        if (!::playerHost.isInitialized || playerHost.visibility != View.VISIBLE) return
+        val target = playerHostTarget ?: return
+        if (!target.isShown || target.width <= 0 || target.height <= 0 || content.width <= 0 || content.height <= 0) {
+            target.post { positionPlayerHost() }
+            return
+        }
+        val targetLocation = IntArray(2)
+        val contentLocation = IntArray(2)
+        target.getLocationOnScreen(targetLocation)
+        content.getLocationOnScreen(contentLocation)
+        val layoutParams = (playerHost.layoutParams as? FrameLayout.LayoutParams)
+            ?: FrameLayout.LayoutParams(target.width, target.height)
+        layoutParams.width = target.width
+        layoutParams.height = target.height
+        layoutParams.leftMargin = targetLocation[0] - contentLocation[0]
+        layoutParams.topMargin = targetLocation[1] - contentLocation[1]
+        playerHost.layoutParams = layoutParams
+        playerHost.bringToFront()
+    }
+
+    private fun enterExpanded() {
+        if (currentChannel == null) {
+            setPlaybackStatus("Choose a feed before expanding the broadcast")
+            return
+        }
+        showScreen(Screen.EXPANDED)
+    }
+
+    private fun showWhatDoINeed() {
+        val need = FantasyInsights.whatDoINeed(fantasyDataSource.currentMatchup())
+        AlertDialog.Builder(this)
+            .setTitle("What do I need?")
+            .setMessage((listOf(need.summary) + need.assumptions).joinToString("\n\n"))
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
+    private fun showFantasyRecap() {
+        val matchup = fantasyDataSource.currentMatchup()
+        val recap = fantasyDataSource.currentRecap()
+        val relevantPlays = FantasyInsights.relevantPlayRecap(matchup, recap, recapFilter, recapMode)
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(4), dp(8), dp(8))
+        }
+        var initialFocus: Button? = null
+        lateinit var dialog: AlertDialog
+        fun redraw() {
+            dialog.dismiss()
+            showFantasyRecap()
+        }
+        fun recapControl(title: String, selected: Boolean, action: () -> Unit): Button = button(
+            if (selected) "✓ $title" else title,
+            action
+        ).apply {
+            setTextSize(12f)
+            if (selected && initialFocus == null) initialFocus = this
+        }
+        content.addView(label("PLAYER-LINKED FANTASY RECAP", 11f, accentColor, true))
+        content.addView(label("${matchup.myTeam.name} · ${matchup.opponent.name}", 21f, textColor, true))
+        val statusColor = if (recap.status == FantasyDataStatus.STALE) warmColor else mutedColor
+        content.addView(label("${recap.status.label} · ${recap.sourceLabel}", 13f, statusColor, true))
+        content.addView(label(recap.updatedLabel, 12f, mutedColor, false))
+        content.addView(space(12))
+        val recapExplanation = when {
+            recap.status == FantasyDataStatus.SAMPLE -> "Only plays tied to players in this matchup are shown. Impact is sample math until an approved league feed is connected."
+            recap.plays.isEmpty() -> "This provider supplies live matchup totals, but its public API does not provide play-by-play events. The sample recap remains available when selected."
+            else -> "Only plays tied to players in this matchup are shown."
+        }
+        content.addView(label(recapExplanation, 13f, mutedColor, false))
+        content.addView(space(12))
+
+        content.addView(label("SPOILER MODE", 10f, mutedColor, true))
+        content.addView(label(recapMode.description, 12f, mutedColor, false))
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        modeRow.addView(recapControl("Live", recapMode == FantasyRecapMode.LIVE) {
+            recapMode = FantasyRecapMode.LIVE
+            redraw()
+        }, LinearLayout.LayoutParams(0, dp(54), 1f))
+        modeRow.addView(space(8))
+        modeRow.addView(recapControl("Delayed", recapMode == FantasyRecapMode.DELAYED) {
+            recapMode = FantasyRecapMode.DELAYED
+            redraw()
+        }, LinearLayout.LayoutParams(0, dp(54), 1f))
+        modeRow.addView(space(8))
+        modeRow.addView(recapControl("Final", recapMode == FantasyRecapMode.FINAL) {
+            recapMode = FantasyRecapMode.FINAL
+            redraw()
+        }, LinearLayout.LayoutParams(0, dp(54), 1f))
+        content.addView(modeRow)
+        content.addView(space(10))
+
+        content.addView(label("SHOW PLAYS FROM", 10f, mutedColor, true))
+        val filterRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        filterRow.addView(recapControl("All", recapFilter == FantasyRecapFilter.ALL) {
+            recapFilter = FantasyRecapFilter.ALL
+            redraw()
+        }, LinearLayout.LayoutParams(0, dp(54), 1f))
+        filterRow.addView(space(8))
+        filterRow.addView(recapControl("My players", recapFilter == FantasyRecapFilter.MY_TEAM) {
+            recapFilter = FantasyRecapFilter.MY_TEAM
+            redraw()
+        }, LinearLayout.LayoutParams(0, dp(54), 1f))
+        filterRow.addView(space(8))
+        filterRow.addView(recapControl("Opponent", recapFilter == FantasyRecapFilter.OPPONENT) {
+            recapFilter = FantasyRecapFilter.OPPONENT
+            redraw()
+        }, LinearLayout.LayoutParams(0, dp(54), 1f))
+        content.addView(filterRow)
+        content.addView(space(10))
+        content.addView(button("Refresh recap") { refreshFantasyRecap { redraw() } }, LinearLayout.LayoutParams(-1, dp(54)))
+        content.addView(space(12))
+
+        if (relevantPlays.isEmpty()) {
+            content.addView(label("No player-linked plays match the current mode and filter.", 16f, textColor, true))
+        } else {
+            relevantPlays.forEachIndexed { index, play ->
+                val playCard = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(16), dp(14), dp(16), dp(14))
+                    background = rounded(surfaceAltColor, dp(12))
+                }
+                playCard.addView(label("${play.periodLabel} · ${play.clockLabel}", 12f, accentColor, true))
+                playCard.addView(label(play.headline, 18f, textColor, true))
+                playCard.addView(label(play.detail, 13f, mutedColor, false))
+                playCard.addView(space(6))
+                playCard.addView(label("${play.fantasyImpactLabel} · ${play.team.label} · ${play.linkedPlayers.joinToString(", ")}", 14f, warmColor, true))
+                content.addView(playCard, LinearLayout.LayoutParams(-1, -2))
+                if (index < relevantPlays.lastIndex) content.addView(space(8))
+            }
+        }
+
+        scroll.addView(content)
+        dialog = AlertDialog.Builder(this)
+            .setTitle("Fantasy play recap")
+            .setView(scroll)
+            .setPositiveButton("Close", null)
+            .create()
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.88f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.82f).toInt()
+        )
+        (initialFocus ?: dialog.getButton(AlertDialog.BUTTON_POSITIVE))?.requestFocus()
+    }
+
+    private fun refreshFantasyRecap(onComplete: () -> Unit) {
+        toast("Refreshing fantasy data…")
+        executeNetwork {
+            val result = runCatching { fantasyDataSource.refreshRecap() }
+            mainHandler.post {
+                result.onFailure { toast("Fantasy refresh unavailable; showing the last good data") }
+                onComplete()
+            }
+        }
+    }
+
+    override fun onBackPressed() {
+        when (screen) {
+            Screen.EXPANDED -> showScreen(Screen.GAME_DAY)
+            Screen.GUIDE -> showScreen(guideReturnScreen)
+            Screen.MOVIES, Screen.SERIES, Screen.SETTINGS -> showScreen(Screen.GAME_DAY)
+            Screen.MEDIA_PLAYER -> showScreen(mediaPlayerReturnScreen)
+            Screen.GAME_DAY -> super.onBackPressed()
+        }
+    }
+
+    private fun playChannel(
+        channel: PlaylistChannel,
+        automaticFailover: Boolean = false,
+        restoreFocus: Boolean = true,
+        confirmedConnectionInterrupt: Boolean = false
+    ) {
+        if (!automaticFailover && !confirmedConnectionInterrupt) {
+            if (currentPlaybackChannel?.url == channel.url) {
+                renderChannelList(focusUrl = channel.url.takeIf { restoreFocus })
+                return
+            }
+            if (xtreamSessionActive && activeXtreamCredentials != null) {
+                checkProviderConnectionBeforePlay(channel, restoreFocus)
+                return
+            }
+        }
+        if (!automaticFailover) {
+            automaticFailoverUrls.clear()
+            bufferingStallChecks = 0
+        }
+        currentChannel = channel
+        currentPlaybackChannel = channel
+        currentPlaybackUsesXtream = xtreamSessionActive
+        currentMediaTitle = null
+        currentMediaId = null
+        mainHandler.removeCallbacks(mediaWatchTicker)
+        lastPlaybackError = null
+        bufferingStartedAtMs = 0L
+        cancelBufferingWatchdog()
+        if (xtreamSessionActive) {
+            val credentials = activeXtreamCredentials
+            clearLocalPreference(LOCAL_FAVORITE_URL_ID, KEY_FAVORITE_URL)
+            clearLocalPreference(LOCAL_FAVORITE_NAME_ID, KEY_FAVORITE_NAME)
+            channel.providerStreamId?.let {
+                saveLocalPreference(LOCAL_LAST_PROVIDER_STREAM_ID, KEY_LAST_PROVIDER_STREAM_ID, it)
+            } ?: clearLocalPreference(LOCAL_LAST_PROVIDER_STREAM_ID, KEY_LAST_PROVIDER_STREAM_ID)
+            credentials?.server?.let {
+                saveLocalPreference(LOCAL_LAST_PROVIDER_SERVER, KEY_LAST_PROVIDER_SERVER, it)
+            } ?: clearLocalPreference(LOCAL_LAST_PROVIDER_SERVER, KEY_LAST_PROVIDER_SERVER)
+            credentials?.username?.let {
+                saveLocalPreference(LOCAL_LAST_PROVIDER_USERNAME, KEY_LAST_PROVIDER_USERNAME, it)
+            } ?: clearLocalPreference(LOCAL_LAST_PROVIDER_USERNAME, KEY_LAST_PROVIDER_USERNAME)
+        } else {
+            saveLocalPreference(LOCAL_FAVORITE_URL_ID, KEY_FAVORITE_URL, channel.url)
+            saveLocalPreference(LOCAL_FAVORITE_NAME_ID, KEY_FAVORITE_NAME, channel.name)
+            clearLocalPreference(LOCAL_LAST_PROVIDER_STREAM_ID, KEY_LAST_PROVIDER_STREAM_ID)
+            clearLocalPreference(LOCAL_LAST_PROVIDER_SERVER, KEY_LAST_PROVIDER_SERVER)
+            clearLocalPreference(LOCAL_LAST_PROVIDER_USERNAME, KEY_LAST_PROVIDER_USERNAME)
+        }
+        playbackAttemptWasReady = false
+        playbackTimeline.startAttempt(PlaybackTimelineSessionKind.LIVE)
+        playbackTimeline.recordMediaItemChange()
+        player.setMediaItem(MediaItem.fromUri(Uri.parse(channel.url)))
+        playbackTimeline.recordPrepare()
+        player.prepare()
+        player.playWhenReady = true
+        gameStatus.text = "Connecting to ${channel.name}…"
+        guideStatus.takeIf { ::guideStatus.isInitialized }?.text = "Tuned to ${channel.name}. Select another guide cell to retune."
+        retryButton.visibility = View.GONE
+        renderChannelList(focusUrl = channel.url.takeIf { restoreFocus })
+    }
+
+    private fun checkProviderConnectionBeforePlay(channel: PlaylistChannel, restoreFocus: Boolean) {
+        val credentials = activeXtreamCredentials ?: run {
+            playChannel(channel, restoreFocus = restoreFocus, confirmedConnectionInterrupt = true)
+            return
+        }
+        setPlaybackStatus("Checking provider connections before switching…")
+        val requestToken = connectionCheckGate.begin()
+        executeNetwork {
+            val result = runCatching {
+                XtreamClient().loadConnectionStatus(credentials.server, credentials.username, credentials.password)
+            }
+            mainHandler.post {
+                if (!connectionCheckGate.isCurrent(requestToken)) return@post
+                result.onSuccess { status ->
+                    xtreamConnectionStatus = status
+                    applyProviderConnectionDecision(channel, restoreFocus, status)
+                }.onFailure {
+                    applyProviderConnectionDecision(channel, restoreFocus, xtreamConnectionStatus)
+                }
+            }
+        }
+    }
+
+    private fun applyProviderConnectionDecision(
+        channel: PlaylistChannel,
+        restoreFocus: Boolean,
+        status: XtreamConnectionStatus
+    ) {
+        val decision = XtreamConnectionPolicy.decide(
+            status = status,
+            sameStream = currentPlaybackChannel?.url == channel.url,
+            currentAppOwnsStream = currentPlaybackUsesXtream && currentPlaybackChannel != null
+        )
+        when (decision) {
+            XtreamConnectionDecision.ALLOW -> {
+                playChannel(channel, restoreFocus = restoreFocus, confirmedConnectionInterrupt = true)
+            }
+            XtreamConnectionDecision.SKIP_BUSY -> {
+                setPlaybackStatus("Skipped ${channel.name} · provider connections are full")
+                renderChannelList(focusUrl = currentPlaybackChannel?.url ?: channel.url)
+                toast("Skipped ${channel.name}; all provider connections are in use")
+            }
+            XtreamConnectionDecision.ASK_TO_INTERRUPT -> showConnectionInterruptDialog(channel, restoreFocus, status)
+        }
+    }
+
+    private fun showConnectionInterruptDialog(
+        channel: PlaylistChannel,
+        restoreFocus: Boolean,
+        status: XtreamConnectionStatus
+    ) {
+        val currentName = currentPlaybackChannel?.name ?: "the current stream"
+        val usage = connectionUsageLabel(status)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Provider connections are full")
+            .setMessage("The provider reports $usage connections in use. Stop $currentName and switch to ${channel.name}? Sunday Room will reuse the current player.")
+            .setNegativeButton("Keep current", null)
+            .setPositiveButton("Switch feed") { _, _ ->
+                playChannel(channel, restoreFocus = restoreFocus, confirmedConnectionInterrupt = true)
+            }
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.requestFocus()
+        }
+        dialog.show()
+    }
+
+    private fun connectionUsageLabel(status: XtreamConnectionStatus): String = when {
+        status.activeConnections != null && status.maxConnections != null && status.maxConnections > 0 ->
+            "${status.activeConnections}/${status.maxConnections}"
+        status.activeConnections != null ->
+            "${status.activeConnections}"
+        else ->
+            "an unknown number of"
+    }
+
+    private fun scheduleBufferingWatchdog() {
+        mainHandler.removeCallbacks(bufferingWatchdog)
+        mainHandler.postDelayed(bufferingWatchdog, BUFFERING_WATCHDOG_MS)
+    }
+
+    private fun cancelBufferingWatchdog() {
+        mainHandler.removeCallbacks(bufferingWatchdog)
+    }
+
+    private fun handleBufferingStall() {
+        if (player.playbackState != Player.STATE_BUFFERING) return
+        bufferingStallChecks += 1
+        playbackTimeline.recordStall()
+        if (tryAutomaticFailover("Feed stalled")) return
+        setPlaybackStatus("Still buffering · provider feed may be overloaded")
+        retryButton.visibility = View.VISIBLE
+    }
+
+    private fun tryAutomaticFailover(reason: String): Boolean {
+        val current = currentChannel ?: return false
+        if (!current.name.contains("RedZone", ignoreCase = true)) return false
+        automaticFailoverUrls.add(current.url)
+        val fallback = PlaybackResilience.nextRedZoneFallback(current, playlistChannels, automaticFailoverUrls)
+            ?: return false
+        playbackTimeline.recordFailover(reason)
+        setPlaybackStatus("$reason · trying ${fallback.name}…")
+        playChannel(fallback, automaticFailover = true)
+        return true
+    }
+
+    private fun showPlaybackOptions() {
+        val options = arrayOf(
+            "Audio: ${selectedTrackLabel(C.TRACK_TYPE_AUDIO, "Auto")}",
+            "Captions: ${selectedTrackLabel(C.TRACK_TYPE_TEXT, "Off")}",
+            "Video size: ${resizeModeLabel(playerView.resizeMode)}",
+            "Stream info"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Playback options · no retune")
+            .setMessage("Audio and caption changes apply to the current Media3 player without restarting the stream.")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showAudioChoices()
+                    1 -> showCaptionChoices()
+                    2 -> showVideoSizeChoices()
+                    3 -> showStreamDiagnostics()
+                }
+            }
+            .show()
+    }
+
+    private fun showVideoSizeChoices() {
+        val choices = listOf(
+            "Fit - show the full picture" to AspectRatioFrameLayout.RESIZE_MODE_FIT,
+            "Fill - use the full screen" to AspectRatioFrameLayout.RESIZE_MODE_FILL,
+            "Zoom - crop the edges" to AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        )
+        val checkedMode = choices.indexOfFirst { it.second == playerView.resizeMode }.coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Video size")
+            .setSingleChoiceItems(choices.map { it.first }.toTypedArray(), checkedMode) { dialog, which ->
+                val mode = choices[which].second
+                playerView.resizeMode = mode
+                saveLocalInt(LOCAL_RESIZE_MODE, KEY_RESIZE_MODE, mode)
+                toast("Video size set to ${choices[which].first.substringBefore(" -")}")
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun savedResizeMode(): Int {
+        val saved = readLocalInt(
+            LOCAL_RESIZE_MODE,
+            KEY_RESIZE_MODE,
+            AspectRatioFrameLayout.RESIZE_MODE_FIT
+        )
+        return when (saved) {
+            AspectRatioFrameLayout.RESIZE_MODE_FIT,
+            AspectRatioFrameLayout.RESIZE_MODE_FILL,
+            AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> saved
+            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        }
+    }
+
+    private fun resizeModeLabel(mode: Int): String = when (mode) {
+        AspectRatioFrameLayout.RESIZE_MODE_FILL -> "Fill"
+        AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "Zoom"
+        else -> "Fit"
+    }
+
+    private fun showAudioChoices() {
+        val choices = listOf(TrackChoice("Auto", null)) + trackChoices(C.TRACK_TYPE_AUDIO)
+        if (choices.size == 1) {
+            toast("Provider did not advertise alternate audio tracks")
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Audio track")
+            .setItems(choices.map { it.label }.toTypedArray()) { _, which ->
+                val choice = choices[which]
+                applyTrackPreferences(audioLanguage = choice.language, captionLanguage = preferredCaptionLanguage)
+                toast("Audio set to ${choice.label}")
+            }
+            .show()
+    }
+
+    private fun showCaptionChoices() {
+        val choices = listOf(TrackChoice("Off", null)) + trackChoices(C.TRACK_TYPE_TEXT)
+        if (choices.size == 1) {
+            toast("Provider did not advertise captions")
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Captions")
+            .setItems(choices.map { it.label }.toTypedArray()) { _, which ->
+                val choice = choices[which]
+                applyTrackPreferences(audioLanguage = preferredAudioLanguage, captionLanguage = choice.language)
+                toast("Captions ${choice.label.lowercase()}")
+            }
+            .show()
+    }
+
+    private fun applyTrackPreferences(audioLanguage: String?, captionLanguage: String?) {
+        val trackPreferences = PlaybackTrackPreferences(audioLanguage, captionLanguage).normalized()
+        preferredAudioLanguage = trackPreferences.audioLanguage
+        preferredCaptionLanguage = trackPreferences.captionLanguage
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+            .setPreferredAudioLanguage(trackPreferences.audioLanguage)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, trackPreferences.captionLanguage == null)
+            .setPreferredTextLanguage(trackPreferences.captionLanguage)
+            .build()
+        if (trackPreferences.audioLanguage == null) {
+            clearLocalPreference(LOCAL_PREFERRED_AUDIO_LANGUAGE, KEY_PREFERRED_AUDIO_LANGUAGE)
+        } else {
+            saveLocalPreference(
+                LOCAL_PREFERRED_AUDIO_LANGUAGE,
+                KEY_PREFERRED_AUDIO_LANGUAGE,
+                trackPreferences.audioLanguage
+            )
+        }
+        if (trackPreferences.captionLanguage == null) {
+            clearLocalPreference(LOCAL_PREFERRED_CAPTION_LANGUAGE, KEY_PREFERRED_CAPTION_LANGUAGE)
+        } else {
+            saveLocalPreference(
+                LOCAL_PREFERRED_CAPTION_LANGUAGE,
+                KEY_PREFERRED_CAPTION_LANGUAGE,
+                trackPreferences.captionLanguage
+            )
+        }
+        setPlaybackStatus("Track preferences updated · playback continues")
+    }
+
+    private fun trackChoices(trackType: Int): List<TrackChoice> = player.currentTracks.groups
+        .filter { it.type == trackType }
+        .flatMap { group ->
+            (0 until group.length).mapNotNull { index ->
+                val format = group.mediaTrackGroup.getFormat(index)
+                val language = format.language
+                    ?.takeIf { it.isNotBlank() && it != C.LANGUAGE_UNDETERMINED }
+                language?.let {
+                    TrackChoice(formatTrackLabel(format, it), it)
+                }
+            }
+        }
+        .distinctBy { it.language }
+
+    private fun selectedTrackLabel(trackType: Int, fallback: String): String {
+        val format = player.currentTracks.groups
+            .filter { it.type == trackType }
+            .flatMap { group ->
+                (0 until group.length)
+                    .filter { index -> group.isTrackSelected(index) }
+                    .map { index -> group.mediaTrackGroup.getFormat(index) }
+            }
+            .firstOrNull()
+        return format?.let { formatTrackLabel(it, fallback) } ?: fallback
+    }
+
+    private fun formatTrackLabel(format: Format, fallback: String): String {
+        val label = format.label?.toString()?.takeIf { it.isNotBlank() }
+        val language = format.language?.takeIf { it.isNotBlank() && it != C.LANGUAGE_UNDETERMINED }
+        return listOfNotNull(label, language, format.sampleMimeType)
+            .distinct()
+            .joinToString(" · ")
+            .ifBlank { fallback }
+    }
+
+    private fun recordPlaybackTimelineState(playbackState: Int) {
+        if (!::player.isInitialized) return
+        val bufferSeconds = ((player.bufferedPosition - player.currentPosition).coerceAtLeast(0L) / 1_000)
+        val state = when (playbackState) {
+            Player.STATE_IDLE -> "idle"
+            Player.STATE_BUFFERING -> "buffering"
+            Player.STATE_READY -> "ready"
+            Player.STATE_ENDED -> "ended"
+            else -> "unknown"
+        }
+        val videoTrack = selectedTrackLabel(C.TRACK_TYPE_VIDEO, "not_advertised")
+        val audioTrack = selectedTrackLabel(C.TRACK_TYPE_AUDIO, "not_advertised")
+        val captionTrack = selectedTrackLabel(C.TRACK_TYPE_TEXT, "off_or_unavailable")
+        playbackTimeline.recordState(
+            state = state,
+            positionMs = player.currentPosition,
+            bufferedAheadMs = bufferSeconds * 1_000,
+            bufferedPercentage = player.bufferedPercentage,
+            videoTrack = videoTrack,
+            audioTrack = audioTrack,
+            captionTrack = captionTrack
+        )
+        if (playbackState == Player.STATE_READY) {
+            playbackTimeline.recordReady(
+                positionMs = player.currentPosition,
+                bufferedAheadMs = bufferSeconds * 1_000,
+                bufferedPercentage = player.bufferedPercentage,
+                videoTrack = videoTrack,
+                audioTrack = audioTrack,
+                captionTrack = captionTrack
+            )
+        }
+    }
+
+    private fun recordPlaybackTimelineFirstFrame() {
+        if (!::player.isInitialized) return
+        playbackTimeline.recordFirstFrame(
+            positionMs = player.currentPosition,
+            bufferedAheadMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L),
+            bufferedPercentage = player.bufferedPercentage,
+            videoTrack = selectedTrackLabel(C.TRACK_TYPE_VIDEO, "not_advertised"),
+            audioTrack = selectedTrackLabel(C.TRACK_TYPE_AUDIO, "not_advertised"),
+            captionTrack = selectedTrackLabel(C.TRACK_TYPE_TEXT, "off_or_unavailable")
+        )
+    }
+
+    private fun recordPlaybackTimelineRecovery() {
+        if (!::player.isInitialized) return
+        playbackTimeline.recordRecovered(
+            positionMs = player.currentPosition,
+            bufferedAheadMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L),
+            bufferedPercentage = player.bufferedPercentage
+        )
+    }
+
+    private fun exportPlaybackDiagnostics() {
+        launchTextExport(
+            fileName = "sunday-room-playback-timeline.txt",
+            text = playbackTimeline.export(),
+            successMessage = "Saved playback diagnostics"
+        )
+    }
+
+    private fun showStreamDiagnostics() {
+        val timeline = playbackTimeline.snapshot()
+        val firstFrameCount = timeline.events.count { it.eventType == PlaybackTimelineEventType.FIRST_FRAME }
+        val recoveryCount = timeline.events.count { it.eventType == PlaybackTimelineEventType.RECOVERED }
+        val playbackState = when (player.playbackState) {
+            Player.STATE_IDLE -> "Idle"
+            Player.STATE_BUFFERING -> "Buffering"
+            Player.STATE_READY -> if (player.isPlaying) "Playing" else "Ready / paused"
+            Player.STATE_ENDED -> "Ended"
+            else -> "Unknown"
+        }
+        val bufferSeconds = ((player.bufferedPosition - player.currentPosition).coerceAtLeast(0L) / 1_000)
+        val bufferingSeconds = if (bufferingStartedAtMs != 0L) {
+            (SystemClock.elapsedRealtime() - bufferingStartedAtMs).coerceAtLeast(0L) / 1_000
+        } else {
+            lastBufferingDurationMs / 1_000
+        }
+        val details = listOf(
+            "Channel: ${currentMediaTitle ?: currentChannel?.name ?: "None selected"}",
+            "State: $playbackState",
+            "Buffered ahead: ${bufferSeconds}s (${player.bufferedPercentage}%)",
+            "Last buffering duration: ${bufferingSeconds}s",
+            "Stall checks: $bufferingStallChecks",
+            "Failover feeds tried: ${automaticFailoverUrls.size}",
+            "Timeline events: ${timeline.events.size}",
+            "Timeline attempt: ${timeline.activeAttemptId ?: "None"}",
+            "Buffer profile: ${timeline.profileKey}",
+            "Player prepares: ${timeline.prepareCount}",
+            "Media item changes: ${timeline.mediaItemChangeCount}",
+            "Surface moves: ${timeline.surfaceMoveCount}",
+            "First frames: $firstFrameCount",
+            "Recoveries: $recoveryCount",
+            "Video: ${selectedTrackLabel(C.TRACK_TYPE_VIDEO, "Not advertised")}",
+            "Audio: ${selectedTrackLabel(C.TRACK_TYPE_AUDIO, "Not advertised")}",
+            "Captions: ${selectedTrackLabel(C.TRACK_TYPE_TEXT, "Off or unavailable")}",
+            "Last error: ${lastPlaybackError ?: "None"}"
+        ).joinToString("\n")
+        AlertDialog.Builder(this)
+            .setTitle("Stream info")
+            .setMessage(details)
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
+    private fun setPlaybackStatus(status: String) {
+        if (::gameStatus.isInitialized) gameStatus.text = status
+        if (::mediaPlayerStatus.isInitialized && currentMediaTitle != null) mediaPlayerStatus.text = status
+        if (::guideStatus.isInitialized && currentChannel != null && status.contains("playing", ignoreCase = true)) {
+            guideStatus.text = "${currentChannel?.name} · playing. Browse guide cells without retuning."
+        }
+    }
+
+    private fun playbackTargetName(): String = currentMediaTitle ?: currentChannel?.name ?: "Feed"
+
+    private fun renderChannelList(focusUrl: String? = null) {
+        if (!::channelList.isInitialized) return
+        channelList.removeAllViews()
+        if (playlistChannels.isEmpty()) {
+            channelList.addView(label("No playlist channels yet. Import an M3U source in Settings.", 14f, mutedColor, false))
+            return
+        }
+        val availableGroups = ChannelFilter.groups(
+            ChannelFilter.filter(playlistChannels, "", ChannelFilter.ALL_GROUP, excludeAdultChannels)
+        )
+        if (selectedChannelGroup !in availableGroups) {
+            selectedChannelGroup = ChannelFilter.ALL_GROUP
+            if (::channelGroupButton.isInitialized) channelGroupButton.text = selectedChannelGroup
+        }
+        val filteredChannels = ChannelFilter.filter(
+            playlistChannels,
+            if (::channelSearchInput.isInitialized) channelSearchInput.text?.toString().orEmpty() else "",
+            selectedChannelGroup,
+            excludeAdultChannels
+        )
+        if (filteredChannels.isEmpty()) {
+            channelList.addView(label("No channels match this search and group filter.", 14f, mutedColor, false))
+            return
+        }
+        val visibleChannels = ChannelOrdering.prioritize(filteredChannels, favoriteUrls, MAX_RENDERED_CHANNELS)
+        var focusTarget: View? = null
+        if (visibleChannels.size < filteredChannels.size || filteredChannels.size < playlistChannels.size) {
+            channelList.addView(label("Showing ${visibleChannels.size} of ${playlistChannels.size} channels · RedZone feeds prioritized", 13f, mutedColor, false))
+            channelList.addView(space(6))
+        }
+        visibleChannels.forEach { channel ->
+            val isSelected = channel.url == currentChannel?.url
+            val prefix = if (isSelected) "✓  " else "   "
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val playButton = button("$prefix${channel.name}  ·  ${channel.group}") { playChannel(channel) }
+            playButton.contentDescription = "Play ${channel.name}"
+            if (channel.url == focusUrl) focusTarget = playButton
+            row.addView(playButton, LinearLayout.LayoutParams(0, dp(54), 1f))
+            row.addView(space(6))
+            val favoriteButton = button(if (channel.url in favoriteUrls) "★" else "☆") {
+                toggleFavorite(channel)
+            }.apply {
+                contentDescription = if (channel.url in favoriteUrls) {
+                    "Remove ${channel.name} from favorites"
+                } else {
+                    "Add ${channel.name} to favorites"
+                }
+                setTextSize(20f)
+            }
+            row.addView(favoriteButton, LinearLayout.LayoutParams(dp(64), dp(54)))
+            channelList.addView(row)
+            channelList.addView(space(6))
+        }
+        focusTarget?.post { focusTarget?.requestFocus() }
+    }
+
+    private fun showGroupPicker() {
+        val groups = ChannelFilter.groups(playlistChannels)
+        val checkedGroup = groups.indexOf(selectedChannelGroup).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Filter channel group")
+            .setSingleChoiceItems(groups.toTypedArray(), checkedGroup) { dialog, which ->
+                selectedChannelGroup = groups[which]
+                channelGroupButton.text = selectedChannelGroup
+                dialog.dismiss()
+                renderChannelList()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun toggleFavorite(channel: PlaylistChannel) {
+        favoriteUrls = if (channel.url in favoriteUrls) {
+            favoriteUrls - channel.url
+        } else {
+            favoriteUrls + channel.url
+        }
+        saveLocalPreference(LOCAL_FAVORITE_URLS_ID, KEY_FAVORITE_URLS, favoriteUrls.joinToString("\n"))
+        renderChannelList(focusUrl = channel.url)
+        toast(if (channel.url in favoriteUrls) "Added ${channel.name} to favorites" else "Removed ${channel.name} from favorites")
+    }
+
+    private fun renderGuideRows() {
+        if (!::guideRows.isInitialized) return
+        guideRows.removeAllViews()
+        if (playlistChannels.isEmpty()) {
+            guideRows.addView(label("Import an M3U playlist to populate the guide.", 14f, mutedColor, false))
+            return
+        }
+        val visibleChannels = channelsForUi()
+        if (visibleChannels.size < playlistChannels.size) {
+            guideRows.addView(label("Showing ${visibleChannels.size} of ${playlistChannels.size} channels · RedZone feeds prioritized", 13f, mutedColor, false))
+            guideRows.addView(space(6))
+        }
+        var firstGuideCell: View? = null
+        var focusedGuideCell: View? = null
+        visibleChannels.forEach { channel ->
+            val mappedChannelId = guideMappings[channel.url]
+            val currentProgram = guide.currentProgramFor(channel, mappedChannelId = mappedChannelId)
+            val nextProgram = guide.nextProgramFor(channel, mappedChannelId = mappedChannelId)
+            val guideState = when {
+                currentProgram != null -> "NOW  ·  ${currentProgram.title}"
+                nextProgram != null -> "NEXT  ·  ${nextProgram.title}"
+                else -> "No current programme"
+            }
+            val channelLabel = label("${channel.name}  ·  $guideState", 16f, accentColor, true)
+            channelLabel.setPadding(0, dp(14), 0, dp(6))
+            guideRows.addView(channelLabel)
+            guideRows.addView(
+                button(if (mappedChannelId == null) "Match guide" else "Change guide") {
+                    showGuideMatcher(channel)
+                },
+                LinearLayout.LayoutParams(-1, dp(50))
+            )
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val programs = guide.programsFor(channel, mappedChannelId)
+            if (programs.isEmpty()) {
+                val tuneButton = button("No XMLTV data · tune ${channel.name}") {
+                    guideFocusedChannelUrl = channel.url
+                    guideFocusedProgramTitle = null
+                    playChannel(channel)
+                }
+                tuneButton.setOnFocusChangeListener { _, hasFocus ->
+                    if (hasFocus) {
+                        guideFocusedChannelUrl = channel.url
+                        guideFocusedProgramTitle = null
+                        guideStatus.text = "Ready to tune ${channel.name} · current feed remains ${currentChannel?.name ?: "unchanged"}"
+                    }
+                }
+                firstGuideCell = firstGuideCell ?: tuneButton
+                if (channel.url == guideFocusedChannelUrl && guideFocusedProgramTitle == null) focusedGuideCell = tuneButton
+                row.addView(tuneButton, LinearLayout.LayoutParams(-1, dp(54)))
+            } else {
+                programs.forEach { program ->
+                    val marker = when {
+                        program == currentProgram -> "NOW  ·  "
+                        program == nextProgram -> "NEXT  ·  "
+                        else -> ""
+                    }
+                    val programButton = button("$marker${program.title}\n${clockLabel(program.start)}–${clockLabel(program.end)}") {
+                        guideFocusedChannelUrl = channel.url
+                        guideFocusedProgramTitle = program.title
+                        playChannel(channel)
+                        guideStatus.text = "Tuned to ${channel.name} · ${program.title}"
+                    }
+                    programButton.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    programButton.setOnFocusChangeListener { _, hasFocus ->
+                        if (hasFocus) {
+                            guideFocusedChannelUrl = channel.url
+                            guideFocusedProgramTitle = program.title
+                            guideStatus.text = "Browsing ${program.title} · current feed remains ${currentChannel?.name ?: "unchanged"}"
+                        }
+                    }
+                    firstGuideCell = firstGuideCell ?: programButton
+                    if (channel.url == guideFocusedChannelUrl && program.title == guideFocusedProgramTitle) focusedGuideCell = programButton
+                    row.addView(programButton, LinearLayout.LayoutParams(0, dp(68), 1f))
+                    row.addView(space(8))
+                }
+            }
+            guideRows.addView(row)
+            guideRows.addView(space(10))
+        }
+        val focusTarget = focusedGuideCell ?: firstGuideCell
+        focusTarget?.let { target ->
+            mainHandler.postDelayed({
+                if (screen == Screen.GUIDE) target.requestFocus()
+            }, GUIDE_FOCUS_DELAY_MS)
+        }
+    }
+
+    private fun showGuideMatcher(channel: PlaylistChannel) {
+        if (guide.channelNames.isEmpty()) {
+            toast("Import an XMLTV guide before matching channels")
+            return
+        }
+        val guideEntries = guide.channelNames.entries.sortedBy { it.value.lowercase() }
+        val labels = listOf("Automatic matching") + guideEntries.map { "${it.value}  ·  ${it.key}" }
+        val mappedChannelId = guideMappings[channel.url]
+        val checked = if (mappedChannelId == null) {
+            0
+        } else {
+            guideEntries.indexOfFirst { it.key == mappedChannelId }.let { if (it < 0) 0 else it + 1 }
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Match guide for ${channel.name}")
+            .setSingleChoiceItems(labels.toTypedArray(), checked) { dialog, which ->
+                guideMappings = if (which == 0) {
+                    guideMappings - channel.url
+                } else {
+                    guideMappings + (channel.url to guideEntries[which - 1].key)
+                }
+                saveLocalPreference(
+                    LOCAL_GUIDE_MATCHES_ID,
+                    KEY_GUIDE_MATCHES,
+                    GuideMatchCodec.encode(guideMappings)
+                )
+                dialog.dismiss()
+                renderGuideRows()
+                toast("Guide matching updated for ${channel.name}")
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun channelsForUi(): List<PlaylistChannel> {
+        val safeChannels = ChannelFilter.filter(playlistChannels, "", ChannelFilter.ALL_GROUP, excludeAdultChannels)
+        return ChannelOrdering.prioritize(safeChannels, favoriteUrls, MAX_RENDERED_CHANNELS)
+    }
+
+    private fun launchImport(type: ImportType) {
+        pendingImport = type
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            this.type = if (type == ImportType.LOCAL_WATCH_STATE) "*/*" else "text/*"
+        }
+        startActivityForResult(intent, REQUEST_IMPORT)
+    }
+
+    private fun loginToXtream() {
+        val server = fieldValue(xtreamServerInput, "https://provider.example:8080")
+        val username = fieldValue(xtreamUsernameInput, "Username")
+        val password = fieldValue(xtreamPasswordInput, "Password")
+        if (server.isBlank() || username.isBlank() || password.isBlank()) {
+            xtreamStatus.text = "Enter server, username, and password"
+            return
+        }
+
+        val currentProviderMatches = activeXtreamCredentials?.let { credentials ->
+            normalizedProviderServer(credentials.server) == normalizedProviderServer(server) && credentials.username == username
+        } == true
+        val rememberedProviderMatches = normalizedProviderServer(
+            readLocalOptional(LOCAL_LAST_PROVIDER_SERVER, KEY_LAST_PROVIDER_SERVER).orEmpty()
+        ) == normalizedProviderServer(server) &&
+            readLocalOptional(LOCAL_LAST_PROVIDER_USERNAME, KEY_LAST_PROVIDER_USERNAME) == username
+        val preferredProviderStreamId = when {
+            currentProviderMatches -> currentChannel?.providerStreamId
+            rememberedProviderMatches -> readLocalOptional(LOCAL_LAST_PROVIDER_STREAM_ID, KEY_LAST_PROVIDER_STREAM_ID)
+            else -> null
+        }
+
+        val requestToken = sourceRequestGate.begin()
+        connectionCheckGate.begin()
+        xtreamLoginButton.isEnabled = false
+        if (::refreshXtreamButton.isInitialized) refreshXtreamButton.isEnabled = false
+        xtreamStatus.text = "Connecting to provider…"
+        executeNetwork {
+            val result = runCatching { XtreamClient().loadLiveChannels(server, username, password) }
+            mainHandler.post {
+                if (!sourceRequestGate.isCurrent(requestToken)) return@post
+                xtreamLoginButton.isEnabled = true
+                result.onSuccess { session ->
+                    if (::refreshXtreamButton.isInitialized) refreshXtreamButton.isEnabled = true
+                    xtreamSessionActive = true
+                    val credentials = XtreamCredentials(session.serverUrl, username, password)
+                    activeXtreamCredentials = credentials
+                    xtreamConnectionStatus = session.connectionStatus
+                    providerLibraryLoaded = false
+                    providerLibraryLoading = false
+                    providerLibraryCacheLoading = false
+                    providerLibraryCacheAvailable = false
+                    providerLibraryCacheSavedAtMs = 0L
+                    libraryMovies = MediaFixtures.movies
+                    librarySeries = MediaFixtures.series
+                    providerLibraryStatus = "Provider library is not loaded"
+                    movieLibraryQuery = ""
+                    seriesLibraryQuery = ""
+                    movieLibraryCategory = MediaLibraryFilter.ALL_CATEGORIES
+                    seriesLibraryCategory = MediaLibraryFilter.ALL_CATEGORIES
+                    movieLibraryVisibleCount = MAX_LIBRARY_CARDS
+                    seriesLibraryVisibleCount = MAX_LIBRARY_CARDS
+                    playlistChannels = session.channels
+                    currentChannel = session.channels.firstOrNull { it.providerStreamId == preferredProviderStreamId }
+                        ?: session.channels.firstOrNull { it.name.contains("RedZone", ignoreCase = true) }
+                        ?: session.channels.firstOrNull()
+                    clearLocalPreference(LOCAL_FAVORITE_URL_ID, KEY_FAVORITE_URL)
+                    clearLocalPreference(LOCAL_FAVORITE_NAME_ID, KEY_FAVORITE_NAME)
+                    preferences.edit().remove(KEY_PLAYLIST).apply()
+                    saveLocalBoolean(LOCAL_XTREAM_ACTIVE, KEY_XTREAM_ACTIVE, true)
+                    localPlaylistRepository.delete(LOCAL_PLAYLIST_CACHE_ID, System.currentTimeMillis())
+                    deleteExternalFile(PLAYLIST_CACHE_FILE)
+                    val remember = xtreamRememberInput.isChecked
+                    val persistenceStatus = if (remember) {
+                        runCatching {
+                            XtreamCredentialStore.save(this, credentials)
+                        }.fold(
+                            onSuccess = { "saved encrypted on this Shield" },
+                            onFailure = { "session only" }
+                        )
+                    } else {
+                        XtreamCredentialStore.clear(this)
+                        saveLocalBoolean(LOCAL_XTREAM_REMEMBER, KEY_XTREAM_REMEMBER, false)
+                        "session only"
+                    }
+                    if (remember) saveLocalBoolean(LOCAL_XTREAM_REMEMBER, KEY_XTREAM_REMEMBER, true)
+                    renderChannelList()
+                    renderGuideRows()
+                    refreshLibraryScreens()
+                    restoreProviderLibraryCache(credentials)
+                    currentChannel?.let { channel -> playChannel(channel, restoreFocus = false) }
+                    settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text = "${playlistChannels.size} live channels · ${guide.programs.size} guide programmes"
+                    xtreamStatus.text = "Loaded ${playlistChannels.size} live channels from ${session.serverUrl} · connections ${connectionUsageLabel(xtreamConnectionStatus)} · $persistenceStatus"
+                    toast("Xtream login successful")
+                }.onFailure { error ->
+                    if (::refreshXtreamButton.isInitialized) refreshXtreamButton.isEnabled = xtreamSessionActive
+                    xtreamStatus.text = error.message ?: "Xtream login failed"
+                }
+            }
+        }
+    }
+
+    private fun refreshXtream() {
+        val saved = XtreamCredentialStore.load(this)
+        val server = fieldValue(xtreamServerInput, "https://provider.example:8080")
+            .ifBlank { saved?.server.orEmpty() }
+        val username = fieldValue(xtreamUsernameInput, "Username")
+            .ifBlank { saved?.username.orEmpty() }
+        val password = fieldValue(xtreamPasswordInput, "Password")
+            .ifBlank { saved?.password.orEmpty() }
+        if (server.isBlank() || username.isBlank() || password.isBlank()) {
+            xtreamStatus.text = "Enter server, username, and password before refreshing"
+            return
+        }
+
+        val previousUrl = currentChannel?.url
+        val previousProviderStreamId = currentChannel?.providerStreamId
+        val requestToken = sourceRequestGate.begin()
+        refreshXtreamButton.isEnabled = false
+        xtreamStatus.text = "Refreshing provider channels - current playback stays connected"
+        executeNetwork {
+            val result = runCatching { XtreamClient().loadLiveChannels(server, username, password) }
+            mainHandler.post {
+                if (!sourceRequestGate.isCurrent(requestToken)) return@post
+                refreshXtreamButton.isEnabled = true
+                result.onSuccess { session ->
+                    xtreamSessionActive = true
+                    activeXtreamCredentials = XtreamCredentials(server, username, password)
+                    xtreamConnectionStatus = session.connectionStatus
+                    playlistChannels = session.channels
+                    val replacement = previousProviderStreamId?.let { streamId -> session.channels.firstOrNull { it.providerStreamId == streamId } }
+                        ?: previousUrl?.let { url -> session.channels.firstOrNull { it.url == url } }
+                        ?: session.channels.firstOrNull { it.name.contains("RedZone", ignoreCase = true) }
+                        ?: session.channels.firstOrNull()
+                    currentChannel = replacement
+                    clearLocalPreference(LOCAL_FAVORITE_URL_ID, KEY_FAVORITE_URL)
+                    clearLocalPreference(LOCAL_FAVORITE_NAME_ID, KEY_FAVORITE_NAME)
+                    preferences.edit().remove(KEY_PLAYLIST).apply()
+                    saveLocalBoolean(LOCAL_XTREAM_ACTIVE, KEY_XTREAM_ACTIVE, true)
+                    localPlaylistRepository.delete(LOCAL_PLAYLIST_CACHE_ID, System.currentTimeMillis())
+                    deleteExternalFile(PLAYLIST_CACHE_FILE)
+                    renderChannelList(focusUrl = replacement?.url)
+                    renderGuideRows()
+                    refreshLibraryScreens()
+                    settingsStatus.text = "${playlistChannels.size} live channels - ${guide.programs.size} guide programmes"
+                    if (replacement != null && replacement.url != previousUrl) playChannel(replacement)
+                    val playbackStatus = if (replacement?.url == previousUrl) "current channel kept" else "current feed retuned"
+                    xtreamStatus.text = "Refreshed ${playlistChannels.size} live channels - connections ${connectionUsageLabel(xtreamConnectionStatus)} - $playbackStatus"
+                    toast("Provider channels refreshed")
+                }.onFailure { error ->
+                    xtreamStatus.text = "Refresh failed; kept current channel list: ${error.message ?: "provider request failed"}"
+                }
+            }
+        }
+    }
+
+    private fun fieldValue(field: EditText, placeholder: String): String = field.text.toString()
+        .trim()
+        .takeUnless { it.equals(placeholder, ignoreCase = true) }
+        .orEmpty()
+
+    private fun restoreXtreamSession() {
+        val saved = XtreamCredentialStore.load(this) ?: return
+        if (!readLocalBoolean(LOCAL_XTREAM_REMEMBER, KEY_XTREAM_REMEMBER, true)) return
+        if (!readLocalBoolean(LOCAL_XTREAM_ACTIVE, KEY_XTREAM_ACTIVE, true)) return
+        xtreamServerInput.setText(saved.server)
+        xtreamUsernameInput.setText(saved.username)
+        xtreamPasswordInput.setText(saved.password)
+        xtreamRememberInput.isChecked = true
+        xtreamStatus.text = "Restoring saved Xtream session…"
+        loginToXtream()
+    }
+
+    private fun restoreSleeperConnection() {
+        val leagueId = readLocalOptional(LOCAL_SLEEPER_LEAGUE_ID, KEY_SLEEPER_LEAGUE_ID)
+            ?.trim()
+            ?: return
+        val rosterId = readLocalOptional(LOCAL_SLEEPER_ROSTER_ID, KEY_SLEEPER_ROSTER_ID)
+            ?.trim()
+            ?.toIntOrNull()
+        val requestToken = fantasyRequestGate.begin()
+        fantasyStatusLabel.text = "Restoring saved Sleeper matchup in background..."
+        executeNetwork {
+            val result = runCatching {
+                SleeperFantasyDataSource(leagueId, rosterId).also { it.load() }
+            }
+            mainHandler.post {
+                if (activityDestroyed || !fantasyRequestGate.isCurrent(requestToken)) return@post
+                result.onSuccess { source ->
+                    fantasyDataSource = com.sundayroom.app.data.FallbackFantasyDataSource(
+                        primary = source,
+                        fallback = FixtureFantasyDataSource()
+                    )
+                    fantasySourceLabel = "Sleeper read-only"
+                    fantasySourceStatus = "Connected · live roster totals; play events unavailable"
+                    rebuildUiForFantasy()
+                }.onFailure {
+                    fantasySourceLabel = "Sample fixtures"
+                    fantasySourceStatus = "Sample fantasy data active"
+                    fantasyStatusLabel.text = "Saved Sleeper unavailable · sample fixtures remain active"
+                }
+            }
+        }
+    }
+
+    private fun forgetSavedXtreamLogin() {
+        val savedCredentials = activeXtreamCredentials ?: XtreamCredentialStore.load(this)
+        XtreamCredentialStore.clear(this)
+        activeXtreamCredentials = null
+        xtreamConnectionStatus = XtreamConnectionStatus.UNKNOWN
+        connectionCheckGate.begin()
+        invalidateXtreamRequests()
+        nextProviderLibraryRequestId()
+        providerLibraryLoaded = false
+        providerLibraryLoading = false
+        providerLibraryCacheLoading = false
+        providerLibraryCacheAvailable = false
+        providerLibraryCacheSavedAtMs = 0L
+        libraryMovies = MediaFixtures.movies
+        librarySeries = MediaFixtures.series
+        providerLibraryStatus = "Provider library is not loaded"
+        movieLibraryQuery = ""
+        seriesLibraryQuery = ""
+        movieLibraryCategory = MediaLibraryFilter.ALL_CATEGORIES
+        seriesLibraryCategory = MediaLibraryFilter.ALL_CATEGORIES
+        movieLibraryVisibleCount = MAX_LIBRARY_CARDS
+        seriesLibraryVisibleCount = MAX_LIBRARY_CARDS
+        saveLocalBoolean(LOCAL_XTREAM_REMEMBER, KEY_XTREAM_REMEMBER, false)
+        saveLocalBoolean(LOCAL_XTREAM_ACTIVE, KEY_XTREAM_ACTIVE, false)
+        clearLocalPreference(LOCAL_LAST_PROVIDER_STREAM_ID, KEY_LAST_PROVIDER_STREAM_ID)
+        clearLocalPreference(LOCAL_LAST_PROVIDER_SERVER, KEY_LAST_PROVIDER_SERVER)
+        clearLocalPreference(LOCAL_LAST_PROVIDER_USERNAME, KEY_LAST_PROVIDER_USERNAME)
+        xtreamRememberInput.isChecked = false
+        xtreamPasswordInput.text?.clear()
+        xtreamStatus.text = "Saved Xtream login removed"
+        deleteProviderLibraryCache(savedCredentials)
+        refreshLibraryScreens()
+        toast("Saved Xtream login removed")
+    }
+
+    @Deprecated("Android TV first milestone uses the platform document picker")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_EXPORT) {
+            val pendingExport = pendingTextExport
+            pendingTextExport = null
+            if (pendingExport == null) {
+                toast("No export is ready")
+                return
+            }
+            if (resultCode != RESULT_OK) {
+                toast("Export cancelled")
+                return
+            }
+            val uri = data?.data
+            if (uri == null) {
+                toast("No export location selected")
+                return
+            }
+            val result = runCatching {
+                val output = contentResolver.openOutputStream(uri, "wt")
+                    ?: throw IllegalArgumentException("export location is unavailable")
+                output.use {
+                    it.write(pendingExport.text.toByteArray(Charsets.UTF_8))
+                }
+            }
+            result.onSuccess {
+                toast(pendingExport.successMessage)
+            }.onFailure {
+                toast("Could not save ${pendingExport.fileName}")
+            }
+            return
+        }
+        if (requestCode != REQUEST_IMPORT || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        val importType = pendingImport
+        pendingImport = null
+        when (importType) {
+            ImportType.M3U -> {
+                val requestToken = sourceRequestGate.begin()
+                settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text = "Reading M3U playlist…"
+                executeNetwork {
+                    val result = runCatching {
+                        contentResolver.openInputStream(uri)?.bufferedReader()?.useLines { lines ->
+                            M3uParser.parse(lines)
+                        }.orEmpty()
+                    }
+                    mainHandler.post {
+                        if (!sourceRequestGate.isCurrent(requestToken)) return@post
+                        result.onSuccess { parsed ->
+                            if (parsed.isEmpty()) toast("No M3U channels found") else activatePlaylist(parsed, "Imported ${parsed.size} playlist channels")
+                        }.onFailure { error ->
+                            settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text = "M3U file failed: ${error.message ?: "read error"}"
+                            toast("Could not read that M3U file")
+                        }
+                    }
+                }
+            }
+            ImportType.XMLTV -> {
+                val requestToken = guideRequestGate.begin()
+                settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text = "Reading XMLTV guide…"
+                executeNetwork {
+                    val result = runCatching {
+                        contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                            ?: throw IllegalArgumentException("empty file")
+                    }
+                    mainHandler.post {
+                        if (!guideRequestGate.isCurrent(requestToken)) return@post
+                        result.onSuccess { importedText ->
+                            if (importedText.isBlank()) {
+                                toast("Could not read that XMLTV file")
+                            } else {
+                                importGuide(importedText, requestToken)
+                            }
+                        }.onFailure { error ->
+                            settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text = "XMLTV file failed: ${error.message ?: "read error"}"
+                            toast("Could not read that XMLTV file")
+                        }
+                    }
+                }
+            }
+            ImportType.LOCAL_WATCH_STATE -> importLocalWatchState(uri)
+            null -> Unit
+        }
+    }
+
+    private fun importPlaylist(text: String) {
+        val parsed = runCatching { M3uParser.parse(text) }.getOrDefault(emptyList())
+        if (parsed.isEmpty()) {
+            toast("No M3U channels found")
+            return
+        }
+        activatePlaylist(parsed, "Imported ${parsed.size} playlist channels")
+    }
+
+    private fun promptForM3uUrl() {
+        val urlInput = inputField("https://provider.example/playlist.m3u")
+        AlertDialog.Builder(this)
+            .setTitle("Load M3U from URL")
+            .setMessage("The playlist is downloaded to this Shield and parsed locally. The URL is not saved in logs.")
+            .setView(urlInput)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Load") { _, _ -> loadM3uUrl(urlInput.text.toString().trim()) }
+            .show()
+        urlInput.requestFocus()
+    }
+
+    private fun loadM3uUrl(url: String) {
+        val scheme = runCatching { Uri.parse(url).scheme?.lowercase() }.getOrNull()
+        if (url.isBlank() || scheme !in setOf("http", "https")) {
+            toast("Enter an http or https M3U URL")
+            return
+        }
+        settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text = "Downloading M3U playlist…"
+        val requestToken = sourceRequestGate.begin()
+        executeNetwork {
+            val result = runCatching { downloadM3u(url) }
+            mainHandler.post {
+                if (!sourceRequestGate.isCurrent(requestToken)) return@post
+                result.onSuccess { parsed ->
+                    if (parsed.isEmpty()) {
+                        toast("No M3U channels found at that URL")
+                    } else {
+                        activatePlaylist(parsed, "Loaded ${parsed.size} playlist channels from URL")
+                    }
+                }.onFailure { error ->
+                    settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text = "M3U URL failed: ${error.message ?: "download error"}"
+                    toast("Could not load that M3U URL")
+                }
+            }
+        }
+    }
+
+    private fun downloadM3u(url: String): List<PlaylistChannel> {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 30_000
+        connection.instanceFollowRedirects = true
+        connection.setRequestProperty("User-Agent", "SundayRoom/0.1")
+        return try {
+            if (connection.responseCode !in 200..299) {
+                throw IOException("HTTP ${connection.responseCode}")
+            }
+            connection.inputStream.bufferedReader().useLines { lines -> M3uParser.parse(lines) }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun activatePlaylist(parsed: List<PlaylistChannel>, successMessage: String) {
+        playlistChannels = parsed
+        xtreamSessionActive = false
+        xtreamConnectionStatus = XtreamConnectionStatus.UNKNOWN
+        connectionCheckGate.begin()
+        invalidateXtreamRequests()
+        preferences.edit().remove(KEY_PLAYLIST).apply()
+        clearLocalPreference(LOCAL_LAST_PROVIDER_STREAM_ID, KEY_LAST_PROVIDER_STREAM_ID)
+        clearLocalPreference(LOCAL_LAST_PROVIDER_SERVER, KEY_LAST_PROVIDER_SERVER)
+        clearLocalPreference(LOCAL_LAST_PROVIDER_USERNAME, KEY_LAST_PROVIDER_USERNAME)
+        saveLocalBoolean(LOCAL_XTREAM_ACTIVE, KEY_XTREAM_ACTIVE, false)
+        persistPlaylistAsync(parsed)
+        currentChannel = parsed.firstOrNull { it.name.contains("RedZone", ignoreCase = true) } ?: parsed.first()
+        playChannel(currentChannel!!)
+        renderGuideRows()
+        settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text = "${parsed.size} playlist channels · ${guide.programs.size} guide programmes"
+        toast(successMessage)
+    }
+
+    private fun importGuide(text: String, requestToken: Long = guideRequestGate.begin()) {
+        settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text = "Parsing XMLTV guide…"
+        executeNetwork {
+            val result = runCatching { XmlTvParser.parse(text) }
+            mainHandler.post {
+                if (!guideRequestGate.isCurrent(requestToken)) return@post
+                result.onSuccess { parsed ->
+                    guide = parsed
+                    persistGuideAsync(text)
+                    renderGuideRows()
+                    settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text = "${playlistChannels.size} playlist channels · ${guide.programs.size} guide programmes"
+                    toast("Imported ${guide.programs.size} guide programmes")
+                }.onFailure {
+                    toast("Could not parse XMLTV guide")
+                }
+            }
+        }
+    }
+
+    private fun reloadSampleFixtures() {
+        val sampleChannels = M3uParser.parse(readAsset("sample.m3u"))
+        if (sampleChannels.isEmpty()) {
+            toast("Sample playlist is unavailable")
+            return
+        }
+        fantasyDataSource = FixtureFantasyDataSource()
+        fantasySourceLabel = "Sample fixtures"
+        fantasySourceStatus = "Sample fantasy data active"
+        playlistChannels = sampleChannels
+        guide = XmlTvParser.parse(readAsset("sample.xmltv"))
+        guideRequestGate.begin()
+        xtreamSessionActive = false
+        xtreamConnectionStatus = XtreamConnectionStatus.UNKNOWN
+        connectionCheckGate.begin()
+        invalidateXtreamRequests()
+        nextProviderLibraryRequestId()
+        providerLibraryLoaded = false
+        providerLibraryLoading = false
+        providerLibraryCacheLoading = false
+        providerLibraryCacheAvailable = false
+        providerLibraryCacheSavedAtMs = 0L
+        libraryMovies = MediaFixtures.movies
+        librarySeries = MediaFixtures.series
+        providerLibraryStatus = "Provider library is not loaded"
+        movieLibraryQuery = ""
+        seriesLibraryQuery = ""
+        movieLibraryCategory = MediaLibraryFilter.ALL_CATEGORIES
+        seriesLibraryCategory = MediaLibraryFilter.ALL_CATEGORIES
+        movieLibraryVisibleCount = MAX_LIBRARY_CARDS
+        seriesLibraryVisibleCount = MAX_LIBRARY_CARDS
+        currentChannel = playlistChannels.firstOrNull { it.name.contains("RedZone", ignoreCase = true) }
+        clearLocalPreference(LOCAL_FAVORITE_URL_ID, KEY_FAVORITE_URL)
+        clearLocalPreference(LOCAL_FAVORITE_NAME_ID, KEY_FAVORITE_NAME)
+        preferences.edit().remove(KEY_PLAYLIST).apply()
+        localPlaylistRepository.delete(LOCAL_PLAYLIST_CACHE_ID, System.currentTimeMillis())
+        localGuideRepository.delete(LOCAL_GUIDE_CACHE_ID, System.currentTimeMillis())
+        clearLocalPreference(LOCAL_LAST_PROVIDER_STREAM_ID, KEY_LAST_PROVIDER_STREAM_ID)
+        clearLocalPreference(LOCAL_LAST_PROVIDER_SERVER, KEY_LAST_PROVIDER_SERVER)
+        clearLocalPreference(LOCAL_LAST_PROVIDER_USERNAME, KEY_LAST_PROVIDER_USERNAME)
+        saveLocalBoolean(LOCAL_XTREAM_ACTIVE, KEY_XTREAM_ACTIVE, false)
+        deleteExternalFile(PLAYLIST_CACHE_FILE)
+        deleteExternalFile(GUIDE_CACHE_FILE)
+        deleteExternalFile(PROVIDER_LIBRARY_CACHE_FILE)
+        if (currentChannel != null) playChannel(currentChannel!!)
+        renderGuideRows()
+        settingsStatus.text = "${playlistChannels.size} playlist channels · ${guide.programs.size} guide programmes"
+        xtreamStatus.text = "Sample fixtures active · saved Xtream login is paused"
+        toast("Sample fixtures reloaded")
+    }
+
+    private fun connectSleeperFantasy() {
+        val leagueId = fieldValue(sleeperLeagueInput, "Sleeper league ID").trim()
+        val rosterValue = fieldValue(sleeperRosterInput, "Roster ID (optional)").trim()
+        val rosterId = rosterValue.takeIf { it.isNotBlank() }?.toIntOrNull()
+        if (leagueId.isBlank()) {
+            fantasyStatusLabel.text = "Enter a Sleeper league ID"
+            toast("Enter a Sleeper league ID first")
+            return
+        }
+        if (rosterValue.isNotBlank() && rosterId == null) {
+            fantasyStatusLabel.text = "Roster ID must be a number"
+            toast("Roster ID must be a number")
+            return
+        }
+        fantasyConnectButton.isEnabled = false
+        val requestToken = fantasyRequestGate.begin()
+        fantasyStatusLabel.text = "Connecting to Sleeper read-only data…"
+        executeNetwork {
+            val result = runCatching {
+                SleeperFantasyDataSource(leagueId, rosterId).also { it.load() }
+            }
+            mainHandler.post {
+                if (activityDestroyed || !fantasyRequestGate.isCurrent(requestToken)) return@post
+                result.onSuccess { source ->
+                    fantasyDataSource = com.sundayroom.app.data.FallbackFantasyDataSource(
+                        primary = source,
+                        fallback = FixtureFantasyDataSource()
+                    )
+                    fantasySourceLabel = "Sleeper read-only"
+                    fantasySourceStatus = "Connected · live roster totals; play events unavailable"
+                    saveLocalPreference(LOCAL_SLEEPER_LEAGUE_ID, KEY_SLEEPER_LEAGUE_ID, leagueId)
+                    if (rosterId == null) {
+                        clearLocalPreference(LOCAL_SLEEPER_ROSTER_ID, KEY_SLEEPER_ROSTER_ID)
+                    } else {
+                        saveLocalPreference(LOCAL_SLEEPER_ROSTER_ID, KEY_SLEEPER_ROSTER_ID, rosterId.toString())
+                    }
+                    rebuildUiForFantasy()
+                    toast("Sleeper matchup connected")
+                }.onFailure {
+                    fantasyConnectButton.isEnabled = true
+                    fantasyStatusLabel.text = "Sleeper unavailable · sample fixtures remain active"
+                    toast("Could not load Sleeper matchup; sample fixtures remain active")
+                }
+            }
+        }
+    }
+
+    private fun useSampleFantasyFixtures() {
+        fantasyRequestGate.begin()
+        fantasyDataSource = FixtureFantasyDataSource()
+        fantasySourceLabel = "Sample fixtures"
+        fantasySourceStatus = "Sample fantasy data active"
+        rebuildUiForFantasy()
+        toast("Sample fantasy fixtures active")
+    }
+
+    private fun rebuildUiForFantasy() {
+        val currentScreen = screen
+        buildUi()
+        showScreen(currentScreen)
+    }
+
+    private fun testCompanionConnection() {
+        val rawUrl = fieldValue(companionUrlInput, "http://192.168.1.20:57095/?room=…")
+        val endpoint = CompanionEndpointParser.parse(rawUrl)
+        if (endpoint == null) {
+            companionStatus.text = "Invalid room link"
+            toast("Paste the room link from sundayroom-room-link.txt")
+            return
+        }
+        companionEndpoint = endpoint
+        saveLocalPreference(LOCAL_COMPANION_URL, KEY_COMPANION_URL, rawUrl)
+        companionStatus.text = "Testing PC companion…"
+        val requestToken = companionRequestGate.begin()
+        executeNetwork {
+            val result = runCatching { CompanionClient(endpoint).check() }
+            mainHandler.post {
+                if (!companionRequestGate.isCurrent(requestToken)) return@post
+                result.onSuccess { status ->
+                    companionStatus.text = "Connected · PC companion v${status.version}"
+                    toast("PC companion connected")
+                }.onFailure {
+                    companionStatus.text = "PC companion unavailable"
+                    toast("Could not reach the PC companion")
+                }
+            }
+        }
+    }
+
+    private fun syncCompanionPlaybackState() {
+        val endpoint = companionEndpoint ?: return
+        val channel = currentMediaTitle ?: currentChannel?.name ?: return
+        val state = runCatching {
+            CompanionPlaybackState(
+                channel = channel,
+                isPlaying = player.playbackState == Player.STATE_READY && player.isPlaying,
+                positionMs = player.currentPosition.coerceAtLeast(0L)
+            )
+        }.getOrNull() ?: return
+        executeNetwork {
+            runCatching { CompanionClient(endpoint).updatePlayback(state) }
+        }
+    }
+
+    private fun toggleTheme() {
+        dooDooTheme = !dooDooTheme
+        saveLocalBoolean(LOCAL_THEME, KEY_THEME, dooDooTheme)
+        playerView.setShutterBackgroundColor(backgroundColor)
+        buildUi()
+        showScreen(screen)
+    }
+
+    private fun themeLabel(): String = if (dooDooTheme) "✓ Doo Doo & Chuckles enabled" else "Enable Doo Doo & Chuckles theme"
+
+    private fun bufferProfileLabel(): String = "Buffer profile: ${bufferProfile.label} · applies on next launch"
+
+    private fun cycleBufferProfile() {
+        bufferProfile = bufferProfile.next()
+        saveLocalPreference(LOCAL_BUFFER_PROFILE, KEY_BUFFER_PROFILE, bufferProfile.key)
+        bufferProfileButton.text = bufferProfileLabel()
+        toast("${bufferProfile.label} buffering profile saved for next launch")
+    }
+
+    private fun inputField(hint: String, secret: Boolean = false): EditText = EditText(this).apply {
+        this.hint = hint
+        setHintTextColor(mutedColor)
+        setTextColor(textColor)
+        setTextSize(15f)
+        setSingleLine(true)
+        inputType = if (secret) {
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        } else {
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        }
+        setPadding(dp(14), 0, dp(14), 0)
+        minHeight = dp(52)
+        background = rounded(surfaceAltColor, dp(8))
+    }
+
+    private fun renderWatchNext() {
+        if (!::watchNextList.isInitialized) return
+        watchNextList.removeAllViews()
+        val fantasyTargets = FantasyWatchNextSelector.select(
+            FantasyWatchTargetBuilder.fromMatchup(fantasyDataSource.currentMatchup()),
+            limit = 3
+        )
+        if (fantasyTargets.isNotEmpty()) {
+            watchNextList.addView(label("FANTASY WATCH NEXT", 10f, mutedColor, true))
+            watchNextList.addView(label("Follow active players and opponent threats.", 13f, mutedColor, false))
+            watchNextList.addView(space(6))
+            fantasyTargets.forEach { target ->
+                watchNextList.addView(
+                    button(fantasyWatchNextTitle(target)) { playFantasyWatchTarget(target) },
+                    LinearLayout.LayoutParams(-1, dp(54))
+                )
+                watchNextList.addView(space(6))
+            }
+            watchNextList.addView(space(8))
+        }
+        val cards = if (providerLibraryLoaded) libraryMovies + librarySeries else MediaFixtures.movies + MediaFixtures.series
+        val items = WatchNextSelector.select(cards, mediaWatchStates)
+        if (items.isEmpty()) {
+            if (fantasyTargets.isEmpty()) {
+                watchNextList.addView(label("Nothing is waiting locally yet.", 13f, mutedColor, false))
+            } else {
+                watchNextList.addView(label("No local movie or series progress yet.", 13f, mutedColor, false))
+            }
+            return
+        }
+        items.forEach { item ->
+            val action = when {
+                item.media.playbackUrl != null -> { { playMedia(item.media) } }
+                item.media.kind == MediaKind.SERIES && item.media.providerSeriesId != null -> { { loadSeriesEpisodes(item.media) } }
+                else -> { { showScreen(if (item.media.kind == MediaKind.MOVIE) Screen.MOVIES else Screen.SERIES) } }
+            }
+            watchNextList.addView(
+                button(watchNextTitle(item), action).apply {
+                    contentDescription = "Open ${item.media.title} from Watch Next"
+                },
+                LinearLayout.LayoutParams(-1, dp(54))
+            )
+            watchNextList.addView(space(6))
+        }
+    }
+
+    private fun fantasyWatchNextTitle(target: FantasyWatchTarget): String {
+        val status = target.gameStatus.name.lowercase().replaceFirstChar { it.uppercase() }
+        val feed = target.authorizedChannelName ?: "No authorized feed"
+        return "${target.title}  ·  ${target.playerName}  ·  $status  ·  $feed"
+    }
+
+    private fun playFantasyWatchTarget(target: FantasyWatchTarget) {
+        val channel = target.authorizedChannelId?.let { id ->
+            playlistChannels.firstOrNull { it.id.equals(id, ignoreCase = true) }
+        } ?: target.authorizedChannelName?.let { name ->
+            playlistChannels.firstOrNull { it.name.equals(name, ignoreCase = true) } ?:
+                playlistChannels.firstOrNull { it.name.contains(name, ignoreCase = true) }
+        }
+        if (channel == null) {
+            toast("No authorized feed for ${target.title}")
+            return
+        }
+        playChannel(channel)
+    }
+
+    private fun watchNextTitle(item: WatchNextItem): String {
+        val progress = item.state?.takeIf { it.positionMs > 0L }?.let { "Resume at ${formatWatchPosition(it.positionMs)}" }
+            ?: item.media.progressLabel
+            ?: "Continue"
+        return "${item.media.title}  ·  $progress"
+    }
+
+    private fun fantasyPlayerLabel(player: com.sundayroom.app.data.FantasyPlayer): String =
+        "${player.position}  ${player.name}  ${player.matchup}  ${player.impactLabel}"
+
+    private fun scoreLabel(score: Double): String = "%.2f".format(score)
+
+    private fun matchupMarginLabel(myScore: Double, opponentScore: Double): String {
+        val margin = myScore - opponentScore
+        return when (MatchupStateResolver.resolve(myScore, opponentScore)) {
+            MatchupState.LEADING -> "Leading by ${scoreLabel(margin)}"
+            MatchupState.TRAILING -> "Trailing by ${scoreLabel(-margin)}"
+            MatchupState.TIED -> "Tied at ${scoreLabel(myScore)}"
+        }
+    }
+
+    private fun roster(name: String, nameColor: Int, score: String, players: List<String>): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(14), dp(14), dp(14), dp(14))
+        background = rounded(surfaceAltColor, dp(12))
+        addView(label(name, 12f, nameColor, true))
+        addView(label(score, 27f, textColor, true))
+        players.forEach { playerLine -> addView(label(playerLine, 12f, mutedColor, false)) }
+    }
+
+    private fun panel(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(20), dp(18), dp(20), dp(20))
+        background = rounded(surfaceColor, dp(16))
+    }
+
+    private fun navButton(title: String, action: () -> Unit): Button = button(title, action).apply {
+        setTextSize(13f)
+        setPadding(dp(16), 0, dp(16), 0)
+    }
+
+    private fun button(title: String, action: () -> Unit): Button = Button(this).apply {
+        text = title
+        setTextColor(textColor)
+        setTextSize(14f)
+        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        isAllCaps = false
+        isFocusable = true
+        isFocusableInTouchMode = true
+        minHeight = dp(48)
+        minimumHeight = dp(48)
+        stateListAnimator = null
+        background = controlBackground(surfaceAltColor, accentColor)
+        setOnClickListener { action() }
+    }
+
+    private fun label(text: String, size: Float, color: Int, bold: Boolean): TextView = TextView(this).apply {
+        this.text = text
+        setTextColor(color)
+        setTextSize(size)
+        typeface = Typeface.create("sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
+        setPadding(0, dp(2), 0, dp(2))
+    }
+
+    private fun progressOverlay(): View = ProgressBar(this).apply {
+        isIndeterminate = true
+        visibility = View.GONE
+    }
+
+    private fun space(size: Int): View = View(this).apply {
+        layoutParams = LinearLayout.LayoutParams(size, size)
+    }
+
+    private fun navButtonParams() = LinearLayout.LayoutParams(-2, -1).apply { marginStart = dp(6) }
+
+    private fun rounded(fill: Int, radius: Int): android.graphics.drawable.GradientDrawable = android.graphics.drawable.GradientDrawable().apply {
+        setColor(fill)
+        cornerRadius = radius.toFloat()
+    }
+
+    private fun controlBackground(normal: Int, focused: Int): android.graphics.drawable.StateListDrawable = android.graphics.drawable.StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_focused), rounded(focused, dp(8)))
+        addState(intArrayOf(), rounded(normal, dp(8)))
+    }
+
+    private fun clockLabel(value: String): String {
+        val digits = value.filter { it.isDigit() }
+        return if (digits.length >= 12) "${digits.substring(8, 10)}:${digits.substring(10, 12)}" else "--:--"
+    }
+
+    private fun formatWatchPosition(positionMs: Long): String {
+        val totalSeconds = positionMs.coerceAtLeast(0L) / 1_000L
+        val hours = totalSeconds / 3_600L
+        val minutes = (totalSeconds % 3_600L) / 60L
+        val seconds = totalSeconds % 60L
+        return if (hours > 0L) {
+            "%d:%02d:%02d".format(hours, minutes, seconds)
+        } else {
+            "%d:%02d".format(minutes, seconds)
+        }
+    }
+
+    private fun readAsset(name: String): String = assets.open(name).bufferedReader().use { it.readText() }
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+
+    private fun color(value: String): Int = Color.parseColor(value)
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    override fun onDestroy() {
+        activityDestroyed = true
+        cancelBufferingWatchdog()
+        mainHandler.removeCallbacks(mediaWatchTicker)
+        companionRequestGate.begin()
+        saveCurrentMediaWatchState()
+        networkExecutor.shutdownNow()
+        localStateDatabase.close()
+        player.release()
+        super.onDestroy()
+    }
+
+    private class BroadcastFocusFrame(context: Context) : FrameLayout(context) {
+        var onSelect: (() -> Unit)? = null
+
+        init {
+            isFocusable = true
+            isFocusableInTouchMode = true
+            descendantFocusability = FOCUS_BLOCK_DESCENDANTS
+            setOnFocusChangeListener { _, focused ->
+                foreground = if (focused) roundedForeground(Color.WHITE) else null
+            }
+            setOnClickListener { onSelect?.invoke() }
+        }
+
+        override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+            if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) && event.repeatCount == 0) {
+                onSelect?.invoke()
+                return true
+            }
+            return super.onKeyUp(keyCode, event)
+        }
+
+        private fun roundedForeground(stroke: Int): android.graphics.drawable.GradientDrawable = android.graphics.drawable.GradientDrawable().apply {
+            setColor(Color.TRANSPARENT)
+            setStroke(4, stroke)
+            cornerRadius = 18f
+        }
+    }
+
+    companion object {
+        private const val REQUEST_IMPORT = 4101
+        private const val REQUEST_EXPORT = 4102
+        private const val KEY_PLAYLIST = "playlist"
+        private const val KEY_FAVORITE_URL = "favorite_url"
+        private const val KEY_FAVORITE_NAME = "favorite_name"
+        private const val KEY_FAVORITE_URLS = "favorite_urls"
+        private const val LOCAL_FAVORITE_URL_ID = "favorite_url"
+        private const val LOCAL_FAVORITE_NAME_ID = "favorite_name"
+        private const val LOCAL_FAVORITE_URLS_ID = "favorite_urls"
+        private const val LOCAL_THEME = "theme"
+        private const val LOCAL_RESIZE_MODE = "resize_mode"
+        private const val LOCAL_EXCLUDE_ADULT = "exclude_adult_channels"
+        private const val KEY_THEME = "doo_doo_theme"
+        private const val KEY_RESIZE_MODE = "resize_mode"
+        private const val KEY_EXCLUDE_ADULT = "exclude_adult_channels"
+        private const val KEY_MEDIA_WATCH_STATE = "media_watch_state"
+        private const val LOCAL_WATCH_STATE_ID = "media"
+        private const val KEY_GUIDE_MATCHES = "guide_matches"
+        private const val LOCAL_GUIDE_MATCHES_ID = "guide_matches"
+        private const val KEY_PREFERRED_AUDIO_LANGUAGE = "preferred_audio_language"
+        private const val KEY_PREFERRED_CAPTION_LANGUAGE = "preferred_caption_language"
+        private const val KEY_COMPANION_URL = "companion_url"
+        private const val KEY_BUFFER_PROFILE = "buffer_profile"
+        private const val LOCAL_PREFERRED_AUDIO_LANGUAGE = "preferred_audio_language"
+        private const val LOCAL_PREFERRED_CAPTION_LANGUAGE = "preferred_caption_language"
+        private const val LOCAL_COMPANION_URL = "companion_url"
+        private const val LOCAL_BUFFER_PROFILE = "buffer_profile"
+        private const val KEY_XTREAM_REMEMBER = "xtream_remember"
+        private const val KEY_XTREAM_ACTIVE = "xtream_active"
+        private const val LOCAL_XTREAM_REMEMBER = "xtream_remember"
+        private const val LOCAL_XTREAM_ACTIVE = "xtream_active"
+        private const val KEY_SLEEPER_LEAGUE_ID = "sleeper_league_id"
+        private const val KEY_SLEEPER_ROSTER_ID = "sleeper_roster_id"
+        private const val LOCAL_SLEEPER_LEAGUE_ID = "sleeper_league_id"
+        private const val LOCAL_SLEEPER_ROSTER_ID = "sleeper_roster_id"
+        private const val KEY_LAST_PROVIDER_STREAM_ID = "last_provider_stream_id"
+        private const val KEY_LAST_PROVIDER_SERVER = "last_provider_server"
+        private const val KEY_LAST_PROVIDER_USERNAME = "last_provider_username"
+        private const val LOCAL_LAST_PROVIDER_STREAM_ID = "last_provider_stream_id"
+        private const val LOCAL_LAST_PROVIDER_SERVER = "last_provider_server"
+        private const val LOCAL_LAST_PROVIDER_USERNAME = "last_provider_username"
+        private const val PLAYLIST_CACHE_FILE = "playlist.cache"
+        private const val GUIDE_CACHE_FILE = "guide.xmltv"
+        private const val PROVIDER_LIBRARY_CACHE_FILE = "provider-library.json"
+        private const val LOCAL_PLAYLIST_CACHE_ID = "playlist"
+        private const val LOCAL_GUIDE_CACHE_ID = "guide"
+        private const val BUFFERING_WATCHDOG_MS = 12_000L
+        private const val GUIDE_FOCUS_DELAY_MS = 250L
+        private const val SCREEN_FOCUS_DELAY_MS = 500L
+        private const val MEDIA_WATCH_SAVE_INTERVAL_MS = 15_000L
+        private const val MAX_LOCAL_BACKUP_BYTES = 1_048_576
+        private const val MAX_RENDERED_CHANNELS = 100
+        private const val MAX_LIBRARY_CARDS = 100
+        private const val MAX_LIBRARY_CATEGORIES = 80
+    }
+}

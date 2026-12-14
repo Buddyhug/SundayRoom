@@ -1,0 +1,21 @@
+{
+  "playerIds": ["media3-player-1", "media3-player-1", "media3-player-1"],
+  "connectionCounts": [1, 1, 1],
+  "layoutTransitions": [
+    {"surface": "card", "retune": false},
+    {"surface": "expanded", "retune": false},
+    {"surface": "guide", "retune": false},
+    {"surface": "card", "retune": false}
+  ],
+  "tunes": [
+    {"durationMs": 1320, "channelLabel": "Sample RedZone"},
+    {"durationMs": 860, "channelLabel": "Sample RedZone Backup"}
+  ],
+  "buffering": [
+    {"durationMs": 410, "bufferedAheadMs": 8200},
+    {"durationMs": 1250, "bufferedAheadMs": 5400}
+  ],
+  "errors": [{"code": "LOAD_TIMEOUT", "count": 1}],
+  "tracks": {"video": "avc1 / 1080p", "audio": "aac / en", "text": "embedded / en"},
+  "failovers": [{"label": "Sample RedZone Backup", "reason": "LOAD_TIMEOUT"}]
+}

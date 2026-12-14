@@ -1,0 +1,48 @@
+name: SundayRoom regression
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Run credential-safe prototype tests
+        shell: pwsh
+        run: python -m unittest discover -s prototype -p "test_*.py"
+
+      - name: Run local regression runner
+        shell: pwsh
+        run: python prototype/RegressionRunner.py --skip-android --json
+
+      - name: Run Android unit tests and build
+        shell: pwsh
+        run: .\gradlew.bat testDebugUnitTest assembleDebug --no-daemon
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sundayroom-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

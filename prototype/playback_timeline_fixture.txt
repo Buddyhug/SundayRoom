@@ -1,0 +1,13 @@
+sundayroom-playback-timeline-v1
+player	media3-player-1
+profile	balanced
+active_attempt	1
+events	8
+event	ATTEMPT_STARTED	0	1	LIVE		0	0	0					live
+event	STATE_CHANGED	20	1	LIVE	buffering	0	0	0					
+event	READY	860	1	LIVE	ready	0	8200	80	1080p	en	off		
+event	RECOVERED	900	1	LIVE	recovered	0	8200	80					
+event	FIRST_FRAME	1120	1	LIVE	first_frame	0	8000	78	1080p	en	off		
+event	STALL	8000	1	LIVE		0	0	0					watchdog
+event	FAILOVER	12000	1	LIVE		0	0	0					Feed stalled
+event	ERROR	12100	1	LIVE		0	0	0				ERROR_IO	provider unavailable

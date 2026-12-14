@@ -1,0 +1,263 @@
+"""Run a credential-safe remote-control journey on a connected Shield."""
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import subprocess
+import time
+import xml.etree.ElementTree as ElementTree
+from pathlib import Path
+
+
+PACKAGE = "com.sundayroom.app"
+REMOTE_XML = "/sdcard/sunday_room_journey.xml"
+DEVICE_SERIAL = None
+
+
+class JourneyError(RuntimeError):
+    pass
+
+
+def _run(adb: str, args: list[str], timeout: int = 20) -> subprocess.CompletedProcess[str]:
+    command = [adb]
+    if DEVICE_SERIAL:
+        command.extend(["-s", DEVICE_SERIAL])
+    command.extend(args)
+    return subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def _nodes(adb: str) -> list[dict[str, str]]:
+    read = None
+    dump = None
+    for _ in range(3):
+        _run(adb, ["shell", "rm", "-f", REMOTE_XML], timeout=10)
+        dump = _run(adb, ["shell", "uiautomator", "dump", REMOTE_XML])
+        candidate = _run(adb, ["shell", "cat", REMOTE_XML])
+        if candidate.returncode == 0 and candidate.stdout.strip():
+            read = candidate
+            break
+        time.sleep(0.2)
+    if read is None:
+        raise JourneyError("ui_dump_failed" if dump and dump.returncode != 0 else "ui_read_failed")
+    try:
+        root = ElementTree.fromstring(read.stdout)
+    except ElementTree.ParseError as error:
+        raise JourneyError("ui_parse_failed") from error
+    result = []
+    for node in root.iter("node"):
+        attributes = node.attrib
+        result.append(
+            {
+                "class": attributes.get("class", ""),
+                "text": html.unescape(attributes.get("text", "")),
+                "resource_id": attributes.get("resource-id", ""),
+                "focused": attributes.get("focused", "false"),
+                "clickable": attributes.get("clickable", "false"),
+            }
+        )
+    return result
+
+
+def _texts(nodes: list[dict[str, str]]) -> list[str]:
+    return [node["text"] for node in nodes if node["text"]]
+
+
+def _has(nodes: list[dict[str, str]], fragment: str) -> bool:
+    return any(fragment in text for text in _texts(nodes))
+
+
+def _focused(nodes: list[dict[str, str]]) -> dict[str, str] | None:
+    return next((node for node in nodes if node["focused"] == "true"), None)
+
+
+def _player_focus(nodes: list[dict[str, str]]) -> bool:
+    node = _focused(nodes)
+    return bool(node and node["clickable"] == "true" and not node["text"] and not node["resource_id"])
+
+
+def _wait_for(adb: str, predicate, timeout: float = 45.0) -> list[dict[str, str]]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        nodes = _nodes(adb)
+        if predicate(nodes):
+            return nodes
+        time.sleep(0.4)
+    raise JourneyError("ui_timeout")
+
+
+def _press(adb: str, key: str, delay: float = 0.5) -> None:
+    result = _run(adb, ["shell", "input", "keyevent", key])
+    if result.returncode != 0:
+        raise JourneyError("key_event_failed")
+    time.sleep(delay)
+
+
+def _launch(adb: str) -> list[dict[str, str]]:
+    if _run(adb, ["get-state"], timeout=10).stdout.strip() != "device":
+        raise JourneyError("shield_not_ready")
+    _run(adb, ["shell", "am", "force-stop", PACKAGE], timeout=10)
+    launched = _run(adb, ["shell", "monkey", "-p", PACKAGE, "1"], timeout=15)
+    if launched.returncode != 0:
+        raise JourneyError("app_launch_failed")
+    return _wait_for(adb, lambda nodes: _has(nodes, "Game Day") and _has(nodes, "Saquon Dis"))
+
+
+def _expand(adb: str) -> list[dict[str, str]]:
+    _press(adb, "KEYCODE_DPAD_CENTER")
+    _wait_for(
+        adb,
+        lambda nodes: _has(nodes, "Broadcast expanded") and _has(nodes, "BirdsFlyHigh"),
+    )
+    return _wait_for(
+        adb,
+        lambda nodes: (_focused(nodes) or {}).get("text") == "Open Live Guide",
+        timeout=8,
+    )
+
+
+def _open_guide(adb: str) -> list[dict[str, str]]:
+    current = _nodes(adb)
+    if (_focused(current) or {}).get("text") == "Open Live Guide":
+        _press(adb, "KEYCODE_ENTER")
+        return _wait_for(adb, lambda nodes: _has(nodes, "CHANNEL-BY-TIME"), timeout=8)
+    for _ in range(4):
+        _press(adb, "KEYCODE_DPAD_DOWN")
+        if (_focused(_nodes(adb)) or {}).get("text") != "Open Live Guide":
+            continue
+        for select_key in ("KEYCODE_DPAD_CENTER", "KEYCODE_ENTER"):
+            _press(adb, select_key)
+            try:
+                return _wait_for(adb, lambda nodes: _has(nodes, "CHANNEL-BY-TIME"), timeout=8)
+            except JourneyError:
+                continue
+        break
+    _press(adb, "KEYCODE_BACK")
+    _wait_for(adb, lambda nodes: _has(nodes, "Game Day") and _player_focus(nodes))
+    _press(adb, "KEYCODE_DPAD_RIGHT")
+    _wait_for(adb, lambda nodes: (_focused(nodes) or {}).get("text") == "Open Live Guide")
+    _press(adb, "KEYCODE_ENTER")
+    return _wait_for(adb, lambda nodes: _has(nodes, "CHANNEL-BY-TIME"))
+
+
+def _is_guide_cell(text: str) -> bool:
+    return text.startswith("No XMLTV data") or "\n" in text or "NOW  ·" in text or "NEXT  ·" in text
+
+
+def _browse_and_select(adb: str) -> tuple[bool, bool]:
+    initial = _wait_for(
+        adb,
+        lambda nodes: any(_is_guide_cell(text) for text in _texts(nodes)),
+    )
+    initial_focus = (_focused(initial) or {}).get("text", "")
+    browse_seen = False
+    selected = False
+    for _ in range(20):
+        _press(adb, "KEYCODE_DPAD_DOWN", delay=0.35)
+        nodes = _nodes(adb)
+        focused_text = (_focused(nodes) or {}).get("text", "")
+        if _is_guide_cell(focused_text) and focused_text != initial_focus:
+            browse_seen = (
+                _has(nodes, "CHANNEL-BY-TIME")
+                and not _has(nodes, "Connecting to")
+                and not _has(nodes, "Tuned to ")
+                and not _has(nodes, "Checking provider")
+            )
+            if browse_seen:
+                _press(adb, "KEYCODE_DPAD_CENTER")
+                time.sleep(1.0)
+                after_select = _nodes(adb)
+                selected = _has(after_select, "Provider connections are full") or (
+                    _has(after_select, "CHANNEL-BY-TIME")
+                    and (_focused(after_select) or {}).get("text", "") != focused_text
+                )
+                break
+    return browse_seen, selected
+
+
+def run_journey(adb: str, cycles: int = 5, serial: str | None = None) -> dict:
+    if cycles < 1:
+        raise ValueError("cycles must be positive")
+    global DEVICE_SERIAL
+    DEVICE_SERIAL = serial
+    checks = []
+    try:
+        nodes = _launch(adb)
+        checks.append({"name": "launch_game_day", "ok": _has(nodes, "Game Day") and _has(nodes, "Saquon Dis")})
+        for cycle in range(1, cycles + 1):
+            if cycle > 1:
+                _launch(adb)
+            expanded = _expand(adb)
+            checks.append(
+                {
+                    "name": f"cycle_{cycle}_expanded_sidebar",
+                    "ok": _has(expanded, "Broadcast expanded")
+                    and _has(expanded, "Saquon Dis")
+                    and _has(expanded, "BirdsFlyHigh"),
+                }
+            )
+            guide = _open_guide(adb)
+            browse_ok, select_ok = _browse_and_select(adb)
+            checks.append({"name": f"cycle_{cycle}_guide_browse_no_retune", "ok": browse_ok})
+            checks.append({"name": f"cycle_{cycle}_guide_select", "ok": select_ok})
+            _press(adb, "KEYCODE_BACK")
+            expanded_return = _wait_for(
+                adb,
+                lambda current: _has(current, "Broadcast expanded")
+                and (_focused(current) or {}).get("text") == "Open Live Guide",
+            )
+            checks.append(
+                {
+                    "name": f"cycle_{cycle}_guide_back_restores_expanded_focus",
+                    "ok": _has(expanded_return, "Broadcast expanded")
+                    and (_focused(expanded_return) or {}).get("text") == "Open Live Guide",
+                }
+            )
+            _press(adb, "KEYCODE_BACK")
+            card = _wait_for(adb, lambda current: _has(current, "Game Day") and _player_focus(current))
+            checks.append(
+                {
+                    "name": f"cycle_{cycle}_back_restores_card_focus",
+                    "ok": _has(card, "Game Day") and _player_focus(card),
+                }
+            )
+            checks.append(
+                {
+                    "name": f"cycle_{cycle}_player_surface_present",
+                    "ok": any(node["resource_id"] == "com.sundayroom.app:id/exo_content_frame" for node in card),
+                }
+            )
+            if not select_ok:
+                break
+        ok = all(check["ok"] for check in checks) and len(checks) == 1 + cycles * 6
+        return {"ok": ok, "cycles": cycles, "checks": checks, "redacted": True}
+    except (JourneyError, OSError, subprocess.TimeoutExpired) as error:
+        return {
+            "ok": False,
+            "cycles": cycles,
+            "checks": checks,
+            "error": type(error).__name__ if not isinstance(error, JourneyError) else str(error),
+            "redacted": True,
+        }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--adb", default="adb")
+    parser.add_argument("--cycles", type=int, default=5)
+    parser.add_argument("--serial", help="ADB serial when more than one device is connected.")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+    report = run_journey(args.adb, args.cycles, args.serial)
+    print(json.dumps(report, indent=None if args.json else 2, sort_keys=True))
+    return 0 if report["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

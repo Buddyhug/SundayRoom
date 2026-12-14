@@ -1,0 +1,46 @@
+{
+  "scenarios": [
+    {
+      "kind": "conflict",
+      "name": "newer-offline-watch-state-wins",
+      "local": {"revision": 2, "changedAtMs": 200, "deviceId": "shield", "deleted": false},
+      "remote": {"revision": 3, "changedAtMs": 150, "deviceId": "phone", "deleted": false},
+      "expectedDevice": "phone"
+    },
+    {
+      "kind": "conflict",
+      "name": "equal-version-tombstone-wins",
+      "local": {"revision": 4, "changedAtMs": 400, "deviceId": "shield", "deleted": false},
+      "remote": {"revision": 4, "changedAtMs": 400, "deviceId": "phone", "deleted": true},
+      "expectedDevice": "phone"
+    },
+    {
+      "kind": "reset",
+      "name": "history-reset-suppresses-old-only",
+      "resetAtMs": 500,
+      "oldChangedAtMs": 500,
+      "newChangedAtMs": 501,
+      "oldSuppressed": true,
+      "newSuppressed": false
+    },
+    {
+      "kind": "revocation",
+      "name": "revoked-device-queue-is-blocked",
+      "queuedDevices": ["shield", "phone", "old-tablet"],
+      "revokedDevices": ["old-tablet"],
+      "expectedAccepted": ["shield", "phone"]
+    },
+    {
+      "kind": "payload_safety",
+      "name": "provider-secret-never-enters-sync",
+      "payload": {"contentId": "sr1:channel:1", "customName": "Sunday", "password": "redacted"},
+      "expectedUnsafe": true
+    },
+    {
+      "kind": "payload_safety",
+      "name": "metadata-only-payload-is-safe",
+      "payload": {"contentId": "sr1:channel:1", "customName": "Sunday", "favorite": true},
+      "expectedUnsafe": false
+    }
+  ]
+}

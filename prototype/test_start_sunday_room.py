@@ -1,0 +1,364 @@
+import json
+import tempfile
+import threading
+import unittest
+from http.client import HTTPConnection
+from urllib.parse import urlencode
+
+import Start_Sunday_Room as app
+
+
+class SundayRoomServerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = app.ThreadingHTTPServer(('127.0.0.1', 0), app.Handler)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def request(self, method, path, payload=None, headers=None):
+        connection = HTTPConnection('127.0.0.1', self.server.server_port, timeout=2)
+        body = None if payload is None else json.dumps(payload).encode('utf-8')
+        request_headers = dict(headers or {})
+        if body is not None:
+            request_headers['Content-Type'] = 'application/json'
+        connection.request(method, path, body=body, headers=request_headers)
+        response = connection.getresponse()
+        data = response.read()
+        connection.close()
+        return response.status, json.loads(data) if data else None
+
+    def room_path(self, path):
+        return f'{path}?{urlencode({"room": app.TOKEN})}'
+
+    def test_health_does_not_expose_room_token(self):
+        status, body = self.request('GET', '/healthz')
+        self.assertEqual(200, status)
+        self.assertEqual('ok', body['status'])
+        self.assertNotIn(app.TOKEN, json.dumps(body))
+
+    def test_room_link_handoff_is_file_based(self):
+        with tempfile.TemporaryDirectory() as directory:
+            previous_temp = app.os.environ.get('TEMP')
+            app.os.environ['TEMP'] = directory
+            try:
+                token_path = app.write_room_token()
+                link_path = app.write_room_link('192.0.2.10', 64948)
+                self.assertEqual(app.TOKEN, token_path.read_text(encoding='utf-8'))
+                link = link_path.read_text(encoding='utf-8')
+                self.assertIn('http://192.0.2.10:64948/?room=', link)
+                self.assertIn('http://192.0.2.10:64948/studio?room=', link)
+                self.assertNotEqual(link.split('room=', 1)[1].splitlines()[0], '')
+            finally:
+                if previous_temp is None:
+                    app.os.environ.pop('TEMP', None)
+                else:
+                    app.os.environ['TEMP'] = previous_temp
+
+    def test_metadata_endpoints_require_room_or_device_scope(self):
+        for method, path, payload in [
+            ('GET', '/api/state', None),
+            ('POST', '/api/state', {'playback': {'channel': 'Blocked'}}),
+            ('GET', '/api/catalog', None),
+            ('GET', '/api/catalog/history', None),
+        ]:
+            status, _ = self.request(method, path, payload)
+            self.assertEqual(404, status)
+
+    def test_playlist_studio_is_public_and_does_not_expose_room_token(self):
+        connection = HTTPConnection('127.0.0.1', self.server.server_port, timeout=2)
+        connection.request('GET', '/studio')
+        response = connection.getresponse()
+        body = response.read().decode('utf-8')
+        connection.close()
+        self.assertEqual(200, response.status)
+        self.assertIn('Playlist Studio', body)
+        self.assertNotIn(app.TOKEN, body)
+
+    def test_studio_sample_fixtures_are_public_and_static(self):
+        for path, marker in [('/assets/sample.m3u', '#EXTM3U'), ('/assets/sample.xmltv', '<tv')]:
+            connection = HTTPConnection('127.0.0.1', self.server.server_port, timeout=2)
+            connection.request('GET', path)
+            response = connection.getresponse()
+            body = response.read().decode('utf-8')
+            connection.close()
+            self.assertEqual(200, response.status)
+            self.assertIn(marker, body)
+            self.assertNotIn(app.TOKEN, body)
+
+    def test_state_round_trip_contains_metadata_only(self):
+        status, body = self.request(
+            'POST',
+            self.room_path('/api/state'),
+            {'playback': {'channel': 'Sample RedZone', 'isPlaying': True, 'positionMs': 1234}},
+        )
+        self.assertEqual(200, status)
+        self.assertEqual('Sample RedZone', body['playback']['channel'])
+        self.assertTrue(body['playback']['isPlaying'])
+
+        status, snapshot = self.request('GET', self.room_path('/api/state'))
+        self.assertEqual(200, status)
+        self.assertEqual(body, snapshot)
+        snapshot_text = json.dumps(snapshot).lower()
+        self.assertNotIn('https://', snapshot_text)
+        self.assertNotIn('playbackurl', snapshot_text)
+
+    def test_state_rejects_credentials_and_stream_urls(self):
+        status, _ = self.request(
+            'POST',
+            self.room_path('/api/state'),
+            {'playback': {'channel': 'Bad', 'isPlaying': True, 'positionMs': 0, 'url': 'https://example.test'}},
+        )
+        self.assertEqual(400, status)
+
+    def test_companion_store_persists_metadata_across_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = app.Path(directory) / 'companion-state.json'
+            first = app.CompanionStore(path)
+            saved = first.update_playback({
+                'channel': 'Sample RedZone',
+                'isPlaying': True,
+                'positionMs': 9876,
+            })
+
+            second = app.CompanionStore(path)
+            self.assertEqual(saved, second.snapshot())
+            self.assertNotIn('url', path.read_text(encoding='utf-8').lower())
+
+    def test_companion_store_recovers_from_invalid_state_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = app.Path(directory) / 'companion-state.json'
+            path.write_text('{"playback":{"url":"https://example.test"}}', encoding='utf-8')
+
+            store = app.CompanionStore(path)
+
+            expected = app.default_state()
+            expected.pop('catalogHistory')
+            self.assertEqual(expected, store.snapshot())
+
+    def test_catalog_snapshot_is_versioned_and_never_accepts_playback_urls(self):
+        catalog = {
+            'apiVersion': 'sundayroom.v1',
+            'sourceRevision': 'fixture-redzone-1',
+            'fetchedAtMs': 100,
+            'channels': [{
+                'providerId': 'fixture',
+                'sourceId': 'redzone',
+                'name': 'Sample RedZone',
+                'group': 'Sports',
+                'guideChannelId': 'fixture.redzone',
+                'language': 'ENGLISH',
+                'hasEnglishSubtitles': True,
+                'isAdult': False,
+            }],
+        }
+        status, saved = self.request('POST', self.room_path('/api/catalog'), catalog)
+        self.assertEqual(200, status)
+        self.assertEqual(1, saved['revision'])
+        self.assertEqual('sr1:channel:fixture:redzone', saved['channels'][0]['contentId'])
+
+        status, restored = self.request('GET', self.room_path('/api/catalog'))
+        self.assertEqual(200, status)
+        self.assertEqual(saved, restored)
+        restored_text = json.dumps(restored).lower()
+        self.assertNotIn('https://', restored_text)
+        self.assertNotIn('playbackurl', restored_text)
+
+        stale_catalog = dict(catalog)
+        stale_catalog['expectedRevision'] = 0
+        status, conflict = self.request('POST', self.room_path('/api/catalog'), stale_catalog)
+        self.assertEqual(409, status)
+        self.assertEqual('catalog_conflict', conflict['error'])
+        self.assertEqual(1, conflict['currentRevision'])
+
+        status, history = self.request('GET', self.room_path('/api/catalog/history'))
+        self.assertEqual(200, status)
+        self.assertEqual([], history)
+
+        second_catalog = json.loads(json.dumps(catalog))
+        second_catalog.pop('expectedRevision', None)
+        second_catalog['sourceRevision'] = 'fixture-redzone-2'
+        second_catalog['fetchedAtMs'] = 200
+        status, second_saved = self.request(
+            'POST',
+            self.room_path('/api/catalog'),
+            {**second_catalog, 'expectedRevision': 1},
+        )
+        self.assertEqual(200, status)
+        self.assertEqual(2, second_saved['revision'])
+
+        status, history = self.request('GET', self.room_path('/api/catalog/history'))
+        self.assertEqual(200, status)
+        self.assertEqual([1], [entry['revision'] for entry in history])
+        self.assertEqual(1, history[0]['channelCount'])
+        self.assertNotIn('https://', json.dumps(history).lower())
+
+        status, restored_catalog = self.request(
+            'POST',
+            self.room_path('/api/catalog/restore'),
+            {'revision': 1, 'expectedRevision': 2},
+        )
+        self.assertEqual(200, status)
+        self.assertEqual(3, restored_catalog['revision'])
+        self.assertEqual('fixture-redzone-1', restored_catalog['sourceRevision'])
+
+        status, conflict = self.request(
+            'POST',
+            self.room_path('/api/catalog/restore'),
+            {'revision': 2, 'expectedRevision': 2},
+        )
+        self.assertEqual(409, status)
+        self.assertEqual(3, conflict['currentRevision'])
+
+        catalog['channels'][0]['playbackUrl'] = 'https://example.test/live'
+        status, _ = self.request('POST', self.room_path('/api/catalog'), catalog)
+        self.assertEqual(400, status)
+
+    def test_device_pairing_allows_catalog_reads_until_revoked(self):
+        status, paired = self.request(
+            'POST',
+            self.room_path('/api/devices/pair'),
+            {'deviceId': 'shield-living-room', 'label': 'Living room Shield'},
+        )
+        self.assertEqual(201, status)
+        self.assertTrue(paired['deviceToken'])
+        self.assertNotIn('credentialDigest', json.dumps(paired))
+
+        status, devices = self.request('GET', self.room_path('/api/devices'))
+        self.assertEqual(200, status)
+        self.assertEqual('shield-living-room', devices[-1]['deviceId'])
+        self.assertNotIn('credentialDigest', json.dumps(devices))
+        self.assertNotIn('deviceToken', json.dumps(devices))
+
+        device_headers = {'X-SundayRoom-Device': paired['deviceToken']}
+        status, _ = self.request('GET', '/api/catalog', headers=device_headers)
+        self.assertEqual(200, status)
+        status, _ = self.request('GET', '/api/catalog/history', headers=device_headers)
+        self.assertEqual(404, status)
+
+        status, revoked = self.request(
+            'POST',
+            self.room_path('/api/devices/revoke'),
+            {'deviceId': 'shield-living-room'},
+        )
+        self.assertEqual(200, status)
+        self.assertIsNotNone(revoked['revokedAtMs'])
+
+        status, _ = self.request('GET', '/api/catalog', headers=device_headers)
+        self.assertEqual(404, status)
+
+    def test_sync_requires_paired_bearer_token(self):
+        status, _ = self.request(
+            'POST',
+            '/api/v1/sync/pull',
+            {'apiVersion': app.COMPANION_API_VERSION, 'profileId': 'sync-auth', 'cursor': None},
+        )
+        self.assertEqual(401, status)
+
+    def test_sync_round_trip_conflict_and_revocation(self):
+        status, paired = self.request(
+            'POST',
+            self.room_path('/api/devices/pair'),
+            {'deviceId': 'sync-shield', 'label': 'Sync Shield'},
+        )
+        self.assertEqual(201, status)
+        headers = {'Authorization': f"Bearer {paired['deviceToken']}"}
+        profile_id = 'sync-living-room'
+        initial = {
+            'apiVersion': app.COMPANION_API_VERSION,
+            'profileId': profile_id,
+            'cursor': None,
+        }
+        status, page = self.request('POST', '/api/v1/sync/pull', initial, headers=headers)
+        self.assertEqual(200, status)
+        self.assertEqual('0', page['cursor'])
+        self.assertEqual([], page['changes'])
+
+        live_change = {
+            'apiVersion': app.COMPANION_API_VERSION,
+            'entityType': 'FAVORITE',
+            'entityId': 'redzone',
+            'profileId': profile_id,
+            'version': {'revision': 1, 'changedAtMs': 100, 'deviceId': 'sync-shield'},
+            'payload': '{"contentId":"sr1:channel:fixture:redzone","favorite":true}',
+            'deletedAtMs': None,
+        }
+        status, pushed = self.request(
+            'POST',
+            '/api/v1/sync/push',
+            {'apiVersion': app.COMPANION_API_VERSION, 'profileId': profile_id, 'changes': [live_change], 'resets': []},
+            headers=headers,
+        )
+        self.assertEqual(200, status)
+        self.assertEqual('redzone', pushed['acknowledgedChanges'][0]['entityId'])
+        self.assertEqual('1', pushed['serverPage']['cursor'])
+
+        tombstone = json.loads(json.dumps(live_change))
+        tombstone['version'] = {'revision': 2, 'changedAtMs': 200, 'deviceId': 'sync-shield'}
+        tombstone['payload'] = None
+        tombstone['deletedAtMs'] = 200
+        status, pushed = self.request(
+            'POST',
+            '/api/v1/sync/push',
+            {'apiVersion': app.COMPANION_API_VERSION, 'profileId': profile_id, 'changes': [tombstone], 'resets': []},
+            headers=headers,
+        )
+        self.assertEqual(200, status)
+        self.assertEqual(200, pushed['acknowledgedChanges'][0]['deletedAtMs'])
+
+        status, page = self.request(
+            'POST',
+            '/api/v1/sync/pull',
+            {'apiVersion': app.COMPANION_API_VERSION, 'profileId': profile_id, 'cursor': '0'},
+            headers=headers,
+        )
+        self.assertEqual(200, status)
+        self.assertEqual(2, len(page['changes']))
+        self.assertTrue(page['changes'][-1]['payload'] is None)
+        self.assertNotIn('https://', json.dumps(page).lower())
+
+        status, _ = self.request(
+            'POST',
+            self.room_path('/api/devices/revoke'),
+            {'deviceId': 'sync-shield'},
+        )
+        self.assertEqual(200, status)
+        status, _ = self.request('POST', '/api/v1/sync/pull', initial, headers=headers)
+        self.assertEqual(401, status)
+
+    def test_sync_rejects_provider_payloads(self):
+        status, paired = self.request(
+            'POST',
+            self.room_path('/api/devices/pair'),
+            {'deviceId': 'sync-safety', 'label': 'Sync Safety'},
+        )
+        self.assertEqual(201, status)
+        change = {
+            'apiVersion': app.COMPANION_API_VERSION,
+            'entityType': 'PROVIDER_SOURCE',
+            'entityId': 'provider-1',
+            'profileId': 'sync-safety-profile',
+            'version': {'revision': 1, 'changedAtMs': 100, 'deviceId': 'sync-safety'},
+            'payload': '{"playbackUrl":"https://example.test/live"}',
+            'deletedAtMs': None,
+        }
+        status, _ = self.request(
+            'POST',
+            '/api/v1/sync/push',
+            {
+                'apiVersion': app.COMPANION_API_VERSION,
+                'profileId': 'sync-safety-profile',
+                'changes': [change],
+                'resets': [],
+            },
+            headers={'Authorization': f"Bearer {paired['deviceToken']}"},
+        )
+        self.assertEqual(400, status)
+
+
+if __name__ == '__main__':
+    unittest.main()

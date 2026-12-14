@@ -1,0 +1,11 @@
+sundayroom-playback-timeline-v1
+player	media3-player-1
+profile	steady
+active_attempt	1
+events	6
+event	ATTEMPT_STARTED	0	1	LIVE		0	0	0					live
+event	STATE_CHANGED	20	1	LIVE	buffering	0	0	0					
+event	READY	720	1	LIVE	ready	0	7000	75	1080p	en	off		
+event	FIRST_FRAME	980	1	LIVE	first_frame	0	6800	72	1080p	en	off		
+event	STALL	8000	1	LIVE		0	0	0					watchdog
+event	RECOVERED	9500	1	LIVE	recovered	0	5000	50					

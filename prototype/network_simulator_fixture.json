@@ -1,0 +1,44 @@
+{
+  "scenarios": [
+    {
+      "name": "delayed-guide-response",
+      "operations": [
+        {"kind": "browse", "retune": false, "playerId": "media3-player-1"},
+        {"kind": "delay", "delayMs": 1800, "playerId": "media3-player-1"},
+        {"kind": "refresh_start", "generation": 1, "playerId": "media3-player-1"},
+        {"kind": "refresh_response", "generation": 1, "outcome": "success", "revision": 2, "playerId": "media3-player-1"}
+      ]
+    },
+    {
+      "name": "loss-then-retry",
+      "operations": [
+        {"kind": "stream_attempt", "outcome": "loss", "preserveCurrent": true, "playerId": "media3-player-1"},
+        {"kind": "stream_attempt", "outcome": "timeout", "preserveCurrent": true, "playerId": "media3-player-1"},
+        {"kind": "stream_attempt", "outcome": "success", "preserveCurrent": true, "playerId": "media3-player-1"}
+      ]
+    },
+    {
+      "name": "disconnect-preserves-current-playback",
+      "operations": [
+        {"kind": "stream_attempt", "outcome": "disconnect", "preserveCurrent": true, "playerId": "media3-player-1"},
+        {"kind": "refresh_response", "generation": 1, "outcome": "disconnect", "playerId": "media3-player-1"}
+      ]
+    },
+    {
+      "name": "stale-refresh-is-ignored",
+      "operations": [
+        {"kind": "refresh_start", "generation": 1, "playerId": "media3-player-1"},
+        {"kind": "refresh_start", "generation": 2, "playerId": "media3-player-1"},
+        {"kind": "refresh_response", "generation": 1, "outcome": "success", "revision": 2, "playerId": "media3-player-1"},
+        {"kind": "refresh_response", "generation": 2, "outcome": "success", "revision": 3, "playerId": "media3-player-1"}
+      ]
+    },
+    {
+      "name": "http-error-keeps-catalog",
+      "operations": [
+        {"kind": "refresh_start", "generation": 1, "playerId": "media3-player-1"},
+        {"kind": "refresh_response", "generation": 1, "outcome": "http_error", "playerId": "media3-player-1"}
+      ]
+    }
+  ]
+}
