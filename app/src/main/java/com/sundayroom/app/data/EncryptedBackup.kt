@@ -93,6 +93,22 @@ object EncryptedBackupCodec {
     }
 }
 
+data class HouseholdDirectoryRestorePreview(
+    val householdId: String,
+    val profileIds: List<String>,
+    val deviceIds: List<String>
+)
+
+data class HouseholdDirectoryRestoreSelection(
+    val profileIds: Set<String> = emptySet(),
+    val deviceIds: Set<String> = emptySet()
+) {
+    init {
+        profileIds.forEach { requireSafeRestoreIdentifier(it, "profileId") }
+        deviceIds.forEach { requireSafeRestoreIdentifier(it, "deviceId") }
+    }
+}
+
 class EncryptedHouseholdDirectoryStore private constructor(
     private val repository: LocalFirstRepository<String>,
     private val keyProvider: BackupKeyProvider,
@@ -128,6 +144,52 @@ class EncryptedHouseholdDirectoryStore private constructor(
         }
     }
 
+    fun preview(): HouseholdDirectoryRestorePreview? = load()?.let { snapshot ->
+        HouseholdDirectoryRestorePreview(
+            householdId = snapshot.householdId,
+            profileIds = snapshot.profiles.map { it.profileId },
+            deviceIds = snapshot.devices.map { it.deviceId }
+        )
+    }
+
+    fun restoreInto(
+        current: HouseholdDirectorySnapshot,
+        selection: HouseholdDirectoryRestoreSelection,
+        changedAtMs: Long
+    ): HouseholdDirectorySnapshot? {
+        require(changedAtMs >= 0L) { "changedAtMs must not be negative" }
+        val backup = load() ?: return null
+        require(backup.householdId == current.householdId) {
+            "backup household does not match the current household"
+        }
+        require(selection.profileIds.all { profileId ->
+            backup.profiles.any { it.profileId == profileId }
+        }) { "backup profile selection is invalid" }
+        require(selection.deviceIds.all { deviceId ->
+            backup.devices.any { it.deviceId == deviceId }
+        }) { "backup device selection is invalid" }
+
+        val profilesById = current.profiles.associateBy { it.profileId }.toMutableMap()
+        backup.profiles.filter { it.profileId in selection.profileIds }.forEach { profile ->
+            profilesById[profile.profileId] = profile
+        }
+        val devicesById = current.devices.associateBy { it.deviceId }.toMutableMap()
+        backup.devices.filter { it.deviceId in selection.deviceIds }.forEach { device ->
+            devicesById[device.deviceId] = device
+        }
+        val profileIds = profilesById.keys
+        val restored = LocalHouseholdDirectory(
+            current.copy(
+                profiles = profilesById.values.toList(),
+                devices = devicesById.values.map { device ->
+                    device.copy(selectedProfileId = device.selectedProfileId?.takeIf { it in profileIds })
+                }
+            )
+        ).snapshot()
+        save(restored, changedAtMs)
+        return restored
+    }
+
     fun save(snapshot: HouseholdDirectorySnapshot, changedAtMs: Long) {
         require(changedAtMs >= 0L) { "changedAtMs must not be negative" }
         val saved = keyProvider.withKey { key ->
@@ -142,4 +204,11 @@ class EncryptedHouseholdDirectoryStore private constructor(
         require(deletedAtMs >= 0L) { "deletedAtMs must not be negative" }
         repository.delete(entityId, deletedAtMs)
     }
+}
+
+private fun requireSafeRestoreIdentifier(value: String, fieldName: String) {
+    require(value.isNotBlank()) { "$fieldName must not be blank" }
+    require(value.length <= 160) { "$fieldName must be 160 characters or fewer" }
+    require(!value.contains("://")) { "$fieldName must not contain a URL" }
+    require(value.none(Char::isISOControl)) { "$fieldName must not contain control characters" }
 }
