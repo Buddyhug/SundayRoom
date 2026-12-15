@@ -28,6 +28,7 @@ COMPANION_API_VERSION = 'sundayroom.v1'
 MAX_CATALOG_CHANNELS = 5_000
 MAX_CATALOG_BODY_BYTES = 2 * 1024 * 1024
 MAX_MANIFEST_CHANNELS = 5_000
+MAX_MANIFEST_ACKS = 64
 MAX_CATALOG_HISTORY = 20
 MAX_EXPORTS = 64
 MAX_EXPORT_AUDIT = 256
@@ -118,6 +119,7 @@ def default_state():
         'devices': [],
         'exports': [],
         'exportAudit': [],
+        'manifestAcks': [],
     }
 
 
@@ -581,6 +583,19 @@ class CompanionStore:
                 raise CatalogConflict(current_revision)
             return self._commit_catalog_locked(validated)
 
+    def publish_manifest(self, manifest):
+        catalog, acknowledgement = manifest_catalog(manifest)
+        with self.lock:
+            for saved in self.state['manifestAcks']:
+                if saved['idempotency_key'] == acknowledgement['idempotency_key']:
+                    return saved
+            result = self._commit_catalog_locked(validate_catalog(catalog))
+            del result
+            self.state['manifestAcks'].append(acknowledgement)
+            self.state['manifestAcks'] = self.state['manifestAcks'][-MAX_MANIFEST_ACKS:]
+            self._persist()
+            return acknowledgement
+
     def restore_catalog(self, revision, expected_revision=None):
         if isinstance(revision, bool) or not isinstance(revision, int) or revision < 1:
             raise ValueError()
@@ -842,6 +857,14 @@ class CompanionStore:
             catalog_history = validate_catalog_history(item.get('catalogHistory', []))
             exports = validate_exports(item.get('exports', []))
             export_audit = validate_export_audit(item.get('exportAudit', []))
+            manifest_acks = item.get('manifestAcks', [])
+            if (not isinstance(manifest_acks, list) or len(manifest_acks) > MAX_MANIFEST_ACKS
+                    or any(not isinstance(ack, dict)
+                           or not isinstance(ack.get('idempotency_key'), str)
+                           or not isinstance(ack.get('revision'), str)
+                           or ack.get('status') != 'accepted'
+                           for ack in manifest_acks)):
+                raise ValueError()
             return {
                 'version': version,
                 'updatedAtMs': updated_at,
@@ -851,6 +874,7 @@ class CompanionStore:
                 'devices': validate_devices(item.get('devices', [])),
                 'exports': exports,
                 'exportAudit': export_audit,
+                'manifestAcks': manifest_acks,
             }
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             return default_state()
@@ -1025,7 +1049,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(413)
                 item = json.loads(self.rfile.read(size))
                 catalog, acknowledgement = manifest_catalog(item)
-                store.update_catalog(catalog)
+                store.publish_manifest(item)
                 return self.respond(200, json_bytes(acknowledgement))
             except (ValueError, TypeError, json.JSONDecodeError):
                 return self.respond(400)

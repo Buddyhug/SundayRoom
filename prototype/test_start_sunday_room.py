@@ -130,6 +130,8 @@ class SundayRoomServerTest(unittest.TestCase):
         self.assertEqual(400, status)
 
     def test_streamforge_manifest_projects_metadata_and_returns_ack(self):
+        before_status, before_catalog = self.request('GET', self.room_path('/api/catalog'))
+        self.assertEqual(200, before_status)
         manifest = {
             'version': '2026-01',
             'revision': 'rev-streamforge-1',
@@ -155,10 +157,17 @@ class SundayRoomServerTest(unittest.TestCase):
         self.assertEqual(200, status)
         self.assertEqual('accepted', acknowledgement['status'])
         self.assertEqual('rev-streamforge-1', acknowledgement['revision'])
+        status, retry_acknowledgement = self.request(
+            'POST', '/manifest', manifest,
+            {'Authorization': f'Bearer {app.TOKEN}'},
+        )
+        self.assertEqual(200, status)
+        self.assertEqual(acknowledgement, retry_acknowledgement)
 
         status, catalog = self.request('GET', self.room_path('/api/catalog'))
         self.assertEqual(200, status)
         self.assertEqual('rev-streamforge-1', catalog['sourceRevision'])
+        self.assertEqual(before_catalog['revision'] + 1, catalog['revision'])
         self.assertEqual('Sunday RedZone', catalog['channels'][0]['name'])
         catalog_text = json.dumps(catalog).lower()
         self.assertNotIn('playback_url', catalog_text)
