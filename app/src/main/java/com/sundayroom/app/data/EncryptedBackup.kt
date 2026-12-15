@@ -5,6 +5,14 @@ import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+interface BackupKeyProvider {
+    fun <T> withKey(block: (SecretKey) -> T): T?
+}
+
+private class StaticBackupKeyProvider(private val key: SecretKey) : BackupKeyProvider {
+    override fun <T> withKey(block: (SecretKey) -> T): T = block(key)
+}
+
 object EncryptedBackupCodec {
     private const val VERSION = "sundayroom-backup-v1"
     private const val NONCE_BYTES = 12
@@ -85,27 +93,49 @@ object EncryptedBackupCodec {
     }
 }
 
-class EncryptedHouseholdDirectoryStore(
+class EncryptedHouseholdDirectoryStore private constructor(
     private val repository: LocalFirstRepository<String>,
-    private val key: SecretKey,
-    private val entityId: String = "directory",
-    private val scope: String = "household-directory"
+    private val keyProvider: BackupKeyProvider,
+    private val entityId: String,
+    private val scope: String,
+    @Suppress("UNUSED_PARAMETER") marker: Unit
 ) {
+
+    constructor(
+        repository: LocalFirstRepository<String>,
+        key: SecretKey,
+        entityId: String = "directory",
+        scope: String = "household-directory"
+    ) : this(repository, StaticBackupKeyProvider(key), entityId, scope, Unit)
+
+    constructor(
+        repository: LocalFirstRepository<String>,
+        keyProvider: BackupKeyProvider,
+        entityId: String = "directory",
+        scope: String = "household-directory"
+    ) : this(repository, keyProvider, entityId, scope, Unit)
+
     init {
         require(entityId.isNotBlank()) { "entityId must not be blank" }
     }
 
     fun load(): HouseholdDirectorySnapshot? = repository.get(entityId)?.let { encoded ->
-        runCatching {
-            val payload = EncryptedBackupCodec.decrypt(encoded, key, scope)
-            HouseholdDirectoryCodec.decode(payload.toString(Charsets.UTF_8))
-        }.getOrNull()
+        keyProvider.withKey { key ->
+            runCatching {
+                val payload = EncryptedBackupCodec.decrypt(encoded, key, scope)
+                HouseholdDirectoryCodec.decode(payload.toString(Charsets.UTF_8))
+            }.getOrNull()
+        }
     }
 
     fun save(snapshot: HouseholdDirectorySnapshot, changedAtMs: Long) {
         require(changedAtMs >= 0L) { "changedAtMs must not be negative" }
-        val payload = HouseholdDirectoryCodec.encode(snapshot).toByteArray(Charsets.UTF_8)
-        repository.put(entityId, EncryptedBackupCodec.encrypt(payload, key, scope), changedAtMs)
+        val saved = keyProvider.withKey { key ->
+            val payload = HouseholdDirectoryCodec.encode(snapshot).toByteArray(Charsets.UTF_8)
+            repository.put(entityId, EncryptedBackupCodec.encrypt(payload, key, scope), changedAtMs)
+            true
+        } ?: false
+        require(saved) { "backup key is unavailable" }
     }
 
     fun delete(deletedAtMs: Long) {
