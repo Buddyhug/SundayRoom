@@ -1,6 +1,7 @@
 import json
 import os
 import unittest
+from unittest.mock import patch
 
 from RegressionRunner import run_regression
 
@@ -14,6 +15,26 @@ class RegressionRunnerTests(unittest.TestCase):
         self.assertEqual(report["check_count"], report["passed"])
         self.assertTrue(report["redacted"])
         self.assertNotIn("password", json.dumps(report).lower())
+
+    def test_shield_serial_is_forwarded_to_diagnostics_and_journey(self):
+        with patch(
+            "RegressionRunner._run",
+            return_value={"name": "check", "ok": True, "exit_code": 0},
+        ), patch(
+            "RegressionRunner._tool",
+            return_value={"name": "tool", "ok": True, "exit_code": 0},
+        ) as tool:
+            report = run_regression(adb="adb.exe", skip_android=True, serial="shield-serial")
+
+        self.assertTrue(report["ok"])
+        doctor_args = next(
+            call.args[2] for call in tool.call_args_list if call.args[1] == "Doctor.py"
+        )
+        journey_args = next(
+            call.args[2] for call in tool.call_args_list if call.args[1] == "ShieldJourney.py"
+        )
+        self.assertEqual(doctor_args[-2:], ["--serial", "shield-serial"])
+        self.assertEqual(journey_args[-2:], ["--serial", "shield-serial"])
 
 
 if __name__ == "__main__":

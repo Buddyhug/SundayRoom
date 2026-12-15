@@ -83,5 +83,6 @@ For network debugging, use `adb pair <shield-ip>:<pairing-port>` when the Shield
 - For a provider with intermittent segment errors, watch the status for recovery before failover; Media3 now retries load errors five times, then the existing watchdog/fallback UI remains available.
 - In Settings, enable Doo Doo & Chuckles, restart the app, and confirm the purple-and-gold theme persists.
 - On hardware, test a moving camera pan, a feed change, a failed-feed retry, and Back during playback.
+- For local recovery evidence, keep the debug database on the Shield, force-stop the app, replace only the private database with an invalid test payload, launch and complete the seven-check remote journey, restore the original database on-device, and repeat the journey. Do not pull or log database contents; remove the temporary backup after restoration.
 
 Yahoo and Sleeper are intentionally not required for this milestone; the matchup uses clearly labeled fixture scores.

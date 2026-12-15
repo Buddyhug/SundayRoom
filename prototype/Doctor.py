@@ -132,25 +132,26 @@ def stream_report(target: str, ffprobe: str = "ffprobe") -> tuple[int, dict]:
     }
 
 
-def shield_report(adb: str) -> tuple[int, dict]:
+def shield_report(adb: str, serial: str | None = None) -> tuple[int, dict]:
+    adb_prefix = [adb, "-s", serial] if serial else [adb]
     try:
-        state = subprocess.run([adb, "get-state"], capture_output=True, text=True, timeout=10, check=False)
+        state = subprocess.run([*adb_prefix, "get-state"], capture_output=True, text=True, timeout=10, check=False)
         if state.returncode != 0 or state.stdout.strip() != "device":
             return 2, {"ok": False, "error": "shield_not_ready", "state": state.stdout.strip() or "offline"}
-        subprocess.run([adb, "shell", "am", "force-stop", "com.sundayroom.app"], check=False, timeout=10)
-        subprocess.run([adb, "shell", "monkey", "-p", "com.sundayroom.app", "1"], capture_output=True, timeout=15, check=False)
+        subprocess.run([*adb_prefix, "shell", "am", "force-stop", "com.sundayroom.app"], check=False, timeout=10)
+        subprocess.run([*adb_prefix, "shell", "monkey", "-p", "com.sundayroom.app", "1"], capture_output=True, timeout=15, check=False)
         dump = None
         ui = None
         for _ in range(5):
             time.sleep(1)
             dump = subprocess.run(
-                [adb, "shell", "uiautomator", "dump", "/sdcard/sunday_room_doctor.xml"],
+                [*adb_prefix, "shell", "uiautomator", "dump", "/sdcard/sunday_room_doctor.xml"],
                 capture_output=True,
                 timeout=15,
                 check=False,
             )
             ui = subprocess.run(
-                [adb, "shell", "cat", "/sdcard/sunday_room_doctor.xml"],
+                [*adb_prefix, "shell", "cat", "/sdcard/sunday_room_doctor.xml"],
                 capture_output=True,
                 text=True,
                 timeout=15,
@@ -183,6 +184,7 @@ def main(argv: list[str] | None = None) -> int:
     stream.add_argument("--json", action="store_true")
     shield = subparsers.add_parser("shield")
     shield.add_argument("--adb", default="adb")
+    shield.add_argument("--serial", help="ADB serial when more than one device is connected.")
     shield.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
@@ -197,7 +199,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("stream target is empty")
         code, report = stream_report(target, args.ffprobe)
     else:
-        code, report = shield_report(args.adb)
+        code, report = shield_report(args.adb, args.serial)
 
     if args.json or args.command != "shield":
         print(json.dumps(report, indent=2, sort_keys=True))
