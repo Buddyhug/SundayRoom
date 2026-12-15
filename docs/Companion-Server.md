@@ -54,6 +54,7 @@ Use the link from the last command in the Shield or browser. Keep the service on
 - `POST /api/state?room=<room-token>` updates playback metadata after strict validation.
 - `/api/catalog?room=<room-token>` reads the current catalog snapshot. Active paired devices may read it with the `X-SundayRoom-Device` header.
 - `POST /api/catalog?room=<room-token>` replaces the catalog and increments its local revision. Include `expectedRevision` to reject a stale publish with HTTP `409` instead of overwriting a newer catalog.
+- `POST /manifest` accepts a StreamForge `2026-01` manifest with `Authorization: Bearer <room-token>`, projects its channel metadata into the catalog, and returns an acknowledgement. Program playback URLs are never persisted.
 - `/api/catalog/history?room=<room-token>` returns bounded revision summaries without channel URLs or credential material; paired device tokens cannot read this admin-only endpoint.
 - `POST /api/catalog/restore?room=<room-token>` restores a previous catalog revision as a new revision. Include `expectedRevision`; stale restores receive HTTP `409`.
 - `POST /api/devices/pair?room=<room-token>` creates or rotates a device token.
