@@ -173,10 +173,14 @@ def _browse_and_select(adb: str) -> tuple[bool, bool]:
                 _press(adb, "KEYCODE_DPAD_CENTER")
                 time.sleep(1.0)
                 after_select = _nodes(adb)
-                selected = _has(after_select, "Provider connections are full") or (
+                provider_prompt = _has(after_select, "Provider connections are full")
+                selected = provider_prompt or (
                     _has(after_select, "CHANNEL-BY-TIME")
                     and (_focused(after_select) or {}).get("text", "") != focused_text
                 )
+                if provider_prompt:
+                    _press(adb, "KEYCODE_BACK")
+                    _wait_for(adb, lambda current: _has(current, "CHANNEL-BY-TIME"), timeout=8)
                 break
     return browse_seen, selected
 

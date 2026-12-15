@@ -56,6 +56,7 @@ import com.sundayroom.app.data.OpenSubtitlesCandidateDownloadService
 import com.sundayroom.app.data.OpenSubtitlesProvider
 import com.sundayroom.app.data.SubtitleConsent
 import com.sundayroom.app.data.SubtitleCandidate
+import com.sundayroom.app.data.SubtitleCandidateRanking
 import com.sundayroom.app.data.SubtitleFileParser
 import com.sundayroom.app.data.SubtitleFileParseOutcome
 import com.sundayroom.app.data.SubtitleFileFormat
@@ -3003,16 +3004,20 @@ class MainActivity : Activity() {
     }
 
     private fun showOpenSubtitlesCandidates(candidates: List<SubtitleCandidate>, attribution: String) {
-        val visibleCandidates = candidates.take(MAX_SUBTITLE_CANDIDATES_TO_SHOW)
+        val visibleCandidates = SubtitleCandidateRanking.rank(candidates).take(MAX_SUBTITLE_CANDIDATES_TO_SHOW)
         if (visibleCandidates.isEmpty()) {
             toast("OpenSubtitles returned no usable files")
             return
         }
-        val labels = visibleCandidates.map(::subtitleCandidateLabel).toTypedArray()
+        val recommended = visibleCandidates.first()
+        val labels = visibleCandidates.mapIndexed { index, candidate ->
+            if (index == 0) "Recommended · ${subtitleCandidateLabel(candidate)}" else subtitleCandidateLabel(candidate)
+        }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("OpenSubtitles matches")
-            .setMessage("$attribution\n\nSelect a match to download, validate, and attach it in memory. Playback will continue without a retune.")
+            .setMessage("$attribution\n\nThe recommended match is ranked locally using source trust, translation flags, and file format. Select a match to download, validate, and attach it in memory. Playback will continue without a retune.")
             .setItems(labels) { _, which -> downloadOpenSubtitleCandidate(visibleCandidates[which]) }
+            .setPositiveButton("Use recommended") { _, _ -> downloadOpenSubtitleCandidate(recommended) }
             .setNegativeButton("Cancel", null)
             .show()
     }
