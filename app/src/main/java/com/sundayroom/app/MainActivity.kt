@@ -61,6 +61,7 @@ import com.sundayroom.app.data.SubtitleLanguage
 import com.sundayroom.app.data.SubtitleLookup
 import com.sundayroom.app.data.CachedCatalogMetadataProvider
 import com.sundayroom.app.data.CatalogMetadata
+import com.sundayroom.app.data.catalogSubtitleWithMetadata
 import com.sundayroom.app.data.HttpTvmazeApiTransport
 import com.sundayroom.app.data.M3uParser
 import com.sundayroom.app.data.ChannelFilter
@@ -1502,14 +1503,8 @@ class MainActivity : Activity() {
 
     private fun applyCatalogMetadata(card: MediaCard): MediaCard {
         val metadata = catalogMetadata[card.id] ?: return card
-        val metadataLabel = listOfNotNull(
-            metadata.releaseDate?.take(4),
-            metadata.genres.takeIf { it.isNotEmpty() }?.joinToString(", ")
-        ).joinToString("  ·  ")
         return card.copy(
-            subtitle = listOf(card.subtitle, metadataLabel)
-                .filter(String::isNotBlank)
-                .joinToString("  ·  "),
+            subtitle = catalogSubtitleWithMetadata(card.subtitle, metadata),
             description = metadata.overview.ifBlank { card.description },
             logoUrl = metadata.posterUrl ?: card.logoUrl,
             backdropUrl = metadata.backdropUrl ?: card.backdropUrl

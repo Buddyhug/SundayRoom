@@ -9,6 +9,26 @@ import java.net.URL
 
 class CatalogMetadataTest {
     @Test
+    fun metadataSubtitleRefreshDoesNotDuplicateReleaseOrGenres() {
+        val metadata = fixtureMetadata("sr1:series:fixture:signals").copy(
+            releaseDate = "2021-01-03",
+            genres = listOf("Drama", "Medical")
+        )
+
+        assertEquals(
+            "Season 1  ·  2021  ·  Drama, Medical",
+            catalogSubtitleWithMetadata("Season 1", metadata)
+        )
+        assertEquals(
+            "Season 1  ·  2021  ·  Drama, Medical",
+            catalogSubtitleWithMetadata(
+                "Season 1  ·  2021  ·  Drama, Medical  ·  2021  ·  Drama, Medical",
+                metadata
+            )
+        )
+    }
+
+    @Test
     fun tmdbMovieResponseBecomesProviderNeutralMetadata() {
         val query = MetadataQuery("sr1:movie:fixture:blue-hour", MediaKind.MOVIE, "Blue Hour", 2024)
         val result = TmdbMetadataParser.parse(query, """

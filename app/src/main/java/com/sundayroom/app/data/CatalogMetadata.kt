@@ -83,6 +83,23 @@ data class CatalogMetadata(
     }
 }
 
+fun catalogSubtitleWithMetadata(baseSubtitle: String, metadata: CatalogMetadata): String {
+    val metadataLabel = listOfNotNull(
+        metadata.releaseDate?.take(4),
+        metadata.genres.takeIf { it.isNotEmpty() }?.joinToString(", ")
+    ).joinToString("  ·  ")
+    if (metadataLabel.isBlank()) return baseSubtitle
+
+    val suffix = "  ·  $metadataLabel"
+    var cleanSubtitle = baseSubtitle
+    while (cleanSubtitle.endsWith(suffix)) {
+        cleanSubtitle = cleanSubtitle.removeSuffix(suffix)
+    }
+    return listOf(cleanSubtitle, metadataLabel)
+        .filter(String::isNotBlank)
+        .joinToString("  ·  ")
+}
+
 sealed class MetadataLookup {
     data class Found(val metadata: CatalogMetadata) : MetadataLookup()
 
