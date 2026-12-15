@@ -59,7 +59,8 @@ object PlaylistRulesEngine {
     fun resolve(
         records: List<ProviderChannelRecord>,
         customizations: Map<StableContentId, ChannelCustomization>,
-        rules: PlaylistRules = PlaylistRules()
+        rules: PlaylistRules = PlaylistRules(),
+        sourceHealth: Map<String, ProviderSourceHealth> = emptyMap()
     ): List<ResolvedChannel> {
         val resolved = records.asSequence()
             .map { record -> record to customizations[record.contentId] }
@@ -86,7 +87,7 @@ object PlaylistRulesEngine {
                 )
             }
             .let { sequence ->
-                if (rules.deduplicate) sequence.distinctBy { it.dedupeKey } else sequence
+                if (rules.deduplicate) deduplicateBySourceHealth(sequence, sourceHealth) else sequence
             }
             .map { it.channel }
             .toList()
@@ -116,6 +117,32 @@ object PlaylistRulesEngine {
 
     private fun dedupeKey(record: ProviderChannelRecord): String =
         "${record.name.trim().lowercase()}|${record.group.trim().lowercase()}"
+
+    private fun deduplicateBySourceHealth(
+        candidates: Sequence<ResolvedCandidate>,
+        sourceHealth: Map<String, ProviderSourceHealth>
+    ): Sequence<ResolvedCandidate> {
+        val selected = linkedMapOf<String, ResolvedCandidate>()
+        candidates.forEach { candidate ->
+            val current = selected[candidate.dedupeKey]
+            if (current == null || healthRank(candidate.channel.providerId, sourceHealth) <
+                healthRank(current.channel.providerId, sourceHealth)
+            ) {
+                selected[candidate.dedupeKey] = candidate
+            }
+        }
+        return selected.values.asSequence()
+    }
+
+    private fun healthRank(
+        providerId: String,
+        sourceHealth: Map<String, ProviderSourceHealth>
+    ): Int = when (sourceHealth[providerId]?.status ?: ProviderSourceHealthStatus.AUTO) {
+        ProviderSourceHealthStatus.HEALTHY -> 0
+        ProviderSourceHealthStatus.AUTO -> 1
+        ProviderSourceHealthStatus.DEGRADED -> 2
+        ProviderSourceHealthStatus.OFFLINE -> 3
+    }
 
     private data class ResolvedCandidate(
         val dedupeKey: String,

@@ -64,4 +64,24 @@ class ProviderSourcesTest {
         assertTrue(resolved.first().favorite)
         assertEquals("one", resolved.first().providerId)
     }
+
+    @Test
+    fun resolverPrefersHealthyProviderForDeduplicatedChannel() {
+        val first = ProviderChannelRecord("one", "news", "News", "General", language = PlaylistLanguage.ENGLISH)
+        val fallback = ProviderChannelRecord("two", "news", "News", "General", language = PlaylistLanguage.ENGLISH)
+
+        val resolved = ProviderSourceResolver.resolve(
+            snapshots = listOf(
+                ProviderCatalogSnapshot("one", "r1", 1L, listOf(first)),
+                ProviderCatalogSnapshot("two", "r1", 1L, listOf(fallback))
+            ),
+            customizations = emptyMap(),
+            sourceHealth = mapOf(
+                "one" to ProviderSourceHealth(ProviderSourceHealthStatus.OFFLINE, checkedAtMs = 10L),
+                "two" to ProviderSourceHealth(ProviderSourceHealthStatus.HEALTHY, checkedAtMs = 20L)
+            )
+        )
+
+        assertEquals(listOf("two"), resolved.map { it.providerId })
+    }
 }

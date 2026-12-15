@@ -5,6 +5,22 @@ enum class ProviderSourceKind {
     XTREAM
 }
 
+enum class ProviderSourceHealthStatus {
+    AUTO,
+    HEALTHY,
+    DEGRADED,
+    OFFLINE
+}
+
+data class ProviderSourceHealth(
+    val status: ProviderSourceHealthStatus = ProviderSourceHealthStatus.AUTO,
+    val checkedAtMs: Long = 0L
+) {
+    init {
+        require(checkedAtMs >= 0L) { "checkedAtMs must not be negative" }
+    }
+}
+
 data class ProviderSourceRecord(
     val sourceId: String,
     val kind: ProviderSourceKind,
@@ -113,10 +129,12 @@ object ProviderSourceResolver {
     fun resolve(
         snapshots: List<ProviderCatalogSnapshot>,
         customizations: Map<StableContentId, ChannelCustomization>,
-        rules: PlaylistRules = PlaylistRules()
+        rules: PlaylistRules = PlaylistRules(),
+        sourceHealth: Map<String, ProviderSourceHealth> = emptyMap()
     ): List<ResolvedChannel> = PlaylistRulesEngine.resolve(
         records = snapshots.flatMap { it.channels },
         customizations = customizations,
-        rules = rules
+        rules = rules,
+        sourceHealth = sourceHealth
     )
 }
