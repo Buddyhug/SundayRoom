@@ -57,7 +57,11 @@ class PlaylistStudioTests(unittest.TestCase):
     def test_xmltv_url_import_and_stale_catalog_responses_are_guarded(self):
         for control in ('xmltvUrl', 'loadXmltvUrl'):
             self.assertIn(f'id="{control}"', self.html)
+        self.assertIn('id="refreshXmltv"', self.html)
+        self.assertIn('let lastXmltvFile = null;', self.html)
         self.assertIn('const applyXmltv = (text, label, saveVersion = true) =>', self.html)
+        self.assertIn('const refreshXmltv = () =>', self.html)
+        self.assertIn('playback remains untouched.', self.html)
         self.assertIn('const loadXmltvUrl = async () =>', self.html)
         self.assertIn('catalogRequestSerial', self.html)
         self.assertIn('if (requestSerial !== companion.catalogRequestSerial) return;', self.html)

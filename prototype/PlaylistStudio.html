@@ -87,6 +87,7 @@
           <div class="actions">
             <button id="loadFixtures" class="secondary" type="button">Use sample fixtures</button>
             <button id="refreshM3u" class="secondary" type="button" disabled>Refresh last M3U file</button>
+            <button id="refreshXmltv" class="secondary" type="button" disabled>Refresh last XMLTV file</button>
             <button id="resetChanges" class="secondary" type="button">Reset overlays</button>
           </div>
           <div id="status" class="status">Choose a playlist to begin.</div>
@@ -227,6 +228,7 @@
     (() => {
       const state = { channels: [], guideText: '', guideIds: new Map(), programs: [], selectedIds: new Set() };
       let lastM3uFile = null;
+      let lastXmltvFile = null;
       const maxRemoteM3uCharacters = 8 * 1024 * 1024;
       const roomToken = new URL(window.location.href).searchParams.get('room') || '';
       const companion = { catalogRevision: 0, catalogRequestSerial: 0, catalogHistory: [], devices: [], exports: [] };
@@ -767,6 +769,19 @@
           }
         });
       };
+      const refreshXmltv = () => {
+        if (!lastXmltvFile) return;
+        const label = lastXmltvFile.name;
+        $('status').textContent = `Refreshing ${label} from this browser session…`;
+        readFile(lastXmltvFile, text => {
+          try {
+            applyXmltv(text, label);
+            $('status').innerHTML = `<strong>Guide refreshed.</strong> ${escapeHtml(label)} was reloaded in memory; playback remains untouched.`;
+          } catch (error) {
+            $('status').textContent = error.message;
+          }
+        });
+      };
       const applyXtream = (text, label, saveVersion = true) => {
         const source = `xtream:${label || 'local source'}`;
         const next = parseXtream(text, source);
@@ -1196,7 +1211,8 @@
       $('refreshM3u').addEventListener('click', refreshM3u);
       $('xtreamFile').addEventListener('change', event => { const file = event.target.files[0]; if (file) readFile(file, text => { try { applyXtream(text, file.name); } catch (error) { $('status').textContent = error.message; } }); });
       $('loadM3uUrl').addEventListener('click', loadM3uUrl);
-      $('xmltvFile').addEventListener('change', event => { const file = event.target.files[0]; if (!file) return; readFile(file, text => { try { applyXmltv(text, file.name); } catch (error) { $('status').textContent = error.message; } }); });
+      $('xmltvFile').addEventListener('change', event => { const file = event.target.files[0]; if (!file) return; lastXmltvFile = file; $('refreshXmltv').disabled = false; readFile(file, text => { try { applyXmltv(text, file.name); } catch (error) { $('status').textContent = error.message; } }); });
+      $('refreshXmltv').addEventListener('click', refreshXmltv);
       $('loadXmltvUrl').addEventListener('click', loadXmltvUrl);
       $('search').addEventListener('input', () => { smartPlaylists.selectedId = ''; render(); });
       ['group', 'language', 'subtitles', 'sort', 'source', 'excludeAdult', 'dedupe', 'favoritesOnly'].forEach(id => $(id).addEventListener('change', () => { smartPlaylists.selectedId = ''; render(); }));
