@@ -32,6 +32,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.text.Cue
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -40,6 +41,9 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
+import com.sundayroom.app.data.CaptionCue
+import com.sundayroom.app.data.CaptionCueTimeline
 import com.sundayroom.app.data.M3uParser
 import com.sundayroom.app.data.ChannelFilter
 import com.sundayroom.app.data.ChannelOrdering
@@ -175,6 +179,7 @@ class MainActivity : Activity() {
 
     private lateinit var player: ExoPlayer
     private lateinit var playerView: PlayerView
+    private lateinit var externalSubtitleView: SubtitleView
     private lateinit var root: LinearLayout
     private lateinit var content: FrameLayout
     private lateinit var nav: LinearLayout
@@ -224,6 +229,8 @@ class MainActivity : Activity() {
     private var selectedChannelGroup = ChannelFilter.ALL_GROUP
     private var excludeAdultChannels = true
     private var playerHostTarget: FrameLayout? = null
+    private val externalCaptionTimeline = CaptionCueTimeline()
+    private var externalCaptionTickerScheduled = false
     private var pendingImport: ImportType? = null
     private var pendingTextExport: PendingTextExport? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -247,6 +254,18 @@ class MainActivity : Activity() {
             if (screen == Screen.MEDIA_PLAYER && currentMediaId != null) {
                 saveCurrentMediaWatchState(refreshUi = false)
                 mainHandler.postDelayed(this, MEDIA_WATCH_SAVE_INTERVAL_MS)
+            }
+        }
+    }
+
+    private val externalCaptionTicker = object : Runnable {
+        override fun run() {
+            externalCaptionTickerScheduled = false
+            if (activityDestroyed) return
+            renderExternalCaptionCues()
+            if (externalCaptionTimeline.hasCues && playerHost.visibility == View.VISIBLE) {
+                externalCaptionTickerScheduled = true
+                mainHandler.postDelayed(this, EXTERNAL_CAPTION_TICK_MS)
             }
         }
     }
@@ -426,6 +445,16 @@ class MainActivity : Activity() {
             resizeMode = savedResizeMode()
             setShutterBackgroundColor(backgroundColor)
             isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        externalSubtitleView = SubtitleView(this).apply {
+            setCues(emptyList())
+            setApplyEmbeddedStyles(false)
+            setFractionalTextSize(0.045f)
+            setBottomPaddingFraction(0.08f)
+            visibility = View.GONE
+            isFocusable = false
+            isClickable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
     }
@@ -749,6 +778,7 @@ class MainActivity : Activity() {
             isClickable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             addView(playerView, FrameLayout.LayoutParams(-1, -1))
+            addView(externalSubtitleView, FrameLayout.LayoutParams(-1, -1))
         }
         content.addView(playerHost, FrameLayout.LayoutParams(1, 1))
     }
@@ -1689,6 +1719,7 @@ class MainActivity : Activity() {
         currentChannel = null
         currentPlaybackChannel = null
         currentPlaybackUsesXtream = false
+        clearExternalCaptionCues()
         lastPlaybackError = null
         bufferingStartedAtMs = 0L
         cancelBufferingWatchdog()
@@ -1956,6 +1987,8 @@ class MainActivity : Activity() {
         playerHost.visibility = View.VISIBLE
         playerView.useController = expanded
         playerView.setShutterBackgroundColor(backgroundColor)
+        renderExternalCaptionCues()
+        scheduleExternalCaptionTicker()
         schedulePlayerHostLayout()
     }
 
@@ -1963,6 +1996,38 @@ class MainActivity : Activity() {
         if (!::playerHost.isInitialized) return
         playerHostTarget = null
         playerHost.visibility = View.GONE
+        renderExternalCaptionCues()
+    }
+
+    private fun scheduleExternalCaptionTicker() {
+        if (activityDestroyed || externalCaptionTickerScheduled || !externalCaptionTimeline.hasCues) return
+        externalCaptionTickerScheduled = true
+        mainHandler.post(externalCaptionTicker)
+    }
+
+    private fun applyExternalCaptionCues(cues: List<CaptionCue>) {
+        if (!externalCaptionTimeline.replace(cues)) return
+        renderExternalCaptionCues()
+        scheduleExternalCaptionTicker()
+    }
+
+    private fun clearExternalCaptionCues() {
+        externalCaptionTimeline.clear()
+        mainHandler.removeCallbacks(externalCaptionTicker)
+        externalCaptionTickerScheduled = false
+        renderExternalCaptionCues()
+    }
+
+    private fun renderExternalCaptionCues() {
+        if (!::externalSubtitleView.isInitialized || !::player.isInitialized) return
+        val activeCues = if (::playerHost.isInitialized && playerHost.visibility == View.VISIBLE) {
+            externalCaptionTimeline.activeAt(player.currentPosition)
+        } else {
+            emptyList()
+        }
+        val mediaCues = activeCues.map { cue -> Cue.Builder().setText(cue.text).build() }
+        externalSubtitleView.setCues(mediaCues)
+        externalSubtitleView.visibility = if (mediaCues.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun schedulePlayerHostLayout() {
@@ -2168,6 +2233,7 @@ class MainActivity : Activity() {
         currentChannel = channel
         currentPlaybackChannel = channel
         currentPlaybackUsesXtream = xtreamSessionActive
+        clearExternalCaptionCues()
         currentMediaTitle = null
         currentMediaId = null
         mainHandler.removeCallbacks(mediaWatchTicker)
@@ -3622,6 +3688,8 @@ class MainActivity : Activity() {
         activityDestroyed = true
         cancelBufferingWatchdog()
         mainHandler.removeCallbacks(mediaWatchTicker)
+        mainHandler.removeCallbacks(externalCaptionTicker)
+        externalCaptionTickerScheduled = false
         companionRequestGate.begin()
         saveCurrentMediaWatchState()
         networkExecutor.shutdownNow()
@@ -3711,6 +3779,7 @@ class MainActivity : Activity() {
         private const val GUIDE_FOCUS_DELAY_MS = 250L
         private const val SCREEN_FOCUS_DELAY_MS = 500L
         private const val MEDIA_WATCH_SAVE_INTERVAL_MS = 15_000L
+        private const val EXTERNAL_CAPTION_TICK_MS = 250L
         private const val MAX_LOCAL_BACKUP_BYTES = 1_048_576
         private const val MAX_RENDERED_CHANNELS = 100
         private const val MAX_LIBRARY_CARDS = 100

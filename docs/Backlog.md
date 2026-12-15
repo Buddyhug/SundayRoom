@@ -146,6 +146,8 @@ The companion metadata store is restart-persistent and can be placed on an exter
 
 The API-03 boundary now also has bounded in-memory SRT/WebVTT validation in `app/src/main/java/com/sundayroom/app/data/SubtitleFiles.kt`. It rejects malformed UTF-8, invalid timing, oversized files, markup-only cues, and missing headers without retaining temporary download links; Media3 attachment and a no-retune UI integration remain open.
 
+The first no-retune attachment slice is now present: `CaptionCueTimeline` and the persistent `SubtitleView` overlay update only the current surface from the existing player position. Provider download wiring, user consent UI, and selecting an OpenSubtitles file remain intentionally separate from live tuning.
+
 ## Cost and approval gate
 
 Prefer free/open-source libraries and local processing. Hosted services, paid API tiers, commercial sports data, AI translation credits, and production cloud plans require explicit approval, usage caps, and a documented data-handling decision before implementation.
