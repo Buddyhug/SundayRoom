@@ -54,4 +54,38 @@ class LocalStateRecoveryTest {
             )
         )
     }
+
+    @Test
+    fun accessReadsFallbackWhenCanonicalThrows() {
+        assertEquals(
+            "legacy",
+            LocalStateAccess.read(
+                canonical = { error("database unavailable") },
+                fallback = { "legacy" }
+            )
+        )
+    }
+
+    @Test
+    fun accessWritesFallbackWhenCanonicalThrows() {
+        var fallbackWrites = 0
+
+        val saved = LocalStateAccess.write(
+            canonical = { error("database unavailable") },
+            fallback = { fallbackWrites += 1 }
+        )
+
+        assertEquals(LocalStateWriteResult.FALLBACK, saved)
+        assertEquals(1, fallbackWrites)
+    }
+
+    @Test
+    fun accessReportsFailureWhenBothStoresRejectWrite() {
+        val saved = LocalStateAccess.write(
+            canonical = { error("database unavailable") },
+            fallback = { error("fallback unavailable") }
+        )
+
+        assertEquals(LocalStateWriteResult.FAILED, saved)
+    }
 }

@@ -88,6 +88,8 @@ import com.sundayroom.app.data.XmlTvParser
 import com.sundayroom.app.data.XmlTvProgram
 import com.sundayroom.app.data.MediaWatchState
 import com.sundayroom.app.data.LocalStateDatabase
+import com.sundayroom.app.data.LocalStateAccess
+import com.sundayroom.app.data.LocalStateWriteResult
 import com.sundayroom.app.data.LocalMetadataBackupCodec
 import com.sundayroom.app.data.LocalMetadataBackupRecord
 import com.sundayroom.app.data.LocalWatchStateBackupCodec
@@ -323,14 +325,23 @@ class MainActivity : Activity() {
             allowOpenSubtitles = readLocalBoolean(LOCAL_ALLOW_OPEN_SUBTITLES, KEY_ALLOW_OPEN_SUBTITLES, false),
             allowAiTranslation = readLocalBoolean(LOCAL_ALLOW_AI_TRANSLATION, KEY_ALLOW_AI_TRANSLATION, false)
         )
-        mediaWatchStates = WatchStateCodec.decode(
-            localWatchStateRepository.get(LOCAL_WATCH_STATE_ID)
-                ?: preferences.getString(KEY_MEDIA_WATCH_STATE, "").orEmpty().also {
-                    if (it.isNotBlank()) {
-                        localWatchStateRepository.put(LOCAL_WATCH_STATE_ID, it, System.currentTimeMillis())
-                    }
-                }
-        )
+        val savedWatchState = LocalStateAccess.read(
+            canonical = { localWatchStateRepository.get(LOCAL_WATCH_STATE_ID) },
+            fallback = { preferences.getString(KEY_MEDIA_WATCH_STATE, "") }
+        ).orEmpty()
+        mediaWatchStates = WatchStateCodec.decode(savedWatchState)
+        if (savedWatchState.isNotBlank()) {
+            LocalStateAccess.write(
+                canonical = {
+                    localWatchStateRepository.put(
+                        LOCAL_WATCH_STATE_ID,
+                        savedWatchState,
+                        System.currentTimeMillis()
+                    )
+                },
+                fallback = {}
+            )
+        }
         guideMappings = GuideMatchCodec.decode(
             readLocalPreference(LOCAL_GUIDE_MATCHES_ID, KEY_GUIDE_MATCHES).orEmpty()
         )
@@ -475,7 +486,7 @@ class MainActivity : Activity() {
             .toSet()
         val playlistSelection = LocalStateRecovery.firstValid(
             listOfNotNull(
-                localPlaylistRepository.get(LOCAL_PLAYLIST_CACHE_ID)
+                runCatching { localPlaylistRepository.get(LOCAL_PLAYLIST_CACHE_ID) }.getOrNull()
                     ?.let { text -> LocalStateSource.SQLITE to PlaylistStore.decode(text).takeIf { it.isNotEmpty() } },
                 readExternalText(PLAYLIST_CACHE_FILE)
                     ?.let { text -> LocalStateSource.EXTERNAL_FALLBACK to PlaylistStore.decode(text).takeIf { it.isNotEmpty() } },
@@ -496,7 +507,9 @@ class MainActivity : Activity() {
         ) {
             persistPlaylistAsync(playlistChannels)
         }
-        val localGuide = localGuideRepository.get(LOCAL_GUIDE_CACHE_ID)?.takeIf { it.isNotBlank() }
+        val localGuide = runCatching { localGuideRepository.get(LOCAL_GUIDE_CACHE_ID) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
         val externalGuide = readExternalText(GUIDE_CACHE_FILE)?.takeIf { it.isNotBlank() }
         val parsedGuide = LocalStateRecovery.firstValid(
             listOfNotNull(
@@ -584,9 +597,16 @@ class MainActivity : Activity() {
     }
 
     private fun readLocalPreference(entityId: String, legacyKey: String): String? {
-        localPreferenceRepository.get(entityId)?.let { return it }
+        runCatching { localPreferenceRepository.get(entityId) }
+            .getOrNull()
+            ?.let { return it }
         val legacyValue = preferences.all[legacyKey]?.toString() ?: return null
-        localPreferenceRepository.put(entityId, legacyValue, System.currentTimeMillis())
+        LocalStateAccess.write(
+            canonical = {
+                localPreferenceRepository.put(entityId, legacyValue, System.currentTimeMillis())
+            },
+            fallback = {}
+        )
         return legacyValue
     }
 
@@ -612,13 +632,30 @@ class MainActivity : Activity() {
     }
 
     private fun saveLocalPreference(entityId: String, legacyKey: String, value: String) {
-        localPreferenceRepository.put(entityId, value, System.currentTimeMillis())
         preferences.edit().putString(legacyKey, value).apply()
+        if (LocalStateAccess.write(
+                canonical = {
+                    localPreferenceRepository.put(entityId, value, System.currentTimeMillis())
+                },
+                fallback = {}
+            ) == LocalStateWriteResult.CANONICAL
+        ) {
+            preferences.edit().remove(legacyKey).apply()
+        }
     }
 
     private fun clearLocalPreference(entityId: String, legacyKey: String) {
-        localPreferenceRepository.put(entityId, "", System.currentTimeMillis())
-        preferences.edit().remove(legacyKey).apply()
+        val saved = LocalStateAccess.write(
+            canonical = {
+                localPreferenceRepository.put(entityId, "", System.currentTimeMillis())
+            },
+            fallback = {}
+        )
+        if (saved == LocalStateWriteResult.CANONICAL) {
+            preferences.edit().remove(legacyKey).apply()
+        } else {
+            preferences.edit().putString(legacyKey, "").apply()
+        }
     }
 
     private fun storageStatus(): String = if (externalDataDirectory() != null) {
