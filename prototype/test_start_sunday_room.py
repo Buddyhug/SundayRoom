@@ -201,6 +201,29 @@ class SundayRoomServerTest(unittest.TestCase):
             self.assertEqual(first_ack, second_ack)
             self.assertEqual(first_revision, restarted.catalog_snapshot()['revision'])
 
+    def test_streamforge_manifest_rejects_invalid_program_time_range(self):
+        manifest = {
+            'version': '2026-01',
+            'revision': 'rev-invalid-time',
+            'published_at': '2026-12-15T18:00:00Z',
+            'idempotency_key': 'publish-invalid-time',
+            'channels': [{
+                'channel_id': 'sports',
+                'name': 'Sports',
+                'programs': [{
+                    'program_id': 'bad',
+                    'title': 'Bad range',
+                    'starts_at': '2026-12-15T20:00:00Z',
+                    'ends_at': '2026-12-15T19:00:00Z',
+                }],
+            }],
+        }
+        status, _ = self.request(
+            'POST', '/manifest', manifest,
+            {'Authorization': f'Bearer {app.TOKEN}'},
+        )
+        self.assertEqual(400, status)
+
     def test_companion_store_persists_metadata_across_restart(self):
         with tempfile.TemporaryDirectory() as directory:
             path = app.Path(directory) / 'companion-state.json'
