@@ -98,7 +98,6 @@ import com.sundayroom.app.data.MediaLibraryStore
 import com.sundayroom.app.data.MediaKind
 import com.sundayroom.app.data.PlaylistChannel
 import com.sundayroom.app.data.PlaylistStore
-import com.sundayroom.app.data.PlaybackResilience
 import com.sundayroom.app.data.PlaybackBufferProfile
 import com.sundayroom.app.data.PlaybackTimelineRecorder
 import com.sundayroom.app.data.PlaybackTimelineEventType
@@ -133,6 +132,12 @@ import com.sundayroom.app.data.XtreamCredentials
 import com.sundayroom.app.data.XtreamLibrary
 import com.sundayroom.app.data.XtreamParser
 import com.sundayroom.app.data.XtreamServerAddress
+import com.sundayroom.app.data.ProviderSourceKind
+import com.sundayroom.app.data.SourceFailoverAction
+import com.sundayroom.app.data.SourceFailoverCandidate
+import com.sundayroom.app.data.SourceFailoverPlanner
+import com.sundayroom.app.data.SourceFailoverRequest
+import com.sundayroom.app.data.StableContentIds
 import com.sundayroom.app.data.SleeperFantasyDataSource
 import com.sundayroom.app.data.TvmazeMetadataProvider
 import com.sundayroom.app.data.TmdbMetadataProvider
@@ -2872,12 +2877,57 @@ class MainActivity : Activity() {
         val current = currentChannel ?: return false
         if (!current.name.contains("RedZone", ignoreCase = true)) return false
         automaticFailoverUrls.add(current.url)
-        val fallback = PlaybackResilience.nextRedZoneFallback(current, playlistChannels, automaticFailoverUrls)
-            ?: return false
+        val fallbackOptions = playlistChannels
+            .asSequence()
+            .filter { channel ->
+                channel.name.contains("RedZone", ignoreCase = true) &&
+                    channel.url != current.url &&
+                    channel.url !in automaticFailoverUrls
+            }
+            .mapNotNull { channel -> sourceFailoverCandidate(channel)?.let { it to channel } }
+            .toList()
+        val attemptedSourceIds = playlistChannels
+            .asSequence()
+            .filter { it.url in automaticFailoverUrls }
+            .mapNotNull { sourceFailoverCandidate(it)?.sourceId }
+            .toSet()
+        val decision = SourceFailoverPlanner.decide(
+            SourceFailoverRequest(
+                current = sourceFailoverCandidate(current),
+                candidates = fallbackOptions.map { it.first },
+                attemptedSourceIds = attemptedSourceIds,
+                connectionStatus = xtreamConnectionStatus,
+                currentAppOwnsStream = currentPlaybackUsesXtream && currentPlaybackChannel != null,
+                automaticRecovery = true
+            )
+        )
+        val fallback = fallbackOptions.firstOrNull { it.first == decision.candidate }?.second
+        if (decision.action != SourceFailoverAction.SWITCH_SOURCE || fallback == null) {
+            if (decision.action == SourceFailoverAction.SKIP_BUSY) {
+                setPlaybackStatus("$reason · provider connections are full")
+            }
+            return false
+        }
         playbackTimeline.recordFailover(reason)
         setPlaybackStatus("$reason · trying ${fallback.name}…")
         playChannel(fallback, automaticFailover = true)
         return true
+    }
+
+    private fun sourceFailoverCandidate(channel: PlaylistChannel): SourceFailoverCandidate? {
+        val sourceId = channel.providerStreamId?.trim().takeUnless { it.isNullOrBlank() }
+            ?: channel.id.trim().takeUnless { it.isBlank() }
+            ?: return null
+        if (sourceId.contains("://")) return null
+        val providerId = if (xtreamSessionActive) "xtream" else "m3u"
+        return runCatching {
+            SourceFailoverCandidate(
+                sourceId = sourceId,
+                providerId = providerId,
+                contentId = StableContentIds.channel(providerId, sourceId),
+                kind = if (xtreamSessionActive) ProviderSourceKind.XTREAM else ProviderSourceKind.M3U
+            )
+        }.getOrNull()
     }
 
     private fun showPlaybackOptions() {
