@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: sundayroom-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   regression:
     runs-on: windows-latest
@@ -37,8 +41,9 @@ jobs:
         run: python prototype/RegressionRunner.py --skip-android --json
 
       - name: Run Android unit tests and build
+        timeout-minutes: 10
         shell: pwsh
-        run: .\gradlew.bat testDebugUnitTest assembleDebug --no-daemon
+        run: .\gradlew.bat testDebugUnitTest assembleDebug --no-daemon --console=plain --stacktrace
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
