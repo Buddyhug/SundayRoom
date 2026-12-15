@@ -39,6 +39,17 @@ class PlaylistStudioTests(unittest.TestCase):
         self.assertIn('Download the M3U file and choose it above.', self.html)
         self.assertIn("$('m3uUrl').value = '';", self.html)
 
+    def test_xtream_metadata_import_ignores_playback_urls(self):
+        self.assertIn('id="xtreamFile"', self.html)
+        self.assertIn('const parseXtream = (text, source) =>', self.html)
+        self.assertIn("const applyXtream = (text, label, saveVersion = true) =>", self.html)
+        self.assertIn("xtreamStreamId: streamId", self.html)
+        self.assertIn("url: ''", self.html)
+        xtream_section = self.html.split('const parseXtream', 1)[1].split('const parseM3u', 1)[0]
+        self.assertNotIn('stream_url', xtream_section)
+        self.assertIn('stream URLs were ignored', self.html)
+        self.assertIn('parseXtream, parseXmltv', self.html)
+
     def test_xmltv_url_import_and_stale_catalog_responses_are_guarded(self):
         for control in ('xmltvUrl', 'loadXmltvUrl'):
             self.assertIn(f'id="{control}"', self.html)

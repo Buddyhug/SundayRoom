@@ -67,6 +67,9 @@
           <p class="notice">Files stay in this browser tab. Metadata is sent to the PC companion only when you choose Publish.</p>
           <label for="m3uFile">M3U playlist</label>
           <input id="m3uFile" type="file" accept=".m3u,.m3u8,text/plain">
+          <label for="xtreamFile">Xtream live-stream JSON</label>
+          <input id="xtreamFile" type="file" accept=".json,application/json">
+          <p>Metadata import only: `stream_url` fields are ignored. Use an authorized M3U file when playback URLs are needed.</p>
           <label for="m3uUrl">M3U URL</label>
           <input id="m3uUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://provider.example/playlist.m3u">
           <div class="actions">
@@ -305,6 +308,45 @@
         return 'unknown';
       };
       const hasEnglishSubtitles = value => englishSubtitlePattern.test(String(value || ''));
+      const parseXtream = (text, source) => {
+        let payload;
+        try { payload = JSON.parse(text); } catch (_) { throw new Error('Xtream JSON could not be parsed'); }
+        const entries = Array.isArray(payload) ? payload : Array.isArray(payload?.live_streams) ? payload.live_streams : [];
+        return entries.map(stream => {
+          if (!stream || typeof stream !== 'object') return null;
+          const streamId = String(stream.stream_id ?? stream.id ?? '').trim().slice(0, 120);
+          const name = String(stream.name ?? stream.title ?? '').trim().slice(0, 240);
+          if (!streamId || !name) return null;
+          const group = String(stream.category_name ?? stream.group ?? 'Other').trim().slice(0, 120) || 'Other';
+          const tvgId = String(stream.epg_channel_id ?? stream.tvg_id ?? '').trim().slice(0, 240);
+          const original = {
+            name,
+            group,
+            tvgId,
+            logo: String(stream.stream_icon ?? stream.logo ?? '').trim().slice(0, 2000),
+            language: String(stream.language ?? '').trim().slice(0, 80),
+            subtitles: String(stream.subtitles ?? '').trim().slice(0, 160),
+            sourceLabel: String(source || 'xtream').replace(/^xtream:/i, '').slice(0, 160),
+            xtreamStreamId: streamId,
+            url: ''
+          };
+          return {
+            id: stableId(source, tvgId || `xtream-${streamId}`, `xtream:${streamId}`),
+            providerId: providerIdFor(source),
+            sourceId: sourceIdFor(tvgId || `xtream-${streamId}`, `xtream:${streamId}`),
+            original,
+            name,
+            group,
+            guideId: tvgId,
+            language: languageOf(`${name} ${group}`, original.language),
+            hasEnglishSubtitles: hasEnglishSubtitles(`${original.subtitles} ${name} ${group}`),
+            isAdult: sensitivePattern.test(`${name} ${group}`),
+            hidden: false,
+            favorite: false,
+            logo: ''
+          };
+        }).filter(Boolean);
+      };
       const parseM3u = (text, source) => {
         const rows = [];
         let pending = null;
@@ -508,7 +550,7 @@
       };
       const refreshSources = () => {
         const selected = $('source').value;
-        const sources = [...new Map(state.channels.map(row => [row.providerId, safeHost(row.original.url)]))]
+        const sources = [...new Map(state.channels.map(row => [row.providerId, row.original.sourceLabel || safeHost(row.original.url)]))]
           .sort((left, right) => left[1].localeCompare(right[1]) || left[0].localeCompare(right[0]));
         $('source').innerHTML = '<option value="">All sources</option>' + sources.map(([providerId, label]) => `<option value="${escapeHtml(providerId)}">${escapeHtml(label)}</option>`).join('');
         if (sources.some(([providerId]) => providerId === selected)) $('source').value = selected;
@@ -522,7 +564,7 @@
       const sourceHealthRank = providerId => ({ ready: 0, healthy: 0, attention: 1, degraded: 1, offline: 2 }[sourceHealthState(providerId)] ?? 1);
       const sourceHealthLabel = status => ({ auto: 'Auto', ready: 'Ready', attention: 'Attention', healthy: 'Healthy', degraded: 'Degraded', offline: 'Offline' }[status] || 'Auto');
       const renderSourceHealth = () => {
-        const sources = [...new Map(state.channels.map(row => [row.providerId, safeHost(row.original.url)]))];
+        const sources = [...new Map(state.channels.map(row => [row.providerId, row.original.sourceLabel || safeHost(row.original.url)]))];
         $('sourceHealth').innerHTML = sources.length ? sources.map(([providerId, label]) => {
           const override = sourceHealthOverrides.get(providerId) || 'auto';
           const effective = sourceHealthState(providerId);
@@ -709,6 +751,17 @@
         $('status').innerHTML = `<strong>Imported.</strong> ${next.length} channels from ${escapeHtml(label || 'local source')}; ${state.channels.length} total across ${sourceCount} source${sourceCount === 1 ? '' : 's'}.`;
         render();
         if (saveVersion) recordVersion(`Import ${label || 'local source'}`);
+      };
+      const applyXtream = (text, label, saveVersion = true) => {
+        const source = `xtream:${label || 'local source'}`;
+        const next = parseXtream(text, source);
+        if (!next.length) throw new Error('No Xtream live streams found');
+        mergeChannels(next);
+        $('sourceName').value = label || $('sourceName').value;
+        const sourceCount = new Set(state.channels.map(row => row.providerId)).size;
+        $('status').innerHTML = `<strong>Xtream metadata imported.</strong> ${next.length} channels from ${escapeHtml(label || 'local source')}; stream URLs were ignored; ${state.channels.length} total across ${sourceCount} source${sourceCount === 1 ? '' : 's'}.`;
+        render();
+        if (saveVersion) recordVersion(`Import Xtream metadata ${label || 'local source'}`);
       };
       const loadM3uUrl = async () => {
         const value = $('m3uUrl').value.trim();
@@ -1125,6 +1178,7 @@
         download('sunday-room-guide.xmltv', xml, 'application/xml');
       };
       $('m3uFile').addEventListener('change', event => { const file = event.target.files[0]; if (file) readFile(file, text => { try { applyM3u(text, file.name); } catch (error) { $('status').textContent = error.message; } }); });
+      $('xtreamFile').addEventListener('change', event => { const file = event.target.files[0]; if (file) readFile(file, text => { try { applyXtream(text, file.name); } catch (error) { $('status').textContent = error.message; } }); });
       $('loadM3uUrl').addEventListener('click', loadM3uUrl);
       $('xmltvFile').addEventListener('change', event => { const file = event.target.files[0]; if (!file) return; readFile(file, text => { try { applyXmltv(text, file.name); } catch (error) { $('status').textContent = error.message; } }); });
       $('loadXmltvUrl').addEventListener('click', loadXmltvUrl);
@@ -1192,7 +1246,7 @@
       }
       recordVersion('Initial');
       render();
-       window.SundayRoomStudio = { parseM3u, parseXmltv, stableId, safeHost, languageOf, hasEnglishSubtitles, snapshot, snapshotKey, catalogPayload, mergeCatalog, apiPath, fetchRemoteText };
+      window.SundayRoomStudio = { parseM3u, parseXtream, parseXmltv, stableId, safeHost, languageOf, hasEnglishSubtitles, snapshot, snapshotKey, catalogPayload, mergeCatalog, apiPath, fetchRemoteText };
     })();
   </script>
 </body>
