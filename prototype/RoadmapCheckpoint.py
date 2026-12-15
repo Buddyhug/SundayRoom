@@ -21,6 +21,7 @@ class RoadmapCheckpoint:
     remaining_milestones: list[str]
     completed_items: int
     total_items: int
+    completion_percent: int
     open_items: list[str]
     open_by_phase: dict[str, int]
 
@@ -49,13 +50,18 @@ def read_checkpoint(backlog_path: Path) -> RoadmapCheckpoint:
     else:
         next_acceptance = "Phase 2 Cloud foundation acceptance"
 
+    completed_items = sum(checked for _, checked, _ in items)
+    total_items = len(items)
+    completion_percent = round(completed_items * 100 / total_items) if total_items else 0
+
     return RoadmapCheckpoint(
         current="Phase 1 · Shield alpha",
         completed_gate="Shield playback, local-first foundation, and provider metadata baseline",
         next_acceptance=next_acceptance,
         remaining_milestones=["2 · Fantasy and Apple TV", "3 · Friends and personal channels", "4 · Recording and richer sports", "5 · Library depth and wider devices", "Cloud and Playlist Studio gates"],
-        completed_items=sum(checked for _, checked, _ in items),
-        total_items=len(items),
+        completed_items=completed_items,
+        total_items=total_items,
+        completion_percent=completion_percent,
         open_items=open_items,
         open_by_phase=open_by_phase,
     )
@@ -68,7 +74,7 @@ def format_checkpoint(checkpoint: RoadmapCheckpoint) -> str:
         f"Completed gate: {checkpoint.completed_gate}",
         f"Next acceptance: {checkpoint.next_acceptance}",
         "Remaining milestones: " + "; ".join(checkpoint.remaining_milestones),
-        f"Backlog: {checkpoint.completed_items}/{checkpoint.total_items} items complete",
+        f"Backlog: {checkpoint.completed_items}/{checkpoint.total_items} items complete ({checkpoint.completion_percent}%)",
         "Open items: " + (", ".join(checkpoint.open_items) if checkpoint.open_items else "none"),
     ]
     return "\n".join(lines)
