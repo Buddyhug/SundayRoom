@@ -146,7 +146,7 @@ The companion metadata store is restart-persistent and can be placed on an exter
 
 The API-03 boundary now also has bounded in-memory SRT/WebVTT validation in `app/src/main/java/com/sundayroom/app/data/SubtitleFiles.kt`. It rejects malformed UTF-8, invalid timing, oversized files, markup-only cues, and missing headers without retaining temporary download links; Media3 attachment and a no-retune UI integration remain open.
 
-The first no-retune attachment slice is now present: `CaptionCueTimeline` and the persistent `SubtitleView` overlay update only the current surface from the existing player position. Provider download wiring, user consent UI, and selecting an OpenSubtitles file remain intentionally separate from live tuning.
+The first no-retune attachment slice is now present: `CaptionCueTimeline` and the persistent `SubtitleView` overlay update only the current surface from the existing player position. Playback options now let the user select a bounded local SRT/WebVTT file; parsing and overlay attachment happen in memory without retuning, restarting, or persisting the file. Provider download wiring, user consent UI, and selecting an OpenSubtitles candidate remain intentionally separate from live tuning.
 
 The provider boundary now includes `SubtitleConsent`, a consent-aware search wrapper, and an ephemeral bounded HTTPS file service in `app/src/main/java/com/sundayroom/app/data/SubtitleDownload.kt`. Settings persists only the two default-off local permissions; the provider API key/configuration, candidate selection, and local model runtime remain open. Returned bytes parse into the existing cue timeline without persisting temporary links or subtitle content.
 

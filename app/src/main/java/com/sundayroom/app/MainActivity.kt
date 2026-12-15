@@ -45,6 +45,8 @@ import androidx.media3.ui.SubtitleView
 import com.sundayroom.app.data.CaptionCue
 import com.sundayroom.app.data.CaptionCueTimeline
 import com.sundayroom.app.data.SubtitleConsent
+import com.sundayroom.app.data.SubtitleFileParser
+import com.sundayroom.app.data.SubtitleFileParseOutcome
 import com.sundayroom.app.data.M3uParser
 import com.sundayroom.app.data.ChannelFilter
 import com.sundayroom.app.data.ChannelOrdering
@@ -272,7 +274,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private enum class ImportType { M3U, XMLTV, LOCAL_WATCH_STATE, LOCAL_METADATA }
+    private enum class ImportType { M3U, XMLTV, EXTERNAL_CAPTIONS, LOCAL_WATCH_STATE, LOCAL_METADATA }
 
     private data class PendingTextExport(
         val fileName: String,
@@ -2415,17 +2417,28 @@ class MainActivity : Activity() {
             "Audio: ${selectedTrackLabel(C.TRACK_TYPE_AUDIO, "Auto")}",
             "Captions: ${selectedTrackLabel(C.TRACK_TYPE_TEXT, "Off")}",
             "Video size: ${resizeModeLabel(playerView.resizeMode)}",
-            "Stream info"
+            "Stream info",
+            "Load SRT/VTT file",
+            "Clear loaded subtitles"
         )
         AlertDialog.Builder(this)
             .setTitle("Playback options · no retune")
-            .setMessage("Audio and caption changes apply to the current Media3 player without restarting the stream.")
+            .setMessage("Audio and caption changes apply to the current Media3 player without restarting the stream. Local subtitle files are bounded and used only in memory.")
             .setItems(options) { _, which ->
                 when (which) {
                     0 -> showAudioChoices()
                     1 -> showCaptionChoices()
                     2 -> showVideoSizeChoices()
                     3 -> showStreamDiagnostics()
+                    4 -> launchImport(ImportType.EXTERNAL_CAPTIONS)
+                    5 -> {
+                        if (externalCaptionTimeline.hasCues) {
+                            clearExternalCaptionCues()
+                            toast("Loaded subtitles cleared")
+                        } else {
+                            toast("No loaded subtitles")
+                        }
+                    }
                 }
             }
             .show()
@@ -2931,6 +2944,49 @@ class MainActivity : Activity() {
         startActivityForResult(intent, REQUEST_IMPORT)
     }
 
+    private fun importExternalCaptions(uri: Uri) {
+        setPlaybackStatus("Reading subtitle file…")
+        executeNetwork {
+            val result = runCatching {
+                val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(8 * 1024)
+                    var totalBytes = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        totalBytes += count
+                        if (totalBytes > SubtitleFileParser.maxBytes) {
+                            throw IllegalArgumentException("subtitle file is too large")
+                        }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                } ?: throw IllegalArgumentException("empty subtitle file")
+                SubtitleFileParser.parse(System.currentTimeMillis().coerceAtLeast(1L), bytes)
+            }
+            mainHandler.post {
+                if (activityDestroyed) return@post
+                result.onSuccess { outcome ->
+                    when (outcome) {
+                        is SubtitleFileParseOutcome.Parsed -> {
+                            applyExternalCaptionCues(outcome.cues)
+                            setPlaybackStatus("${outcome.cues.size} external captions loaded · playback continues")
+                            toast("External captions loaded")
+                        }
+                        is SubtitleFileParseOutcome.Rejected -> {
+                            setPlaybackStatus("Subtitle file rejected")
+                            toast("Could not load subtitles: ${outcome.reason}")
+                        }
+                    }
+                }.onFailure { error ->
+                    setPlaybackStatus("Subtitle file failed")
+                    toast("Could not read subtitles: ${error.message ?: "read error"}")
+                }
+            }
+        }
+    }
+
     private fun loginToXtream() {
         val server = fieldValue(xtreamServerInput, "https://provider.example:8080")
         val username = fieldValue(xtreamUsernameInput, "Username")
@@ -3242,6 +3298,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
+            ImportType.EXTERNAL_CAPTIONS -> importExternalCaptions(uri)
             ImportType.LOCAL_WATCH_STATE -> importLocalWatchState(uri)
             ImportType.LOCAL_METADATA -> importLocalMetadata(uri)
             null -> Unit
