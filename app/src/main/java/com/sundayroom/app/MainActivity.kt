@@ -2278,6 +2278,8 @@ class MainActivity : Activity() {
         mediaPlayerStatus = label("Connecting to provider media…", 13f, mutedColor, false)
         copy.addView(mediaPlayerStatus)
         heading.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
+        heading.addView(button("Playback menu") { showPlaybackOptions() }, LinearLayout.LayoutParams(-2, dp(52)))
+        heading.addView(space(10))
         heading.addView(button("Back to library") { showScreen(mediaPlayerReturnScreen) }, LinearLayout.LayoutParams(-2, dp(52)))
         frame.addView(heading)
         frame.addView(space(14))
@@ -2711,6 +2713,19 @@ class MainActivity : Activity() {
             Screen.MEDIA_PLAYER -> showScreen(mediaPlayerReturnScreen)
             Screen.GAME_DAY -> super.onBackPressed()
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (screen == Screen.MEDIA_PLAYER && event.action == KeyEvent.ACTION_UP) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_MENU,
+                KeyEvent.KEYCODE_INFO -> {
+                    showPlaybackOptions()
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun playChannel(
