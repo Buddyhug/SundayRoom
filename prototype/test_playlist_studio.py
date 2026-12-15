@@ -126,7 +126,7 @@ class PlaylistStudioTests(unittest.TestCase):
         self.assertIn('id="sort"', self.html)
         for value in ('source', 'name', 'group', 'favorite'):
             self.assertIn(f'<option value="{value}"', self.html)
-        self.assertIn("const filtered = state.channels.filter(row =>", self.html)
+        self.assertIn("const filtered = candidates.filter(row =>", self.html)
         self.assertIn("left.name.localeCompare(right.name) || left.id.localeCompare(right.id)", self.html)
         self.assertIn("Number(right.favorite) - Number(left.favorite)", self.html)
         self.assertIn("['group', 'language', 'subtitles', 'sort', 'source', 'excludeAdult', 'dedupe', 'favoritesOnly']", self.html)
@@ -152,6 +152,19 @@ class PlaylistStudioTests(unittest.TestCase):
         self.assertIn("$('subtitles').value = rules.subtitles;", self.html)
         self.assertIn("hasEnglishSubtitles: source.hasEnglishSubtitles === true,", self.html)
         self.assertIn("isAdult: source.isAdult === true", self.html)
+
+    def test_source_health_is_local_and_orders_deduped_fallbacks(self):
+        self.assertIn('id="sourceHealth"', self.html)
+        self.assertIn("const sourceHealthStorageKey = 'sundayroom.studio.sourceHealth.v1';", self.html)
+        self.assertIn("const sourceHealthValues = ['auto', 'healthy', 'degraded', 'offline'];", self.html)
+        self.assertIn("const sourceHealthState = providerId =>", self.html)
+        self.assertIn("const sourceHealthRank = providerId =>", self.html)
+        self.assertIn("? 'ready' : 'attention'", self.html)
+        self.assertIn("sourceHealthRank(left.providerId) - sourceHealthRank(right.providerId)", self.html)
+        self.assertIn("recordVersion('Update source health');", self.html)
+        self.assertIn("dedupe prefers this order", self.html)
+        self.assertIn("sourceHealth: Object.fromEntries(sourceHealthOverrides)", self.html)
+        self.assertNotIn("original.url", self.html.split("const saveSourceHealth = () =>", 1)[1].split("loadSmartPlaylists();", 1)[0])
 
     def test_custom_logo_is_an_overlay_not_provider_snapshot_data(self):
         self.assertIn("logo: ''", self.html)

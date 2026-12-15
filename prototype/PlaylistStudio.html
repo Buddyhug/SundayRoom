@@ -31,6 +31,10 @@
     .status strong { color:var(--accent); }
     .toolbar { display:grid; grid-template-columns:minmax(180px,2fr) repeat(5,minmax(120px,1fr)); gap:8px; margin-bottom:12px; }
     .smart-toolbar { display:grid; grid-template-columns:minmax(160px,1fr) minmax(180px,2fr) auto auto; gap:8px; margin:12px 0; }
+    .source-health { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px; margin-bottom:12px; }
+    .source-health-card { border:1px solid #314036; border-radius:10px; padding:10px; background:var(--panel-2); }
+    .source-health-card label { margin:0 0 6px; color:var(--text); }
+    .source-health-card small { display:block; color:var(--muted); }
     .checks { display:flex; flex-wrap:wrap; gap:14px; margin:12px 0; color:var(--muted); }
     .checks label { margin:0; }
     .bulk-actions { display:grid; gap:8px; margin:12px 0; padding:10px; border:1px solid #314036; border-radius:10px; background:var(--panel-2); }
@@ -186,6 +190,7 @@
           </select>
           <select id="source"><option value="">All sources</option></select>
         </div>
+        <div id="sourceHealth" class="source-health" aria-live="polite"></div>
         <div class="smart-toolbar">
           <select id="smartPlaylist"><option value="">Saved smart playlists</option></select>
           <input id="smartPlaylistName" type="text" placeholder="Name current filters">
@@ -224,6 +229,9 @@
       const $ = id => document.getElementById(id);
       const sensitivePattern = /(^|\b)(adult|xxx|porn|18\+)(\b|$)/i;
       const englishSubtitlePattern = /\b(english|eng(?:lish)?|en)\s*(?:subtitles?|subs?)\b|\bclosed\s+captions?\b|\[(?:cc|en)\]/i;
+      const sourceHealthStorageKey = 'sundayroom.studio.sourceHealth.v1';
+      const sourceHealthOverrides = new Map();
+      const sourceHealthValues = ['auto', 'healthy', 'degraded', 'offline'];
       const attribute = (text, key) => {
         const match = text.match(new RegExp(`${key}="([^"]*)"`, 'i'));
         return match ? match[1].trim() : '';
@@ -274,7 +282,21 @@
       const saveSmartPlaylists = () => {
         try { window.localStorage.setItem(smartPlaylistStorageKey, JSON.stringify(smartPlaylists.entries)); } catch (_) {}
       };
+      const loadSourceHealth = () => {
+        sourceHealthOverrides.clear();
+        try {
+          const saved = JSON.parse(window.localStorage.getItem(sourceHealthStorageKey) || '{}');
+          if (!saved || typeof saved !== 'object') return;
+          Object.entries(saved).forEach(([providerId, status]) => {
+            if (/^[A-Za-z0-9._:-]{1,160}$/.test(providerId) && sourceHealthValues.includes(status)) sourceHealthOverrides.set(providerId, status);
+          });
+        } catch (_) {}
+      };
+      const saveSourceHealth = () => {
+        try { window.localStorage.setItem(sourceHealthStorageKey, JSON.stringify(Object.fromEntries(sourceHealthOverrides))); } catch (_) {}
+      };
       loadSmartPlaylists();
+      loadSourceHealth();
       const languageOf = (value, explicitLanguage = '') => {
         const text = String(explicitLanguage || value).toLowerCase();
         if (/\b(spanish|espanol|español|latino|latina)\b/.test(text)) return 'spanish';
@@ -361,7 +383,8 @@
           favorite: row.favorite,
           logo: row.logo || ''
         })),
-        guideText: state.guideText
+        guideText: state.guideText,
+        sourceHealth: Object.fromEntries(sourceHealthOverrides)
       });
       const snapshotKey = value => JSON.stringify(value);
       const restoreSnapshot = saved => {
@@ -371,6 +394,11 @@
           hasEnglishSubtitles: row.hasEnglishSubtitles === true,
           isAdult: row.isAdult === true || sensitivePattern.test(`${row.original?.name || row.name} ${row.original?.group || row.group}`)
         }));
+        sourceHealthOverrides.clear();
+        Object.entries(saved.sourceHealth || {}).forEach(([providerId, status]) => {
+          if (/^[A-Za-z0-9._:-]{1,160}$/.test(providerId) && sourceHealthValues.includes(status)) sourceHealthOverrides.set(providerId, status);
+        });
+        saveSourceHealth();
         state.selectedIds.clear();
         state.guideText = saved.guideText || '';
         if (state.guideText) {
@@ -434,7 +462,11 @@
         const providerId = $('source').value;
         const favoritesOnly = $('favoritesOnly').checked;
         const seen = new Set();
-        const filtered = state.channels.filter(row => {
+        const sourceOrder = new Map(state.channels.map((row, index) => [row.id, index]));
+        const candidates = $('dedupe').checked
+          ? [...state.channels].sort((left, right) => sourceHealthRank(left.providerId) - sourceHealthRank(right.providerId) || sourceOrder.get(left.id) - sourceOrder.get(right.id))
+          : state.channels;
+        const filtered = candidates.filter(row => {
           if ($('excludeAdult').checked && (row.isAdult === true || sensitivePattern.test(`${row.name} ${row.group}`))) return false;
           if (group && row.group !== group) return false;
           if (language && row.language !== language) return false;
@@ -480,6 +512,31 @@
           .sort((left, right) => left[1].localeCompare(right[1]) || left[0].localeCompare(right[0]));
         $('source').innerHTML = '<option value="">All sources</option>' + sources.map(([providerId, label]) => `<option value="${escapeHtml(providerId)}">${escapeHtml(label)}</option>`).join('');
         if (sources.some(([providerId]) => providerId === selected)) $('source').value = selected;
+      };
+      const sourceHealthState = providerId => {
+        const override = sourceHealthOverrides.get(providerId) || 'auto';
+        if (override !== 'auto') return override;
+        const rows = state.channels.filter(row => row.providerId === providerId);
+        return rows.length && rows.every(row => safeExportPlaybackUrl(row.original.url)) ? 'ready' : 'attention';
+      };
+      const sourceHealthRank = providerId => ({ ready: 0, healthy: 0, attention: 1, degraded: 1, offline: 2 }[sourceHealthState(providerId)] ?? 1);
+      const sourceHealthLabel = status => ({ auto: 'Auto', ready: 'Ready', attention: 'Attention', healthy: 'Healthy', degraded: 'Degraded', offline: 'Offline' }[status] || 'Auto');
+      const renderSourceHealth = () => {
+        const sources = [...new Map(state.channels.map(row => [row.providerId, safeHost(row.original.url)]))];
+        $('sourceHealth').innerHTML = sources.length ? sources.map(([providerId, label]) => {
+          const override = sourceHealthOverrides.get(providerId) || 'auto';
+          const effective = sourceHealthState(providerId);
+          const count = state.channels.filter(row => row.providerId === providerId).length;
+          return `<div class="source-health-card"><label>${escapeHtml(label)}<select class="source-health-choice" data-provider-id="${escapeHtml(providerId)}">${sourceHealthValues.map(value => `<option value="${value}" ${value === override ? 'selected' : ''}>${sourceHealthLabel(value)}</option>`).join('')}</select></label><small>${sourceHealthLabel(effective)} · ${count} channel${count === 1 ? '' : 's'} · dedupe prefers this order</small></div>`;
+        }).join('') : '';
+        $('sourceHealth').querySelectorAll('.source-health-choice').forEach(select => select.addEventListener('change', event => {
+          const providerId = event.target.dataset.providerId;
+          const status = event.target.value;
+          if (status === 'auto') sourceHealthOverrides.delete(providerId); else sourceHealthOverrides.set(providerId, status);
+          saveSourceHealth();
+          recordVersion('Update source health');
+          render();
+        }));
       };
       const escapeHtml = value => String(value).replace(/[&<>"']/g, character => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[character]));
       const currentSmartRules = () => ({
@@ -550,6 +607,7 @@
         renderHistory();
         refreshGroups();
         refreshSources();
+        renderSourceHealth();
         refreshSmartPlaylists();
         const rows = visibleRows();
         $('count').textContent = `${rows.length} visible of ${state.channels.length} imported channels`;
