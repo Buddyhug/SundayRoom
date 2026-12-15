@@ -40,7 +40,7 @@ The backlog keeps the original Shield roadmap and adds Cloud and Playlist Studio
 
 ### Phase 1 and 2 external integrations
 
-- [ ] `API-01` Add TMDB metadata with local caching, attribution, rate limiting, and a provider-independent catalog adapter.
+- [x] `API-01` Add TMDB metadata with local caching, attribution, rate limiting, and a provider-independent catalog adapter.
 - [x] `API-02` Add TVmaze metadata with caching, attribution, and retry handling for its public rate limits.
 - [ ] `API-03` Add OpenSubtitles modern REST lookup/cache for embedded-track fallback; keep the runtime-only API key out of persistent storage, backups, and logs.
 - [ ] `API-04` Evaluate local/open-source Whisper-compatible captioning before remote AI; add optional Gemini and OpenAI adapters only behind user consent and budget controls.
@@ -136,7 +136,7 @@ The companion metadata store is restart-persistent and can be placed on an exter
 
 `FAN-04` now has a provider-neutral normalized play-event and scoring adapter with stable event/player attribution. It remains open until an approved live event source supplies player-linked events; matchup totals continue to produce no inferred plays.
 
-`API-01` now has a first foundation slice in `app/src/main/java/com/sundayroom/app/data/CatalogMetadata.kt`: provider-neutral metadata queries/results, a TMDB search adapter with runtime-only bearer credentials, HTTPS-only bounded responses, rate limiting, status-only transport failures, attribution, and bounded local/repository cache adapters. Parser, expiry, LRU eviction, and token-redaction tests are covered. The adapter is not wired into startup or playback, and no TMDB credential or paid service is enabled; remaining work is runtime consent/configuration, artwork policy, attribution UI, and integration with the catalog refresh pipeline.
+`API-01` is implemented through the provider-neutral metadata contracts in `app/src/main/java/com/sundayroom/app/data/CatalogMetadata.kt`: TMDB search uses runtime-only bearer credentials, HTTPS-only bounded responses, rate limiting, status-only transport failures, attribution, and bounded local/repository caching. The Shield flow is opt-in from Movies details or the movie shelf, supports a capped refresh of up to 20 visible titles, applies safe overview/artwork/release/genre fields, and never changes the Media3 player or stores the token. Parser, expiry, LRU eviction, token-redaction, and UI-facing integration boundaries are covered; startup enrichment and uncapped catalog-wide refresh remain intentionally open.
 
 `API-02` is implemented through the matching TVmaze series adapter in `app/src/main/java/com/sundayroom/app/data/TvmazeMetadata.kt`: public HTTPS search, bounded response parsing, HTML-free summaries, attribution, cache compatibility, and one capped retry for transient HTTP failures. Parser, no-op movie behavior, retry, and non-retryable status tests are covered. The Android flow remains opt-in and is not coupled to playback; automatic startup enrichment and uncapped catalog-wide refresh remain optional future enhancements.
 

@@ -129,6 +129,8 @@ import com.sundayroom.app.data.XtreamParser
 import com.sundayroom.app.data.XtreamServerAddress
 import com.sundayroom.app.data.SleeperFantasyDataSource
 import com.sundayroom.app.data.TvmazeMetadataProvider
+import com.sundayroom.app.data.TmdbMetadataProvider
+import com.sundayroom.app.data.HttpTmdbApiTransport
 import java.io.File
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -162,6 +164,8 @@ class MainActivity : Activity() {
             cache = RepositoryMetadataCache(localCatalogMetadataRepository, localCatalogMetadataRepository)
         )
     }
+    private var tmdbMetadataProvider: CachedCatalogMetadataProvider? = null
+    private var tmdbSessionConfigured = false
     private var screen = Screen.GAME_DAY
     private var guideReturnScreen = Screen.GAME_DAY
     private var dooDooTheme = false
@@ -244,6 +248,9 @@ class MainActivity : Activity() {
     private lateinit var openSubtitlesSessionStatus: TextView
     private lateinit var openSubtitlesSessionButton: Button
     private lateinit var clearOpenSubtitlesSessionButton: Button
+    private lateinit var tmdbSessionStatus: TextView
+    private lateinit var tmdbSessionButton: Button
+    private lateinit var clearTmdbSessionButton: Button
     private var expandedFocusView: View? = null
     private lateinit var mediaPlayerSlot: FrameLayout
     private lateinit var mediaPlayerTitle: TextView
@@ -1177,6 +1184,18 @@ class MainActivity : Activity() {
             toast("OpenSubtitles session key cleared")
         }.apply { isEnabled = hasOpenSubtitlesSessionKey() }
         inputPanel.addView(clearOpenSubtitlesSessionButton, LinearLayout.LayoutParams(-1, dp(54)))
+        inputPanel.addView(space(8))
+        inputPanel.addView(label("TMDB MOVIE METADATA", 11f, mutedColor, true))
+        inputPanel.addView(label("Optional runtime-only bearer token for movie details, artwork, release dates, and genres. Metadata refresh never retunes playback.", 13f, mutedColor, false))
+        tmdbSessionStatus = label(tmdbSessionStatusText(), 13f, mutedColor, false)
+        inputPanel.addView(tmdbSessionStatus)
+        tmdbSessionButton = button(tmdbSessionButtonText()) { promptForTmdbToken() }
+        inputPanel.addView(tmdbSessionButton, LinearLayout.LayoutParams(-1, dp(54)))
+        clearTmdbSessionButton = button("Clear TMDB session token") {
+            clearTmdbSession()
+            toast("TMDB session token cleared")
+        }.apply { isEnabled = hasTmdbSession() }
+        inputPanel.addView(clearTmdbSessionButton, LinearLayout.LayoutParams(-1, dp(54)))
         bufferProfileButton = button(bufferProfileLabel()) { cycleBufferProfile() }
         inputPanel.addView(bufferProfileButton, LinearLayout.LayoutParams(-1, dp(54)))
         inputPanel.addView(label(storageStatus(), 13f, mutedColor, false))
@@ -1383,27 +1402,57 @@ class MainActivity : Activity() {
             button(category) { showLibraryCategoryPicker(kind, categories) },
             LinearLayout.LayoutParams(-1, dp(54))
         )
-        if (kind == MediaKind.SERIES && cards.isNotEmpty()) {
-            browsePanel.addView(
-                button(
-                    if (metadataBatchLoading) {
-                        "Refreshing TVmaze for visible series…"
-                    } else {
-                        "Refresh TVmaze for visible series"
-                    }
-                ) { refreshVisibleTvmazeMetadata(cards) }.apply {
-                    isEnabled = !metadataBatchLoading
-                },
-                LinearLayout.LayoutParams(-1, dp(54))
-            )
-            browsePanel.addView(
-                label(
-                    "Opt-in refresh · up to $MAX_METADATA_BATCH_SIZE visible titles · cached locally",
-                    13f,
-                    mutedColor,
-                    false
-                )
-            )
+        if (cards.isNotEmpty()) {
+            when (kind) {
+                MediaKind.SERIES -> {
+                    browsePanel.addView(
+                        button(
+                            if (metadataBatchLoading) {
+                                "Refreshing TVmaze for visible series…"
+                            } else {
+                                "Refresh TVmaze for visible series"
+                            }
+                        ) { refreshVisibleTvmazeMetadata(cards) }.apply {
+                            isEnabled = !metadataBatchLoading
+                        },
+                        LinearLayout.LayoutParams(-1, dp(54))
+                    )
+                    browsePanel.addView(
+                        label(
+                            "Opt-in refresh · up to $MAX_METADATA_BATCH_SIZE visible titles · cached locally",
+                            13f,
+                            mutedColor,
+                            false
+                        )
+                    )
+                }
+                MediaKind.MOVIE -> {
+                    browsePanel.addView(
+                        button(
+                            if (metadataBatchLoading) {
+                                "Refreshing TMDB for visible movies…"
+                            } else {
+                                "Refresh TMDB for visible movies"
+                            }
+                        ) { refreshVisibleTmdbMetadata(cards) }.apply {
+                            isEnabled = !metadataBatchLoading
+                        },
+                        LinearLayout.LayoutParams(-1, dp(54))
+                    )
+                    browsePanel.addView(
+                        label(
+                            if (hasTmdbSession()) {
+                                "Opt-in refresh · up to $MAX_METADATA_BATCH_SIZE visible titles · cached locally"
+                            } else {
+                                "Set a TMDB session token in Settings before refreshing movie metadata"
+                            },
+                            13f,
+                            mutedColor,
+                            false
+                        )
+                    )
+                }
+            }
         }
         browsePanel.addView(
             label("Showing ${cards.size} of ${filteredCards.size} matching titles", 13f, mutedColor, false)
@@ -1554,14 +1603,17 @@ class MainActivity : Activity() {
             .setTitle(card.title)
             .setMessage(details)
             .setNegativeButton("Close", null)
-        if (card.kind == MediaKind.SERIES) {
+        if (card.kind == MediaKind.SERIES || card.kind == MediaKind.MOVIE) {
+            val providerLabel = if (card.kind == MediaKind.SERIES) "TVmaze" else "TMDB"
             val metadataAction = button(
                 when {
-                    metadataLoadingCardId == card.id -> "Loading TVmaze metadata…"
-                    metadata != null -> "Refresh TVmaze metadata"
-                    else -> "Load TVmaze metadata"
+                    metadataLoadingCardId == card.id -> "Loading $providerLabel metadata…"
+                    metadata != null -> "Refresh $providerLabel metadata"
+                    else -> "Load $providerLabel metadata"
                 }
-            ) { loadTvmazeMetadata(card) }.apply {
+            ) {
+                if (card.kind == MediaKind.SERIES) loadTvmazeMetadata(card) else loadTmdbMetadata(card)
+            }.apply {
                 isEnabled = metadataLoadingCardId != card.id
             }
             val actionPanel = LinearLayout(this).apply {
@@ -1640,6 +1692,49 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun loadTmdbMetadata(card: MediaCard) {
+        if (card.kind != MediaKind.MOVIE || metadataBatchLoading || metadataLoadingCardId == card.id) return
+        val provider = tmdbMetadataProvider
+        if (provider == null) {
+            promptForTmdbToken { loadTmdbMetadata(card) }
+            return
+        }
+        metadataRequestId += 1
+        val requestId = metadataRequestId
+        metadataLoadingCardId = card.id
+        mediaDetailsDialog?.dismiss()
+        toast("Loading TMDB metadata…")
+        executeNetwork {
+            val result = runCatching {
+                provider.lookup(
+                    MetadataQuery(
+                        stableId = card.id,
+                        kind = card.kind,
+                        title = card.title
+                    )
+                )
+            }
+            mainHandler.post {
+                if (activityDestroyed || requestId != metadataRequestId) return@post
+                metadataLoadingCardId = null
+                result.onSuccess { lookup ->
+                    when (lookup) {
+                        is MetadataLookup.Found -> {
+                            catalogMetadata = catalogMetadata + (card.id to lookup.metadata)
+                            refreshLibraryScreens()
+                            showMediaDetails(applyCatalogMetadata(card))
+                            toast("TMDB metadata loaded")
+                        }
+                        MetadataLookup.NotFound -> toast("TMDB did not find ${card.title}")
+                        is MetadataLookup.Unavailable -> toast("TMDB unavailable · ${lookup.reason}")
+                    }
+                }.onFailure {
+                    toast("TMDB metadata could not be loaded")
+                }
+            }
+        }
+    }
+
     private fun refreshVisibleTvmazeMetadata(cards: List<MediaCard>) {
         if (metadataBatchLoading) return
         val targets = cards
@@ -1676,6 +1771,51 @@ class MainActivity : Activity() {
                 catalogMetadata = catalogMetadata + found
                 refreshLibraryScreens()
                 toast("TVmaze refresh complete · ${found.size} of ${targets.size} titles found")
+            }
+        }
+    }
+
+    private fun refreshVisibleTmdbMetadata(cards: List<MediaCard>) {
+        if (metadataBatchLoading) return
+        val provider = tmdbMetadataProvider
+        if (provider == null) {
+            promptForTmdbToken { refreshVisibleTmdbMetadata(cards) }
+            return
+        }
+        val targets = cards
+            .filter { it.kind == MediaKind.MOVIE }
+            .take(MAX_METADATA_BATCH_SIZE)
+        if (targets.isEmpty()) {
+            toast("No visible movies to refresh")
+            return
+        }
+        metadataRequestId += 1
+        val requestId = metadataRequestId
+        metadataLoadingCardId = null
+        metadataBatchLoading = true
+        mediaDetailsDialog?.dismiss()
+        refreshLibraryScreens()
+        toast("Refreshing TMDB for ${targets.size} visible movies…")
+        executeNetwork {
+            val found = targets.mapNotNull { card ->
+                runCatching {
+                    provider.lookup(
+                        MetadataQuery(
+                            stableId = card.id,
+                            kind = card.kind,
+                            title = card.title
+                        )
+                    )
+                }.getOrNull()?.let { lookup ->
+                    (lookup as? MetadataLookup.Found)?.let { card.id to it.metadata }
+                }
+            }.toMap()
+            mainHandler.post {
+                if (activityDestroyed || requestId != metadataRequestId) return@post
+                metadataBatchLoading = false
+                catalogMetadata = catalogMetadata + found
+                refreshLibraryScreens()
+                toast("TMDB refresh complete · ${found.size} of ${targets.size} titles found")
             }
         }
     }
@@ -2965,6 +3105,84 @@ class MainActivity : Activity() {
         }
         if (::clearOpenSubtitlesSessionButton.isInitialized) {
             clearOpenSubtitlesSessionButton.isEnabled = hasOpenSubtitlesSessionKey()
+        }
+    }
+
+    private fun promptForTmdbToken(onConfigured: () -> Unit = {}) {
+        val input = EditText(this).apply {
+            hint = "TMDB API read access token"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(4), dp(24), dp(4))
+            addView(input, LinearLayout.LayoutParams(-1, dp(56)))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("TMDB metadata session")
+            .setMessage("The token is used only in memory for this app session. It is never written to preferences, backups, logs, metadata cache, or playback requests.")
+            .setView(container)
+            .setPositiveButton("Use for session") { _, _ ->
+                val value = input.text.toString().trim()
+                input.text.clear()
+                if (value.isBlank()) {
+                    toast("Enter a TMDB read access token")
+                    return@setPositiveButton
+                }
+                configureTmdbSession(value)
+                onConfigured()
+            }
+            .setNeutralButton("Clear") { _, _ -> clearTmdbSession() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun configureTmdbSession(value: String) {
+        clearTmdbSession(updateControls = false)
+        val token = value.toCharArray()
+        tmdbMetadataProvider = CachedCatalogMetadataProvider(
+            upstream = TmdbMetadataProvider(HttpTmdbApiTransport(token)),
+            cache = RepositoryMetadataCache(localCatalogMetadataRepository, localCatalogMetadataRepository)
+        )
+        token.fill('\u0000')
+        tmdbSessionConfigured = true
+        updateTmdbSessionControls()
+        toast("TMDB metadata enabled for this session")
+    }
+
+    private fun hasTmdbSession(): Boolean = tmdbSessionConfigured && tmdbMetadataProvider != null
+
+    private fun clearTmdbSession(updateControls: Boolean = true) {
+        tmdbMetadataProvider = null
+        tmdbSessionConfigured = false
+        metadataRequestId += 1
+        metadataLoadingCardId = null
+        metadataBatchLoading = false
+        if (updateControls) updateTmdbSessionControls()
+    }
+
+    private fun tmdbSessionStatusText(): String = if (hasTmdbSession()) {
+        "TMDB token configured in memory · no token is persisted"
+    } else {
+        "No TMDB session token configured"
+    }
+
+    private fun tmdbSessionButtonText(): String = if (hasTmdbSession()) {
+        "Replace TMDB session token"
+    } else {
+        "Set TMDB session token"
+    }
+
+    private fun updateTmdbSessionControls() {
+        if (::tmdbSessionStatus.isInitialized) {
+            tmdbSessionStatus.text = tmdbSessionStatusText()
+        }
+        if (::tmdbSessionButton.isInitialized) {
+            tmdbSessionButton.text = tmdbSessionButtonText()
+        }
+        if (::clearTmdbSessionButton.isInitialized) {
+            clearTmdbSessionButton.isEnabled = hasTmdbSession()
         }
     }
 
@@ -4313,6 +4531,7 @@ class MainActivity : Activity() {
         companionRequestGate.begin()
         mediaDetailsDialog?.dismiss()
         mediaDetailsDialog = null
+        clearTmdbSession(updateControls = false)
         openSubtitlesSessionKey?.fill('\u0000')
         openSubtitlesSessionKey = null
         subtitleRequestId += 1
