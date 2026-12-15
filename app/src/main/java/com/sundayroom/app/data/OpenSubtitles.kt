@@ -274,6 +274,10 @@ class HttpOpenSubtitlesApiTransport(
 ) : OpenSubtitlesApiTransport {
     private val key = apiKey.copyOf()
 
+    fun clearApiKey() {
+        key.fill('\u0000')
+    }
+
     init {
         require(key.isNotEmpty()) { "OpenSubtitles API key must not be empty" }
         require(userAgent.isNotBlank() && userAgent.length <= MAX_USER_AGENT_LENGTH) {

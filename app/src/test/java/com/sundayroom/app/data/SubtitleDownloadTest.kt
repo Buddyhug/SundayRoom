@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -105,11 +106,71 @@ class SubtitleDownloadTest {
         assertFalse(httpFailure!!.message.orEmpty().contains("user:pass"))
     }
 
+    @Test
+    fun downloadLinkTransportPostsFileIdWithoutPuttingKeyInUrl() {
+        val connection = FakeSubtitleConnection(
+            URL("https://api.example/api/v1/download"),
+            200,
+            "{\"link\":\"https://dl.example/file?token=runtime\"}".toByteArray()
+        )
+        var apiKeyHeader: String? = null
+        connection.onRequestProperty = { key, value ->
+            if (key == "Api-Key") apiKeyHeader = value
+        }
+        val transport = HttpOpenSubtitlesDownloadLinkTransport(
+            apiKey = "runtime-api-key".toCharArray(),
+            baseUrl = URL("https://api.example/api/v1"),
+            allowedHost = { it == "dl.example" },
+            connectionFactory = { connection }
+        )
+
+        val url = transport.requestTemporaryUrl(
+            SubtitleCandidate(77, SubtitleLanguage.DUTCH),
+            SubtitleFileFormat.SRT
+        )
+
+        assertEquals("https://dl.example/file?token=runtime", url.toString())
+        assertEquals("runtime-api-key", apiKeyHeader)
+        assertTrue(connection.requestBody.toString(Charsets.UTF_8.name()).contains("\"file_id\":77"))
+        assertTrue(connection.requestBody.toString(Charsets.UTF_8.name()).contains("\"sub_format\":\"srt\""))
+        assertFalse(url.toString().contains("runtime-api-key"))
+        transport.clearApiKey()
+    }
+
+    @Test
+    fun candidateDownloadServiceBlocksDownloadWithoutConsent() {
+        var links = 0
+        var downloads = 0
+        val service = OpenSubtitlesCandidateDownloadService(
+            linkTransport = object : OpenSubtitlesDownloadLinkTransport {
+                override fun requestTemporaryUrl(candidate: SubtitleCandidate, format: SubtitleFileFormat?): URL {
+                    links += 1
+                    return URL("https://dl.example/file")
+                }
+            },
+            fileTransport = object : SubtitleFileDownloadTransport {
+                override fun download(temporaryUrl: URL): ByteArray {
+                    downloads += 1
+                    return "1\n00:00:01,000 --> 00:00:02,000\nHallo".toByteArray()
+                }
+            }
+        ) { SubtitleConsent() }
+
+        val result = service.download(SubtitleCandidate(77, SubtitleLanguage.DUTCH), SubtitleFileFormat.SRT)
+
+        assertEquals(SubtitleDownloadOutcome.Unavailable("subtitle provider is disabled", false), result)
+        assertEquals(0, links)
+        assertEquals(0, downloads)
+    }
+
     private class FakeSubtitleConnection(
         url: URL,
         private val statusCode: Int,
         private val body: ByteArray
     ) : HttpURLConnection(url) {
+        val requestBody = ByteArrayOutputStream()
+        var onRequestProperty: ((String, String) -> Unit)? = null
+
         override fun connect() = Unit
 
         override fun disconnect() = Unit
@@ -119,5 +180,11 @@ class SubtitleDownloadTest {
         override fun getResponseCode(): Int = statusCode
 
         override fun getInputStream() = body.inputStream()
+
+        override fun getOutputStream() = requestBody
+
+        override fun setRequestProperty(key: String, value: String) {
+            onRequestProperty?.invoke(key, value)
+        }
     }
 }

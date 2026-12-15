@@ -44,9 +44,21 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import com.sundayroom.app.data.CaptionCue
 import com.sundayroom.app.data.CaptionCueTimeline
+import com.sundayroom.app.data.BoundedSubtitleCache
+import com.sundayroom.app.data.CachedSubtitleProvider
+import com.sundayroom.app.data.ConsentAwareSubtitleProvider
+import com.sundayroom.app.data.HttpOpenSubtitlesApiTransport
+import com.sundayroom.app.data.HttpOpenSubtitlesDownloadLinkTransport
+import com.sundayroom.app.data.HttpSubtitleFileDownloadTransport
+import com.sundayroom.app.data.OpenSubtitlesCandidateDownloadService
+import com.sundayroom.app.data.OpenSubtitlesProvider
 import com.sundayroom.app.data.SubtitleConsent
+import com.sundayroom.app.data.SubtitleCandidate
 import com.sundayroom.app.data.SubtitleFileParser
 import com.sundayroom.app.data.SubtitleFileParseOutcome
+import com.sundayroom.app.data.SubtitleFileFormat
+import com.sundayroom.app.data.SubtitleLanguage
+import com.sundayroom.app.data.SubtitleLookup
 import com.sundayroom.app.data.CachedCatalogMetadataProvider
 import com.sundayroom.app.data.CatalogMetadata
 import com.sundayroom.app.data.HttpTvmazeApiTransport
@@ -192,9 +204,14 @@ class MainActivity : Activity() {
     private var mediaDetailsDialog: AlertDialog? = null
     private var currentMediaTitle: String? = null
     private var currentMediaId: String? = null
+    private var currentMediaKind: MediaKind? = null
     private var preferredAudioLanguage: String? = null
     private var preferredCaptionLanguage: String? = null
     private var subtitleConsent = SubtitleConsent()
+    private val openSubtitlesCache = BoundedSubtitleCache()
+    private var openSubtitlesSessionKey: CharArray? = null
+    private var subtitleRequestId = 0L
+    private var subtitleSearchLoading = false
     private var companionEndpoint: CompanionEndpoint? = null
     private var bufferProfile = PlaybackBufferProfile.BALANCED
     private var fantasyDataSource: FantasyDataSource = FixtureFantasyDataSource()
@@ -223,6 +240,9 @@ class MainActivity : Activity() {
     private lateinit var expandedVideoSlot: FrameLayout
     private lateinit var expandedGuideButton: Button
     private lateinit var expandedSidebarContent: LinearLayout
+    private lateinit var openSubtitlesSessionStatus: TextView
+    private lateinit var openSubtitlesSessionButton: Button
+    private lateinit var clearOpenSubtitlesSessionButton: Button
     private var expandedFocusView: View? = null
     private lateinit var mediaPlayerSlot: FrameLayout
     private lateinit var mediaPlayerTitle: TextView
@@ -1139,6 +1159,18 @@ class MainActivity : Activity() {
                 toast(if (checked) "Local AI translation allowed" else "Local AI translation disabled")
             }
         }, LinearLayout.LayoutParams(-1, dp(52)))
+        inputPanel.addView(space(8))
+        inputPanel.addView(label("OPENSUBTITLES SESSION", 11f, mutedColor, true))
+        inputPanel.addView(label("The API key is memory-only, used only after consent, and cleared when Sunday Room exits.", 13f, mutedColor, false))
+        openSubtitlesSessionStatus = label(openSubtitlesSessionStatusText(), 13f, mutedColor, false)
+        inputPanel.addView(openSubtitlesSessionStatus)
+        openSubtitlesSessionButton = button(openSubtitlesSessionButtonText()) { promptForOpenSubtitlesKey() }
+        inputPanel.addView(openSubtitlesSessionButton, LinearLayout.LayoutParams(-1, dp(54)))
+        clearOpenSubtitlesSessionButton = button("Clear OpenSubtitles session key") {
+            clearOpenSubtitlesSessionKey()
+            toast("OpenSubtitles session key cleared")
+        }.apply { isEnabled = hasOpenSubtitlesSessionKey() }
+        inputPanel.addView(clearOpenSubtitlesSessionButton, LinearLayout.LayoutParams(-1, dp(54)))
         bufferProfileButton = button(bufferProfileLabel()) { cycleBufferProfile() }
         inputPanel.addView(bufferProfileButton, LinearLayout.LayoutParams(-1, dp(54)))
         inputPanel.addView(label(storageStatus(), 13f, mutedColor, false))
@@ -1991,8 +2023,11 @@ class MainActivity : Activity() {
         val url = card.playbackUrl ?: return
         mediaPlayerReturnScreen = screen
         mediaPlayerReturnCardId = returnCardId ?: card.id
+        subtitleRequestId += 1
+        subtitleSearchLoading = false
         currentMediaTitle = card.title
         currentMediaId = card.id
+        currentMediaKind = card.kind
         currentChannel = null
         currentPlaybackChannel = null
         currentPlaybackUsesXtream = false
@@ -2519,9 +2554,12 @@ class MainActivity : Activity() {
         currentChannel = channel
         currentPlaybackChannel = channel
         currentPlaybackUsesXtream = xtreamSessionActive
+        subtitleRequestId += 1
+        subtitleSearchLoading = false
         clearExternalCaptionCues()
         currentMediaTitle = null
         currentMediaId = null
+        currentMediaKind = null
         mainHandler.removeCallbacks(mediaWatchTicker)
         lastPlaybackError = null
         bufferingStartedAtMs = 0L
@@ -2671,6 +2709,7 @@ class MainActivity : Activity() {
             "Captions: ${selectedTrackLabel(C.TRACK_TYPE_TEXT, "Off")}",
             "Video size: ${resizeModeLabel(playerView.resizeMode)}",
             "Stream info",
+            "Search OpenSubtitles",
             "Load SRT/VTT file",
             "Clear loaded subtitles"
         )
@@ -2683,8 +2722,9 @@ class MainActivity : Activity() {
                     1 -> showCaptionChoices()
                     2 -> showVideoSizeChoices()
                     3 -> showStreamDiagnostics()
-                    4 -> launchImport(ImportType.EXTERNAL_CAPTIONS)
-                    5 -> {
+                    4 -> searchOpenSubtitles()
+                    5 -> launchImport(ImportType.EXTERNAL_CAPTIONS)
+                    6 -> {
                         if (externalCaptionTimeline.hasCues) {
                             clearExternalCaptionCues()
                             toast("Loaded subtitles cleared")
@@ -2695,6 +2735,237 @@ class MainActivity : Activity() {
                 }
             }
             .show()
+    }
+
+    private fun searchOpenSubtitles() {
+        if (currentMediaId == null || currentMediaTitle == null || currentMediaKind == null) {
+            toast("OpenSubtitles search is available during movie or series playback")
+            return
+        }
+        if (!subtitleConsent.allowOpenSubtitles) {
+            toast("Enable OpenSubtitles fallback in Settings first")
+            return
+        }
+        if (!hasOpenSubtitlesSessionKey()) {
+            promptForOpenSubtitlesKey { showOpenSubtitlesLanguageChoices() }
+            return
+        }
+        showOpenSubtitlesLanguageChoices()
+    }
+
+    private fun showOpenSubtitlesLanguageChoices() {
+        val choices = listOf(
+            SubtitleLanguage.ENGLISH to "English",
+            SubtitleLanguage.SPANISH to "Spanish",
+            SubtitleLanguage.DUTCH to "Dutch"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Search OpenSubtitles")
+            .setMessage("Choose the subtitle language. Results are fetched off the UI thread and attach without retuning the current player.")
+            .setItems(choices.map { it.second }.toTypedArray()) { _, which ->
+                searchOpenSubtitles(choices[which].first)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun searchOpenSubtitles(language: SubtitleLanguage) {
+        val stableId = currentMediaId ?: return
+        val title = currentMediaTitle ?: return
+        val kind = currentMediaKind ?: return
+        val key = openSubtitlesSessionKey?.copyOf()
+        if (key == null || key.all { it == '\u0000' }) {
+            toast("Set an OpenSubtitles session key first")
+            return
+        }
+        val requestId = ++subtitleRequestId
+        val consentSnapshot = subtitleConsent
+        subtitleSearchLoading = true
+        toast("Searching OpenSubtitles…")
+        executeNetwork {
+            val result = runCatching {
+                val transport = HttpOpenSubtitlesApiTransport(key)
+                try {
+                    CachedSubtitleProvider(
+                        upstream = ConsentAwareSubtitleProvider(
+                            upstream = OpenSubtitlesProvider(transport),
+                            consent = { consentSnapshot }
+                        ),
+                        cache = openSubtitlesCache
+                    ).search(
+                        com.sundayroom.app.data.SubtitleSearchQuery(
+                            stableId = stableId,
+                            kind = kind,
+                            title = title,
+                            language = language
+                        )
+                    )
+                } finally {
+                    transport.clearApiKey()
+                }
+            }.also {
+                key.fill('\u0000')
+            }
+            mainHandler.post {
+                if (activityDestroyed || requestId != subtitleRequestId) return@post
+                subtitleSearchLoading = false
+                result.onSuccess { lookup ->
+                    when (lookup) {
+                        is SubtitleLookup.Found -> showOpenSubtitlesCandidates(lookup.result.candidates, lookup.result.attribution)
+                        SubtitleLookup.NotFound -> toast("No ${languageLabel(language).lowercase()} OpenSubtitles found")
+                        is SubtitleLookup.Unavailable -> toast("OpenSubtitles unavailable · ${lookup.reason}")
+                    }
+                }.onFailure {
+                    toast("OpenSubtitles search failed")
+                }
+            }
+        }
+    }
+
+    private fun showOpenSubtitlesCandidates(candidates: List<SubtitleCandidate>, attribution: String) {
+        val visibleCandidates = candidates.take(MAX_SUBTITLE_CANDIDATES_TO_SHOW)
+        if (visibleCandidates.isEmpty()) {
+            toast("OpenSubtitles returned no usable files")
+            return
+        }
+        val labels = visibleCandidates.map(::subtitleCandidateLabel).toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("OpenSubtitles matches")
+            .setMessage("$attribution\n\nSelect a match to download, validate, and attach it in memory. Playback will continue without a retune.")
+            .setItems(labels) { _, which -> downloadOpenSubtitleCandidate(visibleCandidates[which]) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun downloadOpenSubtitleCandidate(candidate: SubtitleCandidate) {
+        val key = openSubtitlesSessionKey?.copyOf()
+        if (key == null || key.all { it == '\u0000' }) {
+            toast("Set an OpenSubtitles session key first")
+            return
+        }
+        val requestId = ++subtitleRequestId
+        val consentSnapshot = subtitleConsent
+        subtitleSearchLoading = true
+        toast("Loading ${languageLabel(candidate.language)} captions…")
+        executeNetwork {
+            val result = runCatching {
+                val linkTransport = HttpOpenSubtitlesDownloadLinkTransport(key)
+                try {
+                    OpenSubtitlesCandidateDownloadService(
+                        linkTransport = linkTransport,
+                        fileTransport = HttpSubtitleFileDownloadTransport(),
+                        consent = { consentSnapshot }
+                    ).download(candidate, SubtitleFileFormat.SRT)
+                } finally {
+                    linkTransport.clearApiKey()
+                }
+            }.also {
+                key.fill('\u0000')
+            }
+            mainHandler.post {
+                if (activityDestroyed || requestId != subtitleRequestId) return@post
+                subtitleSearchLoading = false
+                result.onSuccess { outcome ->
+                    when (outcome) {
+                        is com.sundayroom.app.data.SubtitleDownloadOutcome.Parsed -> {
+                            applyExternalCaptionCues(outcome.result.cues)
+                            setPlaybackStatus("${languageLabel(candidate.language)} external captions loaded · playback continues")
+                            toast("OpenSubtitles captions loaded without retuning")
+                        }
+                        is com.sundayroom.app.data.SubtitleDownloadOutcome.Rejected -> {
+                            toast("Subtitle file rejected: ${outcome.reason}")
+                        }
+                        is com.sundayroom.app.data.SubtitleDownloadOutcome.Unavailable -> {
+                            toast("OpenSubtitles unavailable · ${outcome.reason}")
+                        }
+                    }
+                }.onFailure {
+                    toast("OpenSubtitles captions could not be loaded")
+                }
+            }
+        }
+    }
+
+    private fun subtitleCandidateLabel(candidate: SubtitleCandidate): String = listOfNotNull(
+        candidate.release?.takeIf { it.isNotBlank() },
+        candidate.format?.uppercase(),
+        languageLabel(candidate.language),
+        "file ${candidate.fileId}",
+        "${if (candidate.trustedSource) "trusted" else "community"}${if (candidate.hearingImpaired) " · HI" else ""}"
+    ).joinToString(" · ")
+
+    private fun languageLabel(language: SubtitleLanguage): String = when (language) {
+        SubtitleLanguage.ENGLISH -> "English"
+        SubtitleLanguage.SPANISH -> "Spanish"
+        SubtitleLanguage.DUTCH -> "Dutch"
+    }
+
+    private fun promptForOpenSubtitlesKey(onConfigured: () -> Unit = {}) {
+        val input = EditText(this).apply {
+            hint = "OpenSubtitles API key"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(4), dp(24), dp(4))
+            addView(input, LinearLayout.LayoutParams(-1, dp(56)))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("OpenSubtitles session key")
+            .setMessage("The key is used only in memory for this app session. It is never written to preferences, backups, logs, or provider requests outside the OpenSubtitles API header.")
+            .setView(container)
+            .setPositiveButton("Use for session") { _, _ ->
+                val value = input.text.toString().trim()
+                input.text.clear()
+                if (value.isBlank()) {
+                    toast("Enter an OpenSubtitles API key")
+                    return@setPositiveButton
+                }
+                clearOpenSubtitlesSessionKey()
+                openSubtitlesSessionKey = value.toCharArray()
+                updateOpenSubtitlesSessionControls()
+                toast("OpenSubtitles key configured for this session")
+                onConfigured()
+            }
+            .setNeutralButton("Clear", null)
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun hasOpenSubtitlesSessionKey(): Boolean =
+        openSubtitlesSessionKey?.any { it != '\u0000' } == true
+
+    private fun clearOpenSubtitlesSessionKey() {
+        openSubtitlesSessionKey?.fill('\u0000')
+        openSubtitlesSessionKey = null
+        subtitleRequestId += 1
+        subtitleSearchLoading = false
+        updateOpenSubtitlesSessionControls()
+    }
+
+    private fun openSubtitlesSessionStatusText(): String = if (hasOpenSubtitlesSessionKey()) {
+        "Session key configured in memory · no key is persisted"
+    } else {
+        "No session key configured"
+    }
+
+    private fun openSubtitlesSessionButtonText(): String = if (hasOpenSubtitlesSessionKey()) {
+        "Replace OpenSubtitles session key"
+    } else {
+        "Set OpenSubtitles session key"
+    }
+
+    private fun updateOpenSubtitlesSessionControls() {
+        if (::openSubtitlesSessionStatus.isInitialized) {
+            openSubtitlesSessionStatus.text = openSubtitlesSessionStatusText()
+        }
+        if (::openSubtitlesSessionButton.isInitialized) {
+            openSubtitlesSessionButton.text = openSubtitlesSessionButtonText()
+        }
+        if (::clearOpenSubtitlesSessionButton.isInitialized) {
+            clearOpenSubtitlesSessionButton.isEnabled = hasOpenSubtitlesSessionKey()
+        }
     }
 
     private fun showVideoSizeChoices() {
@@ -4042,6 +4313,9 @@ class MainActivity : Activity() {
         companionRequestGate.begin()
         mediaDetailsDialog?.dismiss()
         mediaDetailsDialog = null
+        openSubtitlesSessionKey?.fill('\u0000')
+        openSubtitlesSessionKey = null
+        subtitleRequestId += 1
         saveCurrentMediaWatchState()
         networkExecutor.shutdownNow()
         localStateDatabase.close()
@@ -4140,5 +4414,6 @@ class MainActivity : Activity() {
         private const val MAX_LIBRARY_CARDS = 100
         private const val MAX_LIBRARY_CATEGORIES = 80
         private const val MAX_METADATA_BATCH_SIZE = 20
+        private const val MAX_SUBTITLE_CANDIDATES_TO_SHOW = 12
     }
 }
