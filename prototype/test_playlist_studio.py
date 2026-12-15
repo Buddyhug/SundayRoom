@@ -129,7 +129,29 @@ class PlaylistStudioTests(unittest.TestCase):
         self.assertIn("const filtered = state.channels.filter(row =>", self.html)
         self.assertIn("left.name.localeCompare(right.name) || left.id.localeCompare(right.id)", self.html)
         self.assertIn("Number(right.favorite) - Number(left.favorite)", self.html)
-        self.assertIn("['group', 'language', 'sort', 'source', 'excludeAdult', 'dedupe', 'favoritesOnly']", self.html)
+        self.assertIn("['group', 'language', 'subtitles', 'sort', 'source', 'excludeAdult', 'dedupe', 'favoritesOnly']", self.html)
+
+    def test_content_rules_track_language_subtitles_and_adult_flags(self):
+        for control in ('language', 'subtitles', 'excludeAdult'):
+            self.assertIn(f'id="{control}"', self.html)
+        self.assertIn('<option value="unknown">Unknown / review</option>', self.html)
+        self.assertIn('<option value="english">English subtitles</option>', self.html)
+        self.assertIn("const englishSubtitlePattern =", self.html)
+        self.assertIn("const hasEnglishSubtitles = value =>", self.html)
+        self.assertIn("hasEnglishSubtitles: hasEnglishSubtitles(", self.html)
+        self.assertIn("isAdult: sensitivePattern.test(", self.html)
+        self.assertIn("if (subtitles === 'english' && !row.hasEnglishSubtitles) return false;", self.html)
+        self.assertIn("if (subtitles === 'none' && row.hasEnglishSubtitles) return false;", self.html)
+        self.assertIn("if (row.language !== 'unknown') attributes.push", self.html)
+        self.assertIn("tvg-subtitles=\"English\"", self.html)
+
+    def test_content_rule_metadata_survives_history_refresh_and_catalog_publish(self):
+        self.assertIn('hasEnglishSubtitles: row.hasEnglishSubtitles === true,', self.html)
+        self.assertIn('isAdult: row.isAdult === true,', self.html)
+        self.assertIn("subtitles: $('subtitles').value,", self.html)
+        self.assertIn("$('subtitles').value = rules.subtitles;", self.html)
+        self.assertIn("hasEnglishSubtitles: source.hasEnglishSubtitles === true,", self.html)
+        self.assertIn("isAdult: source.isAdult === true", self.html)
 
     def test_custom_logo_is_an_overlay_not_provider_snapshot_data(self):
         self.assertIn("logo: ''", self.html)
@@ -146,7 +168,7 @@ class PlaylistStudioTests(unittest.TestCase):
         self.assertIn('const refreshSources = () =>', self.html)
         self.assertIn("if (providerId && row.providerId !== providerId) return false;", self.html)
         self.assertIn("if (favoritesOnly && !row.favorite) return false;", self.html)
-        self.assertIn("['group', 'language', 'sort', 'source', 'excludeAdult', 'dedupe', 'favoritesOnly']", self.html)
+        self.assertIn("['group', 'language', 'subtitles', 'sort', 'source', 'excludeAdult', 'dedupe', 'favoritesOnly']", self.html)
 
     def test_bulk_guide_mapping_is_reversible(self):
         for control in ('bulkGuide', 'applyBulkGuide'):

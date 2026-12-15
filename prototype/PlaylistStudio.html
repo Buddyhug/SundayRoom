@@ -29,7 +29,7 @@
     .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
     .status { margin-top:14px; color:var(--muted); min-height:22px; }
     .status strong { color:var(--accent); }
-    .toolbar { display:grid; grid-template-columns:minmax(180px,2fr) repeat(4,minmax(120px,1fr)); gap:8px; margin-bottom:12px; }
+    .toolbar { display:grid; grid-template-columns:minmax(180px,2fr) repeat(5,minmax(120px,1fr)); gap:8px; margin-bottom:12px; }
     .smart-toolbar { display:grid; grid-template-columns:minmax(160px,1fr) minmax(180px,2fr) auto auto; gap:8px; margin:12px 0; }
     .checks { display:flex; flex-wrap:wrap; gap:14px; margin:12px 0; color:var(--muted); }
     .checks label { margin:0; }
@@ -170,7 +170,13 @@
             <option value="">All languages</option>
             <option value="english">English</option>
             <option value="spanish">Spanish</option>
-            <option value="foreign">Foreign / subtitled</option>
+            <option value="foreign">Other foreign language</option>
+            <option value="unknown">Unknown / review</option>
+          </select>
+          <select id="subtitles">
+            <option value="">All caption availability</option>
+            <option value="english">English subtitles</option>
+            <option value="none">No English subtitles</option>
           </select>
           <select id="sort">
             <option value="source">Source order</option>
@@ -217,6 +223,7 @@
       const history = { entries: [], cursor: -1, restoring: false };
       const $ = id => document.getElementById(id);
       const sensitivePattern = /(^|\b)(adult|xxx|porn|18\+)(\b|$)/i;
+      const englishSubtitlePattern = /\b(english|eng(?:lish)?|en)\s*(?:subtitles?|subs?)\b|\bclosed\s+captions?\b|\[(?:cc|en)\]/i;
       const attribute = (text, key) => {
         const match = text.match(new RegExp(`${key}="([^"]*)"`, 'i'));
         return match ? match[1].trim() : '';
@@ -246,7 +253,8 @@
           rules: {
             search: String(rules.search || '').slice(0, 200),
             group: String(rules.group || '').slice(0, 160),
-            language: String(rules.language || ''),
+            language: ['english', 'spanish', 'foreign', 'unknown'].includes(rules.language) ? rules.language : '',
+            subtitles: ['english', 'none'].includes(rules.subtitles) ? rules.subtitles : '',
             sort: ['source', 'name', 'group', 'favorite'].includes(rules.sort) ? rules.sort : 'source',
             source: String(rules.source || '').slice(0, 160),
             excludeAdult: rules.excludeAdult !== false,
@@ -267,13 +275,14 @@
         try { window.localStorage.setItem(smartPlaylistStorageKey, JSON.stringify(smartPlaylists.entries)); } catch (_) {}
       };
       loadSmartPlaylists();
-      const languageOf = value => {
-        const text = value.toLowerCase();
+      const languageOf = (value, explicitLanguage = '') => {
+        const text = String(explicitLanguage || value).toLowerCase();
         if (/\b(spanish|espanol|español|latino|latina)\b/.test(text)) return 'spanish';
-        if (/\b(english|eng|usa|us)\b/.test(text)) return 'english';
         if (/\b(french|german|italian|dutch|nl|fr|de|it)\b/.test(text)) return 'foreign';
+        if (/\b(english|eng|usa|us)\b/.test(text)) return 'english';
         return 'unknown';
       };
+      const hasEnglishSubtitles = value => englishSubtitlePattern.test(String(value || ''));
       const parseM3u = (text, source) => {
         const rows = [];
         let pending = null;
@@ -287,7 +296,14 @@
             const name = attribute(metadata, 'tvg-name') || fallbackName;
             const group = attribute(metadata, 'group-title') || 'Other';
             const tvgId = attribute(metadata, 'tvg-id');
-            pending = { name, group, tvgId, logo: attribute(metadata, 'tvg-logo') };
+            pending = {
+              name,
+              group,
+              tvgId,
+              logo: attribute(metadata, 'tvg-logo'),
+              language: attribute(metadata, 'tvg-language'),
+              subtitles: attribute(metadata, 'tvg-subtitles')
+            };
             return;
           }
           if (trimmed.startsWith('#') || !pending) return;
@@ -303,7 +319,9 @@
             name: original.name,
             group: original.group,
             guideId: original.tvgId,
-            language: languageOf(`${original.name} ${original.group}`),
+             language: languageOf(`${original.name} ${original.group}`, original.language),
+             hasEnglishSubtitles: hasEnglishSubtitles(`${original.subtitles} ${original.name} ${original.group}`),
+             isAdult: sensitivePattern.test(`${original.name} ${original.group}`),
             hidden: false,
             favorite: false,
             logo: ''
@@ -337,6 +355,8 @@
           group: row.group,
           guideId: row.guideId,
           language: row.language,
+          hasEnglishSubtitles: row.hasEnglishSubtitles === true,
+          isAdult: row.isAdult === true,
           hidden: row.hidden,
           favorite: row.favorite,
           logo: row.logo || ''
@@ -345,7 +365,12 @@
       });
       const snapshotKey = value => JSON.stringify(value);
       const restoreSnapshot = saved => {
-        state.channels = saved.channels.map(row => ({ ...row, original: { ...row.original } }));
+        state.channels = saved.channels.map(row => ({
+          ...row,
+          original: { ...row.original },
+          hasEnglishSubtitles: row.hasEnglishSubtitles === true,
+          isAdult: row.isAdult === true || sensitivePattern.test(`${row.original?.name || row.name} ${row.original?.group || row.group}`)
+        }));
         state.selectedIds.clear();
         state.guideText = saved.guideText || '';
         if (state.guideText) {
@@ -405,13 +430,16 @@
         const query = $('search').value.trim().toLowerCase();
         const group = $('group').value;
         const language = $('language').value;
+        const subtitles = $('subtitles').value;
         const providerId = $('source').value;
         const favoritesOnly = $('favoritesOnly').checked;
         const seen = new Set();
         const filtered = state.channels.filter(row => {
-          if ($('excludeAdult').checked && sensitivePattern.test(`${row.name} ${row.group}`)) return false;
+          if ($('excludeAdult').checked && (row.isAdult === true || sensitivePattern.test(`${row.name} ${row.group}`))) return false;
           if (group && row.group !== group) return false;
           if (language && row.language !== language) return false;
+          if (subtitles === 'english' && !row.hasEnglishSubtitles) return false;
+          if (subtitles === 'none' && row.hasEnglishSubtitles) return false;
           if (providerId && row.providerId !== providerId) return false;
           if (favoritesOnly && !row.favorite) return false;
           if (query && !`${row.name} ${row.group} ${row.guideId}`.toLowerCase().includes(query)) return false;
@@ -458,6 +486,7 @@
         search: $('search').value,
         group: $('group').value,
         language: $('language').value,
+        subtitles: $('subtitles').value,
         sort: $('sort').value,
         source: $('source').value,
         excludeAdult: $('excludeAdult').checked,
@@ -498,6 +527,7 @@
         $('search').value = rules.search;
         $('group').value = rules.group;
         $('language').value = rules.language;
+        $('subtitles').value = rules.subtitles;
         $('sort').value = rules.sort;
         $('source').value = rules.source;
         $('excludeAdult').checked = rules.excludeAdult;
@@ -530,7 +560,7 @@
             <td><input class="name" type="text" value="${escapeHtml(row.name)}"><small>${escapeHtml(row.original.tvgId || row.id)}</small></td>
             <td><input class="group-name" type="text" value="${escapeHtml(row.group)}"><small>${escapeHtml(safeHost(row.original.url))}</small></td>
             <td><input class="guide" type="text" value="${escapeHtml(row.guideId || '')}" placeholder="XMLTV id"><small>${escapeHtml(guideName)}</small></td>
-            <td><span class="pill">${escapeHtml(row.language)}</span></td>
+            <td><span class="pill">${escapeHtml(row.language)}</span><small>${row.hasEnglishSubtitles ? 'English subs' : 'No English subs'}</small></td>
             <td><label><input class="hidden-row" type="checkbox" ${row.hidden ? 'checked' : ''}>Hide</label><label><input class="favorite" type="checkbox" ${row.favorite ? 'checked' : ''}>Favorite</label><label>Logo <input class="logo" type="url" value="${escapeHtml(row.logo || '')}" placeholder="Custom logo URL"></label></td>
           </tr>`;
         }).join('') : '<tr><td class="empty" colspan="6">No channels match the current filters.</td></tr>';
@@ -717,8 +747,8 @@
             logoUrl: safeMetadataUrl(row.original.logo),
             guideChannelId: row.original.tvgId || null,
             language: String(row.language || 'unknown').toUpperCase(),
-            hasEnglishSubtitles: row.language === 'foreign',
-            isAdult: sensitivePattern.test(`${row.original.name} ${row.original.group}`)
+            hasEnglishSubtitles: row.hasEnglishSubtitles === true,
+            isAdult: row.isAdult === true || sensitivePattern.test(`${row.original.name} ${row.original.group}`)
           };
         })
       });
@@ -738,7 +768,9 @@
               tvgId: source.guideChannelId || row.original.tvgId,
               logo: source.logoUrl || row.original.logo
             },
-            language: String(source.language || row.language).toLowerCase()
+            language: String(source.language || row.language).toLowerCase(),
+            hasEnglishSubtitles: source.hasEnglishSubtitles === true,
+            isAdult: source.isAdult === true
           };
         });
         companion.catalogRevision = Number(catalog.revision || 0);
@@ -997,6 +1029,8 @@
             return;
           }
           const attributes = [`tvg-id="${row.guideId || row.original.tvgId}"`, `tvg-name="${row.name.replaceAll('"', '')}"`, `group-title="${row.group.replaceAll('"', '')}"`];
+          if (row.language !== 'unknown') attributes.push(`tvg-language="${row.language}"`);
+          if (row.hasEnglishSubtitles) attributes.push('tvg-subtitles="English"');
           const logo = row.logo || row.original.logo;
           if (logo) attributes.push(`tvg-logo="${logo.replaceAll('"', '')}"`);
           output.push(`#EXTINF:-1 ${attributes.join(' ')},${row.name}`);
@@ -1037,7 +1071,7 @@
       $('xmltvFile').addEventListener('change', event => { const file = event.target.files[0]; if (!file) return; readFile(file, text => { try { applyXmltv(text, file.name); } catch (error) { $('status').textContent = error.message; } }); });
       $('loadXmltvUrl').addEventListener('click', loadXmltvUrl);
       $('search').addEventListener('input', () => { smartPlaylists.selectedId = ''; render(); });
-      ['group', 'language', 'sort', 'source', 'excludeAdult', 'dedupe', 'favoritesOnly'].forEach(id => $(id).addEventListener('change', () => { smartPlaylists.selectedId = ''; render(); }));
+      ['group', 'language', 'subtitles', 'sort', 'source', 'excludeAdult', 'dedupe', 'favoritesOnly'].forEach(id => $(id).addEventListener('change', () => { smartPlaylists.selectedId = ''; render(); }));
       $('smartPlaylist').addEventListener('change', applySmartPlaylist);
       $('saveSmartPlaylist').addEventListener('click', saveSmartPlaylist);
       $('deleteSmartPlaylist').addEventListener('click', deleteSmartPlaylist);
@@ -1100,7 +1134,7 @@
       }
       recordVersion('Initial');
       render();
-      window.SundayRoomStudio = { parseM3u, parseXmltv, stableId, safeHost, snapshot, snapshotKey, catalogPayload, mergeCatalog, apiPath, fetchRemoteText };
+       window.SundayRoomStudio = { parseM3u, parseXmltv, stableId, safeHost, languageOf, hasEnglishSubtitles, snapshot, snapshotKey, catalogPayload, mergeCatalog, apiPath, fetchRemoteText };
     })();
   </script>
 </body>
