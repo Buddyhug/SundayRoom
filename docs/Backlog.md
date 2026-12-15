@@ -83,9 +83,12 @@ The backlog keeps the original Shield roadmap and adds Cloud and Playlist Studio
 
 ## Later - Phase 4 and 5 clients and advanced features
 
-- [ ] `CLI-01` Add Android mobile and Apple TV clients with native playback engines and contract conformance tests.
+- [ ] `CLI-01` Add an independent Android TV/Google TV client target with native Kotlin/Media3 playback, D-pad focus, and TV contract conformance tests; keep the Shield as the reference device.
 - [ ] `CLI-02` Add the desktop web companion for browsing, administration, and remote control; do not relay live streams through the cloud. The PC companion now has a token-protected local metadata snapshot and health endpoint as the first seam.
 - [ ] `CLI-03` Add Apple App Intents/Siri controls and native AVFoundation caption selection after the Apple client checkpoint; Siri is not a subtitle translation backend.
+- [ ] `CLI-04` Add an independent Android mobile client for phones and tablets with native Kotlin/Media3 playback, touch navigation, and mobile capability tests.
+- [ ] `CLI-05` Add an independent Apple mobile client for iPhone and iPad with native Swift/AVFoundation playback, accessibility, and mobile capability tests.
+- [ ] `CLI-06` Add an independent Apple TV/tvOS client with native Swift/AVFoundation playback, focus-engine navigation, and tvOS capability tests.
 - [ ] `ADV-01` Add advanced sports mapping, smart playlists, health monitoring, and authorized DVR storage after reliability gates pass.
 - [ ] `ADV-02` Evaluate Fire TV and macOS only after the shared contracts and platform capability matrix are stable.
 
@@ -94,7 +97,7 @@ The backlog keeps the original Shield roadmap and adds Cloud and Playlist Studio
 1. Playback reliability and one-provider-connection behavior remain green on physical Shield hardware.
 2. Local-first tests pass before any cloud implementation is enabled by default.
 3. Security review covers credentials, exports, device revocation, backups, and logs.
-4. Each new client passes the same data-contract and deletion/reset fixtures before feature parity is discussed.
+4. Each new client passes the same data-contract and deletion/reset fixtures before feature parity is discussed; Android TV/Google TV, Android mobile, Apple TV, and Apple mobile remain separate native acceptance targets.
 
 ## Developer toolkit backlog
 

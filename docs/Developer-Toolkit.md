@@ -21,7 +21,7 @@ The Android CLI's official Codex plugin can be evaluated with `codex plugin mark
 
 - **Supabase MCP:** evaluate at the Cloud checkpoint after SQLite, migrations, and offline conflict tests. Requires a project, least-privilege keys, and an explicit decision between hosted and self-hosted deployment.
 - **Sentry MCP:** add after playback diagnostics have stable redaction and event schemas. Requires an organization/project authorization and a DSN; never attach stream URLs or credentials to events.
-- **Apple/Xcode MCP:** evaluate only on macOS with Xcode and Apple signing access. The Windows Shield build does not require it.
+- **Apple/Xcode MCP:** evaluate only on macOS with Xcode and Apple signing access for the independent Apple TV and Apple mobile targets. The Windows Shield build does not require it.
 - **Gemini API:** optional remote subtitle/search provider after local/open-source processing is measured. Requires a user-supplied key, per-profile opt-in, a budget cap, and a clear data-processing disclosure. Do not put the key in the APK.
 - **OpenAI API and OpenSubtitles AI translation:** optional alternatives, not defaults. They require separate keys/credits and explicit approval before paid use.
 

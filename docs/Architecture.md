@@ -84,8 +84,19 @@ The roadmap uses provider adapters behind versioned interfaces. TMDB and TVmaze 
 1. `PlaylistChannel` currently combines source metadata and a playback URL because the Shield parser/player needs a convenient runtime object. New cloud-facing models use `ProviderChannelRecord` plus `ChannelCustomization`; migrate the Android cache at the SQLite checkpoint rather than destabilizing current playback.
 2. Some local state still lives in preference-backed stores. Keep the interfaces stable, then add a SQLite implementation with a one-way migration and rollback export.
 3. Xtream parsing currently builds authorized URLs in memory for Media3. Keep that path for the Shield, but do not place those URLs in sync DTOs or cloud backups.
-4. `PlatformCapabilityMatrix` correctly marks Apple TV, mobile, and web as future clients. Do not turn it into a shared UI layer; share contracts and rules only.
-5. Smart failover, multi-provider consolidation, cloud auth, and web editing remain later checkpoints. They must not be smuggled into the one-player Shield acceptance flow.
+4. `PlatformCapabilityMatrix` marks Android TV/Google TV, Android mobile, Apple TV, Apple mobile, and web as separate client targets. Do not turn it into a shared UI layer; share contracts and rules only.
+5. Smart failover, multi-provider consolidation, cloud auth, web editing, and native client expansion remain later checkpoints. They must not be smuggled into the one-player Shield acceptance flow.
+
+## Independent client boundaries
+
+| Client | Native playback and UI | Shared with SundayRoom |
+|---|---|---|
+| Android TV / Google TV | Kotlin/Media3, D-pad focus, TV layouts, and the Shield one-player contract | Portable models, local repositories, sync contracts, and credential policy |
+| Android mobile | Kotlin/Media3, touch/back navigation, phone/tablet layouts, and optional PiP | Portable models, local repositories, sync contracts, and credential policy |
+| Apple TV | Swift/tvOS, AVFoundation, focus engine, and Siri/App Intents integration | Portable models, local repositories, sync contracts, and credential policy |
+| Apple mobile | Swift/iOS/iPadOS, AVFoundation, touch/accessibility, and optional Handoff/AirPlay | Portable models, local repositories, sync contracts, and credential policy |
+
+Each target owns its player lifecycle, focus model, caption/audio controls, and package/bundle identity. Cloud connectivity remains optional for playback on every target.
 
 ## Integration checkpoints
 
@@ -95,7 +106,7 @@ The roadmap uses provider adapters behind versioned interfaces. TMDB and TVmaze 
 | B - local data foundation | SQLite schema, migration/export, provider snapshot/customization separation, offline restart, and tombstone tests pass | Begin cloud evaluation |
 | C - Cloud foundation | Auth, household profiles, device pairing/revocation, encrypted backup, pull/push sync, offline reconciliation, and self-host transport tests pass | Begin Playlist Studio |
 | D - Playlist Studio | Refresh re-applies rules, bulk edits are versioned/undoable, private exports are revocable, and source failover is observable | Add web administration |
-| E - client expansion | Contract conformance and native playback tests pass on Android mobile, Apple TV, and web companion | Add platform-specific clients |
+| E - client expansion | Contract conformance and native playback tests pass on Android TV/Google TV, Android mobile, Apple TV, Apple mobile, and web companion | Add or broaden platform-specific clients |
 
 ## Couchside review
 
