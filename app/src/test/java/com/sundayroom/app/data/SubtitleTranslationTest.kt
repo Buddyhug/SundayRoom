@@ -119,4 +119,58 @@ class SubtitleTranslationTest {
         assertFalse((mismatchOutcome as SubtitleTranslationOutcome.Unavailable).retryable)
         assertTrue(invalidOutcome is SubtitleTranslationOutcome.Unavailable)
     }
+
+    @Test
+    fun localBenchmarkReportsBoundedLatencyAndFixtureQualityWithoutCaptionPayloads() {
+        val input = SubtitleTranslationInput(
+            stableContentId = "fixture:benchmark",
+            sourceLanguage = SubtitleLanguage.SPANISH,
+            targetLanguage = SubtitleLanguage.ENGLISH,
+            live = true,
+            userOptedIn = true,
+            cues = listOf(CaptionCue(0, 500, "Hola"))
+        )
+        val clockValues = ArrayDeque(listOf(1_000_000_000L, 1_040_000_000L))
+
+        val result = LocalCaptionBenchmark.run(
+            caseId = "fixture:spanish-live",
+            input = input,
+            engine = LocalWhisperCaptionTranslator { _, _, _ -> listOf("Hello") },
+            referenceTexts = listOf("hello"),
+            thresholds = CaptionBenchmarkThresholds(maxLiveLatencyMs = 100L),
+            clockNs = { clockValues.removeFirst() }
+        )
+
+        assertEquals(40L, result.elapsedMs)
+        assertEquals(1, result.inputCueCount)
+        assertEquals(1, result.outputCueCount)
+        assertEquals(1.0, result.nonBlankRate, 0.0)
+        assertEquals(1.0, result.exactMatchRate!!, 0.0)
+        assertTrue(result.withinLatencyBudget)
+        assertTrue(result.qualityPassed)
+        assertTrue(result.readyForLive)
+    }
+
+    @Test
+    fun localBenchmarkDoesNotTreatRejectedTranslationAsReady() {
+        val input = SubtitleTranslationInput(
+            stableContentId = "fixture:benchmark-rejected",
+            sourceLanguage = SubtitleLanguage.SPANISH,
+            targetLanguage = SubtitleLanguage.ENGLISH,
+            live = true,
+            userOptedIn = false,
+            cues = listOf(CaptionCue(0, 500, "Hola"))
+        )
+
+        val result = LocalCaptionBenchmark.run(
+            caseId = "fixture:rejected",
+            input = input,
+            engine = LocalWhisperCaptionTranslator { _, _, _ -> listOf("should not run") },
+            clockNs = { 0L }
+        )
+
+        assertEquals(CaptionBenchmarkStatus.REJECTED, result.status)
+        assertFalse(result.qualityPassed)
+        assertFalse(result.readyForLive)
+    }
 }
