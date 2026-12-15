@@ -85,7 +85,7 @@ The roadmap uses provider adapters behind versioned interfaces. TMDB and TVmaze 
 1. `PlaylistChannel` currently combines source metadata and a playback URL because the Shield parser/player needs a convenient runtime object. New cloud-facing models use `ProviderChannelRecord` plus `ChannelCustomization`; migrate the Android cache at the SQLite checkpoint rather than destabilizing current playback.
 2. Some local state still lives in preference-backed stores. Keep the interfaces stable, then add a SQLite implementation with a one-way migration and rollback export.
 3. Xtream parsing currently builds authorized URLs in memory for Media3. Keep that path for the Shield, but do not place those URLs in sync DTOs or cloud backups.
-4. `PlatformCapabilityMatrix` marks Android TV/Google TV, Android mobile, Apple TV, Apple mobile, and web as separate client targets. Do not turn it into a shared UI layer; share contracts and rules only.
+4. `PlatformCapabilityMatrix` marks Android TV/Google TV, Android mobile, Apple TV, Apple mobile, and web as separate client targets. Apple mobile is explicitly represented even though its capability set is currently empty. Do not turn it into a shared UI layer; share contracts and rules only.
 5. Smart failover, multi-provider consolidation, cloud auth, web editing, and native client expansion remain later checkpoints. They must not be smuggled into the one-player Shield acceptance flow.
 
 ## Independent client boundaries

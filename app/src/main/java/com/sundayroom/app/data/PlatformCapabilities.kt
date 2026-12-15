@@ -5,6 +5,7 @@ enum class SundayRoomPlatform {
     ANDROID_TV,
     APPLE_TV,
     ANDROID_MOBILE,
+    APPLE_MOBILE,
     WEB_COMPANION
 }
 
@@ -39,6 +40,7 @@ object PlatformCapabilityMatrix {
             SundayRoomPlatform.ANDROID_TV -> capability in currentShieldCapabilities
             SundayRoomPlatform.APPLE_TV,
             SundayRoomPlatform.ANDROID_MOBILE,
+            SundayRoomPlatform.APPLE_MOBILE,
             SundayRoomPlatform.WEB_COMPANION -> false
         }
 

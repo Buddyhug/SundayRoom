@@ -28,5 +28,11 @@ class PlatformCapabilitiesTest {
                 SundayRoomCapability.PERSONAL_CHANNEL_SCHEDULE
             )
         )
+        assertFalse(
+            PlatformCapabilityMatrix.supports(
+                SundayRoomPlatform.APPLE_MOBILE,
+                SundayRoomCapability.LIVE_PLAYBACK
+            )
+        )
     }
 }
