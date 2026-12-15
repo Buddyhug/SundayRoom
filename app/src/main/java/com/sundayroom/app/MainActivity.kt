@@ -1003,7 +1003,12 @@ class MainActivity : Activity() {
             setPadding(dp(18), dp(2), dp(4), dp(2))
         }
         matchupSidebar.addView(label("MATCHUP", 11f, mutedColor, true))
-        matchupSidebar.addView(cardHeading)
+        matchupSidebar.addView(label(matchup.myTeam.name, 25f, accentColor, true).apply {
+            setSingleLine(true)
+        })
+        matchupSidebar.addView(label("vs. ${matchup.opponent.name}", 15f, opponentColor, false).apply {
+            setSingleLine(true)
+        })
         matchupSidebar.addView(space(10))
         matchupSidebar.addView(roster(matchup.myTeam.name, accentColor, scoreLabel(matchup.myTeam.score), matchup.myTeam.players.map(::fantasyPlayerLabel)))
         matchupSidebar.addView(space(8))
