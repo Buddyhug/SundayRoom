@@ -9,6 +9,22 @@ import java.net.URL
 
 class OpenSubtitlesTest {
     @Test
+    fun cacheKeySeparatesReleaseYearsAndTranslationPolicy() {
+        val base = SubtitleSearchQuery(
+            stableId = "sr1:movie:fixture:blue-hour",
+            kind = MediaKind.MOVIE,
+            title = "Blue Hour",
+            language = SubtitleLanguage.ENGLISH
+        )
+
+        assertFalse(base.cacheKey().contains("https://"))
+        assertFalse(base.cacheKey() == base.copy(year = 2024).cacheKey())
+        assertFalse(
+            base.cacheKey() == base.copy(includeMachineTranslated = true).cacheKey()
+        )
+    }
+
+    @Test
     fun parserKeepsRequestedLanguageAndSkipsMachineTranslationByDefault() {
         val query = SubtitleSearchQuery(
             stableId = "sr1:movie:fixture:blue-hour",

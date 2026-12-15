@@ -29,7 +29,7 @@ data class SubtitleSearchQuery(
     }
 
     fun cacheKey(): String =
-        "subtitles:v1:${kind.name.lowercase()}:$stableId:${language.languageTag}:${includeMachineTranslated}"
+        "subtitles:v1:${kind.name.lowercase()}:$stableId:${language.languageTag}:${year ?: "unknown"}:$includeMachineTranslated"
 
     private companion object {
         const val MAX_STABLE_ID_LENGTH = 256
