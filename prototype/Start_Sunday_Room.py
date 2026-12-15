@@ -1,5 +1,6 @@
 """Start a private Sunday Room companion on the home network."""
 import argparse
+from datetime import datetime
 import hashlib
 import hmac
 from html import unescape
@@ -288,6 +289,13 @@ def manifest_catalog(manifest):
                     or not isinstance(program.get('title'), str)
                     or not isinstance(program.get('starts_at'), str)
                     or not isinstance(program.get('ends_at'), str)):
+                raise ValueError()
+            try:
+                starts_at = datetime.fromisoformat(program['starts_at'].replace('Z', '+00:00'))
+                ends_at = datetime.fromisoformat(program['ends_at'].replace('Z', '+00:00'))
+            except (TypeError, ValueError):
+                raise ValueError()
+            if starts_at.tzinfo is None or ends_at.tzinfo is None or not ends_at > starts_at:
                 raise ValueError()
         projected.append({
             'providerId': 'streamforge',
