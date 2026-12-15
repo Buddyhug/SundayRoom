@@ -129,6 +129,51 @@ class SundayRoomServerTest(unittest.TestCase):
         )
         self.assertEqual(400, status)
 
+    def test_streamforge_manifest_projects_metadata_and_returns_ack(self):
+        manifest = {
+            'version': '2026-01',
+            'revision': 'rev-streamforge-1',
+            'published_at': '2026-12-15T18:00:00Z',
+            'idempotency_key': 'publish-streamforge-1',
+            'channels': [{
+                'channel_id': 'sports-redzone',
+                'name': 'Sunday RedZone',
+                'logo': 'https://example.test/logo.png',
+                'programs': [{
+                    'program_id': 'game-1',
+                    'title': 'Live Game',
+                    'starts_at': '2026-12-15T18:00:00Z',
+                    'ends_at': '2026-12-15T22:00:00Z',
+                    'playback_url': 'https://provider.invalid/secret.m3u8?token=redacted',
+                }],
+            }],
+        }
+        status, acknowledgement = self.request(
+            'POST', '/manifest', manifest,
+            {'Authorization': f'Bearer {app.TOKEN}'},
+        )
+        self.assertEqual(200, status)
+        self.assertEqual('accepted', acknowledgement['status'])
+        self.assertEqual('rev-streamforge-1', acknowledgement['revision'])
+
+        status, catalog = self.request('GET', self.room_path('/api/catalog'))
+        self.assertEqual(200, status)
+        self.assertEqual('rev-streamforge-1', catalog['sourceRevision'])
+        self.assertEqual('Sunday RedZone', catalog['channels'][0]['name'])
+        catalog_text = json.dumps(catalog).lower()
+        self.assertNotIn('playback_url', catalog_text)
+        self.assertNotIn('provider.invalid', catalog_text)
+
+    def test_streamforge_manifest_requires_room_bearer(self):
+        status, _ = self.request('POST', '/manifest', {
+            'version': '2026-01',
+            'revision': 'rev-1',
+            'published_at': '2026-12-15T18:00:00Z',
+            'idempotency_key': 'publish-1',
+            'channels': [],
+        })
+        self.assertEqual(401, status)
+
     def test_companion_store_persists_metadata_across_restart(self):
         with tempfile.TemporaryDirectory() as directory:
             path = app.Path(directory) / 'companion-state.json'

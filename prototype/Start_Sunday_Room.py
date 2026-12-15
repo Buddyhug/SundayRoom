@@ -27,6 +27,7 @@ SERVER_VERSION = '0.8.0'
 COMPANION_API_VERSION = 'sundayroom.v1'
 MAX_CATALOG_CHANNELS = 5_000
 MAX_CATALOG_BODY_BYTES = 2 * 1024 * 1024
+MAX_MANIFEST_CHANNELS = 5_000
 MAX_CATALOG_HISTORY = 20
 MAX_EXPORTS = 64
 MAX_EXPORT_AUDIT = 256
@@ -243,6 +244,70 @@ def validate_catalog(item):
         'sourceRevision': source_revision.strip(),
         'fetchedAtMs': fetched_at,
         'channels': normalized,
+    }
+
+
+def manifest_catalog(manifest):
+    """Project a StreamForge manifest into the local metadata-only catalog.
+
+    Manifest programs may contain authorized playback URLs. They are validated
+    for shape but deliberately never copied into the companion state.
+    """
+    if not isinstance(manifest, dict):
+        raise ValueError()
+    if manifest.get('version') != '2026-01':
+        raise ValueError()
+    revision = manifest.get('revision')
+    idempotency = manifest.get('idempotency_key')
+    published_at = manifest.get('published_at')
+    channels = manifest.get('channels')
+    if (not isinstance(revision, str) or not 0 < len(revision.strip()) <= 240
+            or '://' in revision or not isinstance(idempotency, str)
+            or not 0 < len(idempotency.strip()) <= 240
+            or not isinstance(published_at, str)
+            or not isinstance(channels, list) or len(channels) > MAX_MANIFEST_CHANNELS):
+        raise ValueError()
+    projected = []
+    for position, channel in enumerate(channels):
+        if not isinstance(channel, dict):
+            raise ValueError()
+        channel_id = channel.get('channel_id')
+        name = channel.get('name')
+        if (not isinstance(channel_id, str) or not 0 < len(channel_id.strip()) <= 240
+                or not isinstance(name, str) or not 0 < len(name.strip()) <= 240):
+            raise ValueError()
+        programs = channel.get('programs', [])
+        if not isinstance(programs, list):
+            raise ValueError()
+        for program in programs:
+            if not isinstance(program, dict):
+                raise ValueError()
+            if (not isinstance(program.get('program_id'), str)
+                    or not isinstance(program.get('title'), str)
+                    or not isinstance(program.get('starts_at'), str)
+                    or not isinstance(program.get('ends_at'), str)):
+                raise ValueError()
+        projected.append({
+            'providerId': 'streamforge',
+            'sourceId': channel_id.strip(),
+            'name': name.strip(),
+            'group': 'StreamForge',
+            'logoUrl': validate_metadata_url(channel.get('logo')),
+            'guideChannelId': channel_id.strip(),
+            'language': 'UNKNOWN',
+            'hasEnglishSubtitles': False,
+            'isAdult': False,
+        })
+    return {
+        'apiVersion': COMPANION_API_VERSION,
+        'sourceRevision': revision.strip(),
+        'fetchedAtMs': int(time.time() * 1000),
+        'channels': projected,
+    }, {
+        'revision': revision.strip(),
+        'status': 'accepted',
+        'message': 'manifest projected to metadata-only catalog',
+        'idempotency_key': idempotency.strip(),
     }
 
 
@@ -859,6 +924,10 @@ class Handler(BaseHTTPRequestHandler):
         token = authorization[len(prefix):].strip()
         return bool(token) and store.is_device_token_active(token)
 
+    def manifest_authenticated(self):
+        authorization = self.headers.get('Authorization', '')
+        return authorization == f'Bearer {TOKEN}'
+
     def sync_post(self, path):
         if not self.sync_authenticated():
             return self.respond(401)
@@ -947,6 +1016,19 @@ class Handler(BaseHTTPRequestHandler):
         raw_path = urlsplit(self.path).path
         if raw_path in ('/api/v1/sync/pull', '/api/v1/sync/push'):
             return self.sync_post(raw_path)
+        if raw_path == '/manifest':
+            if not self.manifest_authenticated():
+                return self.respond(401)
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= MAX_CATALOG_BODY_BYTES:
+                    return self.respond(413)
+                item = json.loads(self.rfile.read(size))
+                catalog, acknowledgement = manifest_catalog(item)
+                store.update_catalog(catalog)
+                return self.respond(200, json_bytes(acknowledgement))
+            except (ValueError, TypeError, json.JSONDecodeError):
+                return self.respond(400)
         path, _, scope = self.route()
         if path not in (
             '/api', '/api/state', '/api/catalog', '/api/catalog/restore',
