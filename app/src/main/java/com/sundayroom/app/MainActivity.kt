@@ -50,6 +50,8 @@ import com.sundayroom.app.data.ConsentAwareSubtitleProvider
 import com.sundayroom.app.data.HttpOpenSubtitlesApiTransport
 import com.sundayroom.app.data.HttpOpenSubtitlesDownloadLinkTransport
 import com.sundayroom.app.data.HttpSubtitleFileDownloadTransport
+import com.sundayroom.app.data.HttpGeminiCaptionTranslationTransport
+import com.sundayroom.app.data.GeminiCaptionTranslator
 import com.sundayroom.app.data.OpenSubtitlesCandidateDownloadService
 import com.sundayroom.app.data.OpenSubtitlesProvider
 import com.sundayroom.app.data.SubtitleConsent
@@ -59,6 +61,9 @@ import com.sundayroom.app.data.SubtitleFileParseOutcome
 import com.sundayroom.app.data.SubtitleFileFormat
 import com.sundayroom.app.data.SubtitleLanguage
 import com.sundayroom.app.data.SubtitleLookup
+import com.sundayroom.app.data.SubtitleTranslationInput
+import com.sundayroom.app.data.SubtitleTranslationOutcome
+import com.sundayroom.app.data.SubtitleTranslationProvider
 import com.sundayroom.app.data.CachedCatalogMetadataProvider
 import com.sundayroom.app.data.CatalogMetadata
 import com.sundayroom.app.data.catalogSubtitleWithMetadata
@@ -215,6 +220,7 @@ class MainActivity : Activity() {
     private var subtitleConsent = SubtitleConsent()
     private val openSubtitlesCache = BoundedSubtitleCache()
     private var openSubtitlesSessionKey: CharArray? = null
+    private var geminiSessionKey: CharArray? = null
     private var subtitleRequestId = 0L
     private var subtitleSearchLoading = false
     private var companionEndpoint: CompanionEndpoint? = null
@@ -248,6 +254,9 @@ class MainActivity : Activity() {
     private lateinit var openSubtitlesSessionStatus: TextView
     private lateinit var openSubtitlesSessionButton: Button
     private lateinit var clearOpenSubtitlesSessionButton: Button
+    private lateinit var geminiSessionStatus: TextView
+    private lateinit var geminiSessionButton: Button
+    private lateinit var clearGeminiSessionButton: Button
     private lateinit var tmdbSessionStatus: TextView
     private lateinit var tmdbSessionButton: Button
     private lateinit var clearTmdbSessionButton: Button
@@ -285,6 +294,7 @@ class MainActivity : Activity() {
     private var excludeAdultChannels = true
     private var playerHostTarget: FrameLayout? = null
     private val externalCaptionTimeline = CaptionCueTimeline()
+    private var externalCaptionLanguage: SubtitleLanguage? = null
     private var externalCaptionTickerScheduled = false
     private var pendingImport: ImportType? = null
     private var pendingTextExport: PendingTextExport? = null
@@ -372,7 +382,8 @@ class MainActivity : Activity() {
         excludeAdultChannels = readLocalBoolean(LOCAL_EXCLUDE_ADULT, KEY_EXCLUDE_ADULT, true)
         subtitleConsent = SubtitleConsent(
             allowOpenSubtitles = readLocalBoolean(LOCAL_ALLOW_OPEN_SUBTITLES, KEY_ALLOW_OPEN_SUBTITLES, false),
-            allowAiTranslation = readLocalBoolean(LOCAL_ALLOW_AI_TRANSLATION, KEY_ALLOW_AI_TRANSLATION, false)
+            allowAiTranslation = readLocalBoolean(LOCAL_ALLOW_AI_TRANSLATION, KEY_ALLOW_AI_TRANSLATION, false),
+            allowRemoteAi = readLocalBoolean(LOCAL_ALLOW_REMOTE_AI, KEY_ALLOW_REMOTE_AI, false)
         )
         val savedWatchState = LocalStateAccess.read(
             canonical = { localWatchStateRepository.get(LOCAL_WATCH_STATE_ID) },
@@ -1172,6 +1183,17 @@ class MainActivity : Activity() {
                 toast(if (checked) "Local AI translation allowed" else "Local AI translation disabled")
             }
         }, LinearLayout.LayoutParams(-1, dp(52)))
+        inputPanel.addView(CheckBox(this).apply {
+            text = "Allow remote AI caption translation"
+            setTextColor(textColor)
+            setTextSize(14f)
+            isChecked = subtitleConsent.allowRemoteAi
+            setOnCheckedChangeListener { _, checked ->
+                subtitleConsent = subtitleConsent.copy(allowRemoteAi = checked)
+                saveLocalBoolean(LOCAL_ALLOW_REMOTE_AI, KEY_ALLOW_REMOTE_AI, checked)
+                toast(if (checked) "Remote AI caption translation allowed" else "Remote AI caption translation disabled")
+            }
+        }, LinearLayout.LayoutParams(-1, dp(52)))
         inputPanel.addView(space(8))
         inputPanel.addView(label("OPENSUBTITLES SESSION", 11f, mutedColor, true))
         inputPanel.addView(label("The API key is memory-only, used only after consent, and cleared when Sunday Room exits.", 13f, mutedColor, false))
@@ -1184,6 +1206,18 @@ class MainActivity : Activity() {
             toast("OpenSubtitles session key cleared")
         }.apply { isEnabled = hasOpenSubtitlesSessionKey() }
         inputPanel.addView(clearOpenSubtitlesSessionButton, LinearLayout.LayoutParams(-1, dp(54)))
+        inputPanel.addView(space(8))
+        inputPanel.addView(label("GEMINI CAPTION TRANSLATION", 11f, mutedColor, true))
+        inputPanel.addView(label("Optional Dutch- or Spanish-to-English translation for loaded captions. Captions leave the Shield only after both AI permissions are enabled; quotas and charges depend on your Google AI Studio account.", 13f, mutedColor, false))
+        geminiSessionStatus = label(geminiSessionStatusText(), 13f, mutedColor, false)
+        inputPanel.addView(geminiSessionStatus)
+        geminiSessionButton = button(geminiSessionButtonText()) { promptForGeminiKey() }
+        inputPanel.addView(geminiSessionButton, LinearLayout.LayoutParams(-1, dp(54)))
+        clearGeminiSessionButton = button("Clear Gemini session key") {
+            clearGeminiSessionKey()
+            toast("Gemini session key cleared")
+        }.apply { isEnabled = hasGeminiSessionKey() }
+        inputPanel.addView(clearGeminiSessionButton, LinearLayout.LayoutParams(-1, dp(54)))
         inputPanel.addView(space(8))
         inputPanel.addView(label("TMDB MOVIE METADATA", 11f, mutedColor, true))
         inputPanel.addView(label("Optional runtime-only bearer token for movie details, artwork, release dates, and genres. Metadata refresh never retunes playback.", 13f, mutedColor, false))
@@ -2466,14 +2500,16 @@ class MainActivity : Activity() {
         mainHandler.post(externalCaptionTicker)
     }
 
-    private fun applyExternalCaptionCues(cues: List<CaptionCue>) {
+    private fun applyExternalCaptionCues(cues: List<CaptionCue>, language: SubtitleLanguage? = null) {
         if (!externalCaptionTimeline.replace(cues)) return
+        externalCaptionLanguage = language
         renderExternalCaptionCues()
         scheduleExternalCaptionTicker()
     }
 
     private fun clearExternalCaptionCues() {
         externalCaptionTimeline.clear()
+        externalCaptionLanguage = null
         mainHandler.removeCallbacks(externalCaptionTicker)
         externalCaptionTickerScheduled = false
         renderExternalCaptionCues()
@@ -2851,6 +2887,7 @@ class MainActivity : Activity() {
             "Stream info",
             "Search OpenSubtitles",
             "Load SRT/VTT file",
+            "Translate loaded captions",
             "Clear loaded subtitles"
         )
         AlertDialog.Builder(this)
@@ -2865,6 +2902,9 @@ class MainActivity : Activity() {
                     4 -> searchOpenSubtitles()
                     5 -> launchImport(ImportType.EXTERNAL_CAPTIONS)
                     6 -> {
+                        translateLoadedCaptions()
+                    }
+                    7 -> {
                         if (externalCaptionTimeline.hasCues) {
                             clearExternalCaptionCues()
                             toast("Loaded subtitles cleared")
@@ -3008,7 +3048,7 @@ class MainActivity : Activity() {
                 result.onSuccess { outcome ->
                     when (outcome) {
                         is com.sundayroom.app.data.SubtitleDownloadOutcome.Parsed -> {
-                            applyExternalCaptionCues(outcome.result.cues)
+                            applyExternalCaptionCues(outcome.result.cues, candidate.language)
                             setPlaybackStatus("${languageLabel(candidate.language)} external captions loaded · playback continues")
                             toast("OpenSubtitles captions loaded without retuning")
                         }
@@ -3105,6 +3145,166 @@ class MainActivity : Activity() {
         }
         if (::clearOpenSubtitlesSessionButton.isInitialized) {
             clearOpenSubtitlesSessionButton.isEnabled = hasOpenSubtitlesSessionKey()
+        }
+    }
+
+    private fun translateLoadedCaptions() {
+        if (!externalCaptionTimeline.hasCues) {
+            toast("Load captions before translating them")
+            return
+        }
+        if (!subtitleConsent.allowAiTranslation || !subtitleConsent.allowRemoteAi) {
+            toast("Enable both AI caption permissions in Settings first")
+            return
+        }
+        if (!hasGeminiSessionKey()) {
+            promptForGeminiKey { showGeminiTranslationLanguageChoices() }
+            return
+        }
+        showGeminiTranslationLanguageChoices()
+    }
+
+    private fun showGeminiTranslationLanguageChoices() {
+        val choices = listOf(
+            SubtitleLanguage.SPANISH to "Spanish",
+            SubtitleLanguage.DUTCH to "Dutch"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Translate captions to English")
+            .setMessage("Choose the source language. Only bounded caption text is sent to Gemini; the current player continues without a retune.")
+            .setItems(choices.map { it.second }.toTypedArray()) { _, which ->
+                translateLoadedCaptions(choices[which].first)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun translateLoadedCaptions(sourceLanguage: SubtitleLanguage) {
+        val key = geminiSessionKey?.copyOf()
+        if (key == null || key.all { it == '\u0000' }) {
+            toast("Set a Gemini session key first")
+            return
+        }
+        val cues = externalCaptionTimeline.snapshot()
+        val requestId = ++subtitleRequestId
+        subtitleSearchLoading = true
+        toast("Translating captions…")
+        executeNetwork {
+            val result = runCatching {
+                val transport = HttpGeminiCaptionTranslationTransport(key)
+                try {
+                    GeminiCaptionTranslator(transport).translate(
+                        SubtitleTranslationInput(
+                            stableContentId = currentMediaId?.takeUnless { it.contains("://") } ?: "session:captions",
+                            sourceLanguage = sourceLanguage,
+                            targetLanguage = SubtitleLanguage.ENGLISH,
+                            live = currentMediaId == null,
+                            userOptedIn = subtitleConsent.allowAiTranslation,
+                            allowRemoteProcessing = subtitleConsent.allowRemoteAi,
+                            provider = SubtitleTranslationProvider.GEMINI,
+                            cues = cues
+                        )
+                    )
+                } finally {
+                    transport.clearApiKey()
+                }
+            }.also {
+                key.fill('\u0000')
+            }
+            mainHandler.post {
+                if (activityDestroyed || requestId != subtitleRequestId) return@post
+                subtitleSearchLoading = false
+                result.onSuccess { outcome ->
+                    when (outcome) {
+                        is SubtitleTranslationOutcome.Translated -> {
+                            applyExternalCaptionCues(
+                                outcome.result.cues.map { cue ->
+                                    CaptionCue(cue.startMs, cue.endMs, cue.text)
+                                },
+                                SubtitleLanguage.ENGLISH
+                            )
+                            setPlaybackStatus("English AI captions loaded · playback continues")
+                            toast("Gemini captions loaded without retuning")
+                        }
+                        is SubtitleTranslationOutcome.Rejected -> toast("AI translation unavailable · ${outcome.reason}")
+                        is SubtitleTranslationOutcome.Unavailable -> toast("Gemini unavailable · ${outcome.reason}")
+                    }
+                }.onFailure {
+                    toast("Gemini caption translation failed")
+                }
+            }
+        }
+    }
+
+    private fun promptForGeminiKey(onConfigured: () -> Unit = {}) {
+        val input = EditText(this).apply {
+            hint = "Gemini API key"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(4), dp(24), dp(4))
+            addView(input, LinearLayout.LayoutParams(-1, dp(56)))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Gemini caption translation session")
+            .setMessage("The key stays in memory for this app session and is sent only in the Gemini authorization header. Captions leave the Shield only after both AI permissions are enabled. Review your Google AI Studio quota before use.")
+            .setView(container)
+            .setPositiveButton("Use for session") { _, _ ->
+                val value = input.text.toString().trim()
+                input.text.clear()
+                if (value.isBlank()) {
+                    toast("Enter a Gemini API key")
+                    return@setPositiveButton
+                }
+                configureGeminiSession(value)
+                onConfigured()
+            }
+            .setNeutralButton("Clear") { _, _ -> clearGeminiSessionKey() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun configureGeminiSession(value: String) {
+        clearGeminiSessionKey(updateControls = false)
+        geminiSessionKey = value.toCharArray()
+        updateGeminiSessionControls()
+        toast("Gemini caption translation enabled for this session")
+    }
+
+    private fun hasGeminiSessionKey(): Boolean =
+        geminiSessionKey?.any { it != '\u0000' } == true
+
+    private fun clearGeminiSessionKey(updateControls: Boolean = true) {
+        geminiSessionKey?.fill('\u0000')
+        geminiSessionKey = null
+        subtitleRequestId += 1
+        subtitleSearchLoading = false
+        if (updateControls) updateGeminiSessionControls()
+    }
+
+    private fun geminiSessionStatusText(): String = if (hasGeminiSessionKey()) {
+        "Gemini key configured in memory · no key is persisted"
+    } else {
+        "No Gemini session key configured"
+    }
+
+    private fun geminiSessionButtonText(): String = if (hasGeminiSessionKey()) {
+        "Replace Gemini session key"
+    } else {
+        "Set Gemini session key"
+    }
+
+    private fun updateGeminiSessionControls() {
+        if (::geminiSessionStatus.isInitialized) {
+            geminiSessionStatus.text = geminiSessionStatusText()
+        }
+        if (::geminiSessionButton.isInitialized) {
+            geminiSessionButton.text = geminiSessionButtonText()
+        }
+        if (::clearGeminiSessionButton.isInitialized) {
+            clearGeminiSessionButton.isEnabled = hasGeminiSessionKey()
         }
     }
 
@@ -4534,6 +4734,7 @@ class MainActivity : Activity() {
         clearTmdbSession(updateControls = false)
         openSubtitlesSessionKey?.fill('\u0000')
         openSubtitlesSessionKey = null
+        clearGeminiSessionKey(updateControls = false)
         subtitleRequestId += 1
         saveCurrentMediaWatchState()
         networkExecutor.shutdownNow()
@@ -4594,6 +4795,7 @@ class MainActivity : Activity() {
         private const val KEY_PREFERRED_CAPTION_LANGUAGE = "preferred_caption_language"
         private const val KEY_ALLOW_OPEN_SUBTITLES = "allow_open_subtitles"
         private const val KEY_ALLOW_AI_TRANSLATION = "allow_ai_translation"
+        private const val KEY_ALLOW_REMOTE_AI = "allow_remote_ai"
         private const val KEY_COMPANION_URL = "companion_url"
         private const val KEY_BUFFER_PROFILE = "buffer_profile"
         private const val ACTION_SAVE_PLAYBACK_DIAGNOSTICS = "com.sundayroom.app.action.SAVE_PLAYBACK_DIAGNOSTICS"
@@ -4602,6 +4804,7 @@ class MainActivity : Activity() {
         private const val LOCAL_PREFERRED_CAPTION_LANGUAGE = "preferred_caption_language"
         private const val LOCAL_ALLOW_OPEN_SUBTITLES = "allow_open_subtitles"
         private const val LOCAL_ALLOW_AI_TRANSLATION = "allow_ai_translation"
+        private const val LOCAL_ALLOW_REMOTE_AI = "allow_remote_ai"
         private const val LOCAL_COMPANION_URL = "companion_url"
         private const val LOCAL_BUFFER_PROFILE = "buffer_profile"
         private const val KEY_XTREAM_REMEMBER = "xtream_remember"

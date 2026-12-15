@@ -42,10 +42,24 @@ class SubtitleContractsTest {
             targetLanguage = SubtitleLanguage.ENGLISH,
             live = true,
             userOptedIn = true,
+            allowRemoteProcessing = true,
             provider = SubtitleTranslationProvider.GEMINI
         )
 
         assertTrue(SubtitlePolicy.supportsAiTranslation(request))
+    }
+
+    @Test
+    fun remoteTranslationRequiresSeparateRemoteConsent() {
+        val request = SubtitleTranslationRequest(
+            sourceLanguage = SubtitleLanguage.SPANISH,
+            targetLanguage = SubtitleLanguage.ENGLISH,
+            live = true,
+            userOptedIn = true,
+            provider = SubtitleTranslationProvider.GEMINI
+        )
+
+        assertFalse(SubtitlePolicy.supportsAiTranslation(request))
     }
 
     @Test

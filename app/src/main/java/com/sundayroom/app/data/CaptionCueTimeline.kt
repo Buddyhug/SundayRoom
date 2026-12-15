@@ -19,6 +19,8 @@ class CaptionCueTimeline(
         cues = emptyList()
     }
 
+    fun snapshot(): List<CaptionCue> = cues.toList()
+
     fun activeAt(positionMs: Long): List<CaptionCue> = cues.filter { cue ->
         positionMs >= cue.startMs && positionMs < cue.endMs
     }

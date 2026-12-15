@@ -24,6 +24,7 @@ data class SubtitleTranslationRequest(
     val targetLanguage: SubtitleLanguage,
     val live: Boolean,
     val userOptedIn: Boolean,
+    val allowRemoteProcessing: Boolean = false,
     val provider: SubtitleTranslationProvider = SubtitleTranslationProvider.LOCAL_WHISPER
 )
 
@@ -34,7 +35,9 @@ object SubtitlePolicy {
     )
 
     fun supportsAiTranslation(request: SubtitleTranslationRequest): Boolean =
-        request.userOptedIn && (request.sourceLanguage to request.targetLanguage) in supportedAiPairs
+        request.userOptedIn &&
+            (request.provider == SubtitleTranslationProvider.LOCAL_WHISPER || request.allowRemoteProcessing) &&
+            (request.sourceLanguage to request.targetLanguage) in supportedAiPairs
 
     fun preferredMode(
         embeddedAvailable: Boolean,

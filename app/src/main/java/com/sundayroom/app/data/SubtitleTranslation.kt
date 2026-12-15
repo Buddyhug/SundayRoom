@@ -23,6 +23,7 @@ data class SubtitleTranslationInput(
     val targetLanguage: SubtitleLanguage,
     val live: Boolean,
     val userOptedIn: Boolean,
+    val allowRemoteProcessing: Boolean = false,
     val cues: List<CaptionCue>,
     val provider: SubtitleTranslationProvider = SubtitleTranslationProvider.LOCAL_WHISPER
 ) {
