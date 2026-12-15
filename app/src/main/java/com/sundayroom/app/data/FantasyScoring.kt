@@ -115,7 +115,7 @@ class FantasyPlayEventAdapter(
             status = status,
             sourceLabel = sourceLabel,
             updatedLabel = updatedLabel,
-            plays = events.mapNotNull { event ->
+            plays = events.associateBy(FantasyPlayEvent::eventId).values.mapNotNull { event ->
                 val attribution = roster[event.playerId] ?: return@mapNotNull null
                 val points = rules.pointsFor(event.stats)
                 FantasyPlayRecap(

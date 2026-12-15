@@ -147,6 +147,8 @@ The companion metadata store is restart-persistent and can be placed on an exter
 
 `FAN-04` now has a provider-neutral normalized play-event and scoring adapter with stable event/player attribution. It remains open until an approved live event source supplies player-linked events; matchup totals continue to produce no inferred plays.
 
+Repeated stable event IDs now collapse to the latest provider version before scoring, so live-to-final updates do not double-count a play or its player attribution.
+
 `API-01` is implemented through the provider-neutral metadata contracts in `app/src/main/java/com/sundayroom/app/data/CatalogMetadata.kt`: TMDB search uses runtime-only bearer credentials, HTTPS-only bounded responses, rate limiting, status-only transport failures, attribution, and bounded local/repository caching. The Shield flow is opt-in from Movies details or the movie shelf, supports a capped refresh of up to 20 visible titles, applies safe overview/artwork/release/genre fields, and never changes the Media3 player or stores the token. Parser, expiry, LRU eviction, token-redaction, and UI-facing integration boundaries are covered; startup enrichment and uncapped catalog-wide refresh remain intentionally open.
 
 `API-02` is implemented through the matching TVmaze series adapter in `app/src/main/java/com/sundayroom/app/data/TvmazeMetadata.kt`: public HTTPS search, bounded response parsing, HTML-free summaries, attribution, cache compatibility, and one capped retry for transient HTTP failures. Parser, no-op movie behavior, retry, and non-retryable status tests are covered. The Android flow remains opt-in and is not coupled to playback; automatic startup enrichment and uncapped catalog-wide refresh remain optional future enhancements.
