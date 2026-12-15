@@ -99,6 +99,87 @@ class HouseholdTest {
         }
     }
 
+    @Test
+    fun codecRoundTripsProfilesDevicesAndHidesRawFields() {
+        val snapshot = HouseholdDirectorySnapshot(
+            householdId = "household-1",
+            profiles = listOf(
+                HouseholdProfile("profile-1", "Home", avatarKey = "blue"),
+                HouseholdProfile("profile-2", "Kids", HouseholdProfileKind.CHILD)
+            ),
+            devices = listOf(
+                HouseholdDevice(
+                    "shield",
+                    "Living Room",
+                    SundayRoomPlatform.NVIDIA_SHIELD,
+                    lastSeenAtMs = 42L,
+                    selectedProfileId = "profile-1"
+                )
+            )
+        )
+
+        val encoded = HouseholdDirectoryCodec.encode(snapshot)
+
+        assertEquals(snapshot, HouseholdDirectoryCodec.decode(encoded))
+        assertFalse(encoded.contains("Living Room"))
+        assertFalse(encoded.contains("Home"))
+    }
+
+    @Test
+    fun repositoryAdapterPersistsAndDeletesOnlyTheDirectoryRecord() {
+        val repository = FakeRepository()
+        val store = LocalHouseholdDirectoryStore(repository)
+        val snapshot = HouseholdDirectorySnapshot(
+            householdId = "household-1",
+            profiles = listOf(HouseholdProfile("profile-1", "Home")),
+            devices = emptyList()
+        )
+
+        store.save(snapshot, changedAtMs = 10L)
+
+        assertEquals(snapshot, store.load())
+        assertEquals("directory", repository.lastEntityId)
+        store.delete(deletedAtMs = 11L)
+        assertEquals(null, store.load())
+        assertEquals(11L, repository.deletedAtMs)
+    }
+
+    @Test
+    fun codecRejectsMalformedRowsAndUnknownVersions() {
+        assertEquals(null, HouseholdDirectoryCodec.decode("wrong\n"))
+        assertEquals(
+            null,
+            HouseholdDirectoryCodec.decode(
+                "sundayroom-household-v1\nhousehold\tzz\n"
+            )
+        )
+        assertEquals(
+            null,
+            HouseholdDirectoryCodec.decode(
+                "sundayroom-household-v1\nhousehold\t686f6d65\nprofile\tzz\tADULT\t486f6d65\t\n"
+            )
+        )
+    }
+
+    private class FakeRepository : LocalFirstRepository<String> {
+        private var value: String? = null
+        var lastEntityId: String? = null
+        var deletedAtMs: Long? = null
+
+        override fun get(entityId: String): String? = value
+
+        override fun put(entityId: String, value: String, changedAtMs: Long) {
+            lastEntityId = entityId
+            this.value = value
+        }
+
+        override fun delete(entityId: String, deletedAtMs: Long) {
+            lastEntityId = entityId
+            this.value = null
+            this.deletedAtMs = deletedAtMs
+        }
+    }
+
     private fun assertFails(block: () -> Unit) {
         try {
             block()

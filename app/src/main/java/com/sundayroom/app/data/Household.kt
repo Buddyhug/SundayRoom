@@ -162,6 +162,126 @@ class LocalHouseholdDirectory(initial: HouseholdDirectorySnapshot) {
         )
 }
 
+class LocalHouseholdDirectoryStore(
+    private val repository: LocalFirstRepository<String>,
+    private val entityId: String = DIRECTORY_ENTITY_ID
+) {
+    init {
+        require(entityId.isNotBlank()) { "entityId must not be blank" }
+    }
+
+    fun load(): HouseholdDirectorySnapshot? = repository.get(entityId)?.let {
+        HouseholdDirectoryCodec.decode(it)
+    }
+
+    fun save(snapshot: HouseholdDirectorySnapshot, changedAtMs: Long) {
+        require(changedAtMs >= 0L) { "changedAtMs must not be negative" }
+        repository.put(entityId, HouseholdDirectoryCodec.encode(snapshot), changedAtMs)
+    }
+
+    fun delete(deletedAtMs: Long) {
+        require(deletedAtMs >= 0L) { "deletedAtMs must not be negative" }
+        repository.delete(entityId, deletedAtMs)
+    }
+
+    private companion object {
+        const val DIRECTORY_ENTITY_ID = "directory"
+    }
+}
+
+object HouseholdDirectoryCodec {
+    private const val VERSION = "sundayroom-household-v1"
+
+    fun encode(snapshot: HouseholdDirectorySnapshot): String = buildString {
+        appendLine(VERSION)
+        append("household\t").append(snapshot.householdId.encodeField()).appendLine()
+        snapshot.profiles.sortedBy { it.profileId }.forEach { profile ->
+            append("profile\t")
+                .append(profile.profileId.encodeField()).append('\t')
+                .append(profile.kind.name).append('\t')
+                .append(profile.displayName.encodeField()).append('\t')
+                .append(profile.avatarKey?.encodeField().orEmpty())
+                .appendLine()
+        }
+        snapshot.devices.sortedBy { it.deviceId }.forEach { device ->
+            append("device\t")
+                .append(device.deviceId.encodeField()).append('\t')
+                .append(device.displayName.encodeField()).append('\t')
+                .append(device.platform.name).append('\t')
+                .append(device.status.name).append('\t')
+                .append(device.lastSeenAtMs).append('\t')
+                .append(device.selectedProfileId?.encodeField().orEmpty())
+                .appendLine()
+        }
+    }
+
+    fun decode(text: String): HouseholdDirectorySnapshot? {
+        val lines = text.lineSequence().toList()
+        if (lines.firstOrNull() != VERSION) return null
+
+        var householdId: String? = null
+        val profiles = mutableListOf<HouseholdProfile>()
+        val devices = mutableListOf<HouseholdDevice>()
+        for (line in lines.drop(1).filter { it.isNotBlank() }) {
+            val fields = line.split('\t')
+            when (fields.firstOrNull()) {
+                "household" -> {
+                    if (householdId != null || fields.size != 2) return null
+                    householdId = fields[1].decodeField() ?: return null
+                }
+                "profile" -> {
+                    if (fields.size != 5) return null
+                    val profile = runCatching {
+                        HouseholdProfile(
+                            profileId = fields[1].decodeField() ?: return@runCatching null,
+                            displayName = fields[3].decodeField() ?: return@runCatching null,
+                            kind = HouseholdProfileKind.valueOf(fields[2]),
+                            avatarKey = fields[4].decodeField()
+                        )
+                    }.getOrNull() ?: return null
+                    profiles += profile
+                }
+                "device" -> {
+                    if (fields.size != 7) return null
+                    val device = runCatching {
+                        HouseholdDevice(
+                            deviceId = fields[1].decodeField() ?: return@runCatching null,
+                            displayName = fields[2].decodeField() ?: return@runCatching null,
+                            platform = SundayRoomPlatform.valueOf(fields[3]),
+                            status = HouseholdDeviceStatus.valueOf(fields[4]),
+                            lastSeenAtMs = fields[5].toLongOrNull() ?: return@runCatching null,
+                            selectedProfileId = fields[6].decodeField()
+                        )
+                    }.getOrNull() ?: return null
+                    devices += device
+                }
+                else -> return null
+            }
+        }
+
+        return runCatching {
+            HouseholdDirectorySnapshot(
+                householdId = householdId ?: return@runCatching null,
+                profiles = profiles,
+                devices = devices
+            )
+        }.getOrNull()
+    }
+
+    private fun String.encodeField(): String = toByteArray(Charsets.UTF_8)
+        .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+
+    private fun String.decodeField(): String? {
+        if (isEmpty()) return null
+        if (length % 2 != 0 || any { it !in "0123456789abcdefABCDEF" }) return null
+        return runCatching {
+            ByteArray(length / 2) { index ->
+                substring(index * 2, index * 2 + 2).toInt(16).toByte()
+            }.toString(Charsets.UTF_8)
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+}
+
 private fun requireSafeHouseholdIdentifier(value: String, fieldName: String) {
     require(value.isNotBlank()) { "$fieldName must not be blank" }
     require(value.length <= 160) { "$fieldName must be 160 characters or fewer" }
