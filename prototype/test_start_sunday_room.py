@@ -183,6 +183,24 @@ class SundayRoomServerTest(unittest.TestCase):
         })
         self.assertEqual(401, status)
 
+    def test_streamforge_manifest_idempotency_survives_restart(self):
+        manifest = {
+            'version': '2026-01',
+            'revision': 'rev-persisted',
+            'published_at': '2026-12-15T18:00:00Z',
+            'idempotency_key': 'publish-persisted',
+            'channels': [],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = app.Path(directory) / 'companion-state.json'
+            first = app.CompanionStore(path)
+            first_ack = first.publish_manifest(manifest)
+            first_revision = first.catalog_snapshot()['revision']
+            restarted = app.CompanionStore(path)
+            second_ack = restarted.publish_manifest(manifest)
+            self.assertEqual(first_ack, second_ack)
+            self.assertEqual(first_revision, restarted.catalog_snapshot()['revision'])
+
     def test_companion_store_persists_metadata_across_restart(self):
         with tempfile.TemporaryDirectory() as directory:
             path = app.Path(directory) / 'companion-state.json'
