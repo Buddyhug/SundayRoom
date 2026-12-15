@@ -2,6 +2,23 @@ package com.sundayroom.app.data
 
 const val SUNDAY_ROOM_API_V1 = "sundayroom.v1"
 
+object SyncPayloadSafety {
+    private const val MAX_PAYLOAD_CHARS = 64 * 1024
+    private val urlPattern = Regex("(?i)\\b(?:https?|rtmp|rtsp|udp)://")
+    private val secretFieldPattern = Regex(
+        "(?i)(?:password|passwd|access[_-]?token|refresh[_-]?token|authorization|api[_-]?key|secret|stream[_-]?url|playback[_-]?url|playlist[_-]?url|xmltv[_-]?url)\\s*[\\\"']?\\s*[:=]"
+    )
+
+    fun requireSafe(encoded: String): String {
+        require(encoded.length <= MAX_PAYLOAD_CHARS) { "sync payload is too large" }
+        require(!urlPattern.containsMatchIn(encoded)) { "sync payload must not contain URLs" }
+        require(!secretFieldPattern.containsMatchIn(encoded)) {
+            "sync payload must not contain credentials or provider secrets"
+        }
+        return encoded
+    }
+}
+
 enum class SyncEntityType {
     PROFILE,
     DEVICE,

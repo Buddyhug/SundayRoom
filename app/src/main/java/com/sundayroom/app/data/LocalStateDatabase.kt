@@ -285,7 +285,9 @@ class SqliteSyncQueueStorage<T>(
                             changedAtMs = entityCursor.getLong(3),
                             deviceId = entityCursor.getString(4)
                         ),
-                        payload = payload?.let(payloadCodec::decode),
+                        payload = payload?.let {
+                            payloadCodec.decode(SyncPayloadSafety.requireSafe(it))
+                        },
                         deletedAtMs = entityCursor.getLongOrNull(6)
                     )
                 }.getOrNull() ?: continue
@@ -391,7 +393,7 @@ class SqliteSyncQueueStorage<T>(
                         if (entity.payload == null) {
                             putNull(COLUMN_PAYLOAD)
                         } else {
-                            put(COLUMN_PAYLOAD, payloadCodec.encode(entity.payload))
+                             put(COLUMN_PAYLOAD, SyncPayloadSafety.requireSafe(payloadCodec.encode(entity.payload)))
                         }
                         if (entity.deletedAtMs == null) {
                             putNull(COLUMN_DELETED_AT)

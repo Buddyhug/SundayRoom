@@ -220,7 +220,7 @@ object SyncJsonCodec {
         if (entity.payload == null) {
             put("payload", JSONObject.NULL)
         } else {
-            put("payload", payloadCodec.encode(entity.payload))
+            put("payload", SyncPayloadSafety.requireSafe(payloadCodec.encode(entity.payload)))
         }
         if (entity.deletedAtMs == null) {
             put("deletedAtMs", JSONObject.NULL)
@@ -239,7 +239,7 @@ object SyncJsonCodec {
             val payload = if (value.isNull("payload")) {
                 null
             } else {
-                payloadCodec.decode(value.getString("payload"))
+                payloadCodec.decode(SyncPayloadSafety.requireSafe(value.getString("payload")))
             }
             add(
                 SyncEntity(

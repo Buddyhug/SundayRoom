@@ -102,6 +102,31 @@ class HttpSyncEndpointTest {
         assertTrue(error is IllegalArgumentException)
     }
 
+    @Test
+    fun payloadRejectsProviderUrlsAndSecretFieldsBeforeSending() {
+        val endpoint = endpoint(response = "{}")
+        val error = runCatching {
+            endpoint.push(
+                profileId = "profile-1",
+                changes = listOf(favorite("{\"stream_url\":\"https://provider.test/live\"}")),
+                resets = emptyList(),
+                accessToken = "fixture-token".toCharArray()
+            )
+        }.exceptionOrNull()
+
+        assertTrue(error is IllegalArgumentException)
+    }
+
+    @Test
+    fun payloadSafetyAcceptsBoundedMetadataWithoutUrls() {
+        assertEquals("favorite=true", SyncPayloadSafety.requireSafe("favorite=true"))
+        val error = runCatching {
+            SyncPayloadSafety.requireSafe("apiKey=fixture")
+        }.exceptionOrNull()
+
+        assertTrue(error is IllegalArgumentException)
+    }
+
     private fun endpoint(
         response: String,
         statusCode: Int = 200,
