@@ -125,6 +125,29 @@
             <button id="exportM3u" type="button" disabled>Export M3U</button>
             <button id="exportXmltv" class="secondary" type="button" disabled>Export XMLTV</button>
           </div>
+          <p class="notice">Private companion exports expire automatically and can be revoked. Catalog metadata is persisted; M3U/XMLTV bytes are held in companion memory only and are discarded on restart.</p>
+          <label for="privateExportScope">Private export type</label>
+          <select id="privateExportScope" disabled>
+            <option value="CATALOG_METADATA">Catalog metadata (JSON)</option>
+            <option value="PLAYLIST">Playlist (M3U)</option>
+            <option value="GUIDE">Guide (XMLTV)</option>
+          </select>
+          <label for="privateExportTtl">Private metadata export lifetime</label>
+          <select id="privateExportTtl" disabled>
+            <option value="3600000">1 hour</option>
+            <option value="86400000" selected>24 hours</option>
+            <option value="604800000">7 days</option>
+          </select>
+          <div class="actions">
+            <button id="createPrivateExport" type="button" disabled>Create private export</button>
+            <button id="loadPrivateExports" class="secondary" type="button" disabled>Refresh private exports</button>
+          </div>
+          <label for="privateExportSelect">Saved private export</label>
+          <select id="privateExportSelect" disabled><option value="">No private exports</option></select>
+          <button id="revokePrivateExport" class="secondary" type="button" disabled>Revoke selected export</button>
+          <label for="privateExportLink">Private link (copy now)</label>
+          <textarea id="privateExportLink" readonly placeholder="A link appears here after creation. It is not stored by the companion."></textarea>
+          <div id="privateExportStatus" class="status"></div>
         </section>
         <section class="panel">
           <h2>Versions</h2>
@@ -190,7 +213,7 @@
       const state = { channels: [], guideText: '', guideIds: new Map(), programs: [], selectedIds: new Set() };
       const maxRemoteM3uCharacters = 8 * 1024 * 1024;
       const roomToken = new URL(window.location.href).searchParams.get('room') || '';
-      const companion = { catalogRevision: 0, catalogRequestSerial: 0, catalogHistory: [], devices: [] };
+      const companion = { catalogRevision: 0, catalogRequestSerial: 0, catalogHistory: [], devices: [], exports: [] };
       const history = { entries: [], cursor: -1, restoring: false };
       const $ = id => document.getElementById(id);
       const sensitivePattern = /(^|\b)(adult|xxx|porn|18\+)(\b|$)/i;
@@ -869,6 +892,93 @@
           refreshDevices();
         }
       };
+      const refreshPrivateExports = () => {
+        const select = $('privateExportSelect');
+        select.innerHTML = companion.exports.length
+          ? companion.exports.map(item => `<option value="${escapeHtml(item.exportId)}">${escapeHtml(item.scope)} · ${escapeHtml(item.status)} · ${new Date(item.expiresAtMs).toLocaleString()}</option>`).join('')
+          : '<option value="">No private exports</option>';
+        select.disabled = !roomToken || !companion.exports.length;
+        $('revokePrivateExport').disabled = select.disabled;
+      };
+      const loadPrivateExports = async () => {
+        if (!roomToken) return;
+        try {
+          const exports = await readJson(await fetch(apiPath('/api/exports')));
+          companion.exports = Array.isArray(exports) ? exports : [];
+          refreshPrivateExports();
+          $('privateExportStatus').textContent = companion.exports.length
+            ? `${companion.exports.length} private export${companion.exports.length === 1 ? '' : 's'}. Tokens are not returned by this list.`
+            : 'No private exports.';
+        } catch (error) {
+          $('privateExportStatus').textContent = error.message;
+        }
+      };
+      const createPrivateExport = async () => {
+        if (!roomToken) return;
+        const scope = $('privateExportScope').value;
+        let exportFormat = 'JSON';
+        let content;
+        if (scope === 'PLAYLIST') {
+          const result = buildM3uExport();
+          if (!result.exported) {
+            $('privateExportStatus').textContent = 'No visible channels had a safe export URL for a private playlist.';
+            return;
+          }
+          exportFormat = 'M3U';
+          content = result.text;
+        } else if (scope === 'GUIDE') {
+          content = buildXmltvExport();
+          if (!content) {
+            $('privateExportStatus').textContent = 'Load an XMLTV guide before creating a private guide export.';
+            return;
+          }
+          exportFormat = 'XMLTV';
+        } else if (!state.channels.length && !companion.catalogRevision) {
+          $('privateExportStatus').textContent = 'Load or publish metadata before creating a private export.';
+          return;
+        }
+        const button = $('createPrivateExport');
+        button.disabled = true;
+        try {
+          const created = await readJson(await fetch(apiPath('/api/exports'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              scope,
+              format: exportFormat,
+              ttlMs: Number($('privateExportTtl').value),
+              ...(content === undefined ? {} : { content })
+            })
+          }));
+          const link = new URL(`/api/exports/${created.exportId}?token=${encodeURIComponent(created.exportToken)}`, window.location.href).href;
+          $('privateExportLink').value = link;
+          $('privateExportStatus').textContent = 'Created. Copy this private link now; the companion stores only its token hash.';
+          await loadPrivateExports();
+        } catch (error) {
+          $('privateExportStatus').textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      };
+      const revokePrivateExport = async () => {
+        const exportId = $('privateExportSelect').value;
+        if (!exportId || !window.confirm(`Revoke private export ${exportId}?`)) return;
+        const button = $('revokePrivateExport');
+        button.disabled = true;
+        try {
+          await readJson(await fetch(apiPath('/api/exports/revoke'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ exportId })
+          }));
+          $('privateExportLink').value = '';
+          $('privateExportStatus').textContent = `Revoked ${exportId}.`;
+          await loadPrivateExports();
+        } catch (error) {
+          $('privateExportStatus').textContent = error.message;
+          refreshPrivateExports();
+        }
+      };
       const download = (name, text, mime) => {
         const link = document.createElement('a');
         link.href = URL.createObjectURL(new Blob([text], { type: mime }));
@@ -876,7 +986,7 @@
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 1000);
       };
-      const exportM3u = () => {
+      const buildM3uExport = () => {
         const output = ['#EXTM3U'];
         let exported = 0;
         let skipped = 0;
@@ -893,15 +1003,10 @@
           output.push(playbackUrl);
           exported += 1;
         });
-        if (!exported) {
-          $('status').textContent = 'No visible channels had a safe export URL.';
-          return;
-        }
-        download('sunday-room-playlist.m3u', `${output.join('\n')}\n`, 'audio/x-mpegurl');
-        $('status').textContent = skipped ? `Exported ${exported} channels; skipped ${skipped} credential-bearing or invalid URL${skipped === 1 ? '' : 's'}.` : `Exported ${exported} channels.`;
+        return { text: `${output.join('\n')}\n`, exported, skipped };
       };
-      const exportXmltv = () => {
-        if (!state.guideText) return;
+      const buildXmltvExport = () => {
+        if (!state.guideText) return '';
         const document = new DOMParser().parseFromString(state.guideText, 'application/xml');
         document.querySelectorAll('channel').forEach(channel => {
           const id = channel.getAttribute('id') || '';
@@ -911,7 +1016,20 @@
             if (display) display.textContent = row.name;
           }
         });
-        const xml = new XMLSerializer().serializeToString(document);
+        return new XMLSerializer().serializeToString(document);
+      };
+      const exportM3u = () => {
+        const result = buildM3uExport();
+        if (!result.exported) {
+          $('status').textContent = 'No visible channels had a safe export URL.';
+          return;
+        }
+        download('sunday-room-playlist.m3u', result.text, 'audio/x-mpegurl');
+        $('status').textContent = result.skipped ? `Exported ${result.exported} channels; skipped ${result.skipped} credential-bearing or invalid URL${result.skipped === 1 ? '' : 's'}.` : `Exported ${result.exported} channels.`;
+      };
+      const exportXmltv = () => {
+        const xml = buildXmltvExport();
+        if (!xml) return;
         download('sunday-room-guide.xmltv', xml, 'application/xml');
       };
       $('m3uFile').addEventListener('change', event => { const file = event.target.files[0]; if (file) readFile(file, text => { try { applyM3u(text, file.name); } catch (error) { $('status').textContent = error.message; } }); });
@@ -945,6 +1063,9 @@
       $('pairDevice').addEventListener('click', pairDevice);
       $('loadDevices').addEventListener('click', loadDevices);
       $('revokeDevice').addEventListener('click', revokeDevice);
+      $('createPrivateExport').addEventListener('click', createPrivateExport);
+      $('loadPrivateExports').addEventListener('click', loadPrivateExports);
+      $('revokePrivateExport').addEventListener('click', revokePrivateExport);
       $('resetChanges').addEventListener('click', () => { state.channels.forEach(row => { row.name = row.original.name; row.group = row.original.group; row.guideId = row.original.tvgId; row.hidden = false; row.favorite = false; row.logo = ''; }); recordVersion('Reset overlays'); render(); });
       $('undo').addEventListener('click', () => { if (history.cursor > 0) restoreVersion(history.cursor - 1); });
       $('redo').addEventListener('click', () => { if (history.cursor < history.entries.length - 1) restoreVersion(history.cursor + 1); });
@@ -968,9 +1089,14 @@
         $('loadCatalogHistory').disabled = false;
         $('pairDevice').disabled = false;
         $('loadDevices').disabled = false;
+        $('privateExportScope').disabled = false;
+        $('privateExportTtl').disabled = false;
+        $('createPrivateExport').disabled = false;
+        $('loadPrivateExports').disabled = false;
         $('companionStatus').textContent = 'Ready. Import a playlist, then publish or load metadata.';
         loadCatalog();
         loadDevices();
+        loadPrivateExports();
       }
       recordVersion('Initial');
       render();

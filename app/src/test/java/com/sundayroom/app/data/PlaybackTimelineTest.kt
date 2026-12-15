@@ -102,4 +102,20 @@ class PlaybackTimelineTest {
         assertTrue(eventTypes.contains(PlaybackTimelineEventType.RECOVERED))
         assertEquals(1, eventTypes.count { it == PlaybackTimelineEventType.FIRST_FRAME })
     }
+
+    @Test
+    fun clearResetsDiagnosticsWithoutChangingPlayerIdentity() {
+        val recorder = PlaybackTimelineRecorder()
+        recorder.recordPrepare()
+        recorder.startAttempt(PlaybackTimelineSessionKind.LIVE)
+        recorder.recordState("ready", 0L, 10_000L, 50, null, "en", null)
+
+        recorder.clear()
+
+        val snapshot = recorder.snapshot()
+        assertEquals("media3-player-1", snapshot.playerIdentity)
+        assertEquals(0, snapshot.events.size)
+        assertEquals(0, snapshot.prepareCount)
+        assertEquals(0L, snapshot.activeAttemptId ?: 0L)
+    }
 }

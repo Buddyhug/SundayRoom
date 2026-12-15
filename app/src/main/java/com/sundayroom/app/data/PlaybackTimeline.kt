@@ -250,6 +250,8 @@ class PlaybackTimelineRecorder(
         events.clear()
         activeAttemptId = null
         activeSessionKind = null
+        firstFrameAttemptId = null
+        bufferingAttemptId = null
         prepareCount = 0
         mediaItemChangeCount = 0
         surfaceMoveCount = 0

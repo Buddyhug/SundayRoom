@@ -1,6 +1,7 @@
 import json
 import tempfile
 import threading
+import time
 import unittest
 from http.client import HTTPConnection
 from urllib.parse import urlencode
@@ -31,6 +32,19 @@ class SundayRoomServerTest(unittest.TestCase):
         data = response.read()
         connection.close()
         return response.status, json.loads(data) if data else None
+
+    def request_bytes(self, method, path, payload=None, headers=None):
+        connection = HTTPConnection('127.0.0.1', self.server.server_port, timeout=2)
+        body = None if payload is None else json.dumps(payload).encode('utf-8')
+        request_headers = dict(headers or {})
+        if body is not None:
+            request_headers['Content-Type'] = 'application/json'
+        connection.request(method, path, body=body, headers=request_headers)
+        response = connection.getresponse()
+        data = response.read()
+        response_headers = dict(response.getheaders())
+        connection.close()
+        return response.status, response_headers, data
 
     def room_path(self, path):
         return f'{path}?{urlencode({"room": app.TOKEN})}'
@@ -138,6 +152,8 @@ class SundayRoomServerTest(unittest.TestCase):
 
             expected = app.default_state()
             expected.pop('catalogHistory')
+            expected.pop('exports')
+            expected.pop('exportAudit')
             self.assertEqual(expected, store.snapshot())
 
     def test_catalog_snapshot_is_versioned_and_never_accepts_playback_urls(self):
@@ -250,6 +266,113 @@ class SundayRoomServerTest(unittest.TestCase):
 
         status, _ = self.request('GET', '/api/catalog', headers=device_headers)
         self.assertEqual(404, status)
+
+    def test_private_metadata_exports_are_scoped_expiring_revocable_and_audited(self):
+        status, created = self.request(
+            'POST',
+            self.room_path('/api/exports'),
+            {'scope': 'CATALOG_METADATA', 'format': 'JSON', 'ttlMs': app.MIN_EXPORT_TTL_MS},
+        )
+        self.assertEqual(201, status)
+        self.assertTrue(created['exportToken'])
+        self.assertEqual('active', created['status'])
+        self.assertNotIn('tokenDigest', json.dumps(created))
+
+        status, exports = self.request('GET', self.room_path('/api/exports'))
+        self.assertEqual(200, status)
+        self.assertEqual(created['exportId'], exports[-1]['exportId'])
+        self.assertNotIn(created['exportToken'], json.dumps(exports))
+        self.assertNotIn('tokenDigest', json.dumps(exports))
+
+        export_path = f"/api/exports/{created['exportId']}?token={created['exportToken']}"
+        status, payload = self.request('GET', export_path)
+        self.assertEqual(200, status)
+        self.assertEqual('sundayroom.v1', payload['apiVersion'])
+        self.assertNotIn('https://', json.dumps(payload).lower())
+
+        status, _ = self.request('GET', f"/api/exports/{created['exportId']}?token=wrong")
+        self.assertEqual(401, status)
+        status, audit = self.request('GET', self.room_path('/api/exports/audit'))
+        self.assertEqual(200, status)
+        self.assertEqual('created', audit[-3]['action'])
+        self.assertEqual('accessed', audit[-2]['action'])
+        self.assertEqual('denied', audit[-1]['action'])
+        self.assertNotIn(created['exportToken'], json.dumps(audit))
+
+        with app.store.lock:
+            record = next(item for item in app.store.state['exports'] if item['exportId'] == created['exportId'])
+            record['expiresAtMs'] = int(time.time() * 1000) - 1
+            app.store._persist()
+        status, _ = self.request('GET', export_path)
+        self.assertEqual(410, status)
+        status, audit = self.request('GET', self.room_path('/api/exports/audit'))
+        self.assertEqual('expired', audit[-1]['action'])
+
+        status, revoked = self.request(
+            'POST',
+            self.room_path('/api/exports/revoke'),
+            {'exportId': created['exportId']},
+        )
+        self.assertEqual(200, status)
+        self.assertEqual('revoked', revoked['status'])
+        status, _ = self.request('GET', export_path)
+        self.assertEqual(410, status)
+
+    def test_private_export_rejects_unknown_scope_format_and_short_lifetime(self):
+        for payload in [
+            {'scope': 'PLAYLIST_URLS', 'format': 'JSON'},
+            {'scope': 'CATALOG_METADATA', 'format': 'M3U'},
+            {'scope': 'CATALOG_METADATA', 'format': 'JSON', 'ttlMs': app.MIN_EXPORT_TTL_MS - 1},
+        ]:
+            status, _ = self.request('POST', self.room_path('/api/exports'), payload)
+            self.assertEqual(400, status)
+
+    def test_private_playlist_and_guide_exports_are_ephemeral_and_safe(self):
+        playlist = '#EXTM3U\n#EXTINF:-1,Fixture Channel\nhttps://stream.example/live/fixture.m3u8\n'
+        status, created = self.request(
+            'POST',
+            self.room_path('/api/exports'),
+            {'scope': 'PLAYLIST', 'format': 'M3U', 'ttlMs': app.MIN_EXPORT_TTL_MS, 'content': playlist},
+        )
+        self.assertEqual(201, status)
+        self.assertEqual('M3U', created['format'])
+        status, headers, body = self.request_bytes(
+            'GET', f"/api/exports/{created['exportId']}?token={created['exportToken']}",
+        )
+        self.assertEqual(200, status)
+        self.assertEqual('audio/x-mpegurl; charset=utf-8', headers['Content-Type'])
+        self.assertEqual(playlist.encode('utf-8'), body)
+
+        guide = '<tv><channel id="fixture"><display-name>Fixture</display-name></channel></tv>'
+        status, guide_export = self.request(
+            'POST',
+            self.room_path('/api/exports'),
+            {'scope': 'GUIDE', 'format': 'XMLTV', 'ttlMs': app.MIN_EXPORT_TTL_MS, 'content': guide},
+        )
+        self.assertEqual(201, status)
+        status, headers, body = self.request_bytes(
+            'GET', f"/api/exports/{guide_export['exportId']}?token={guide_export['exportToken']}",
+        )
+        self.assertEqual(200, status)
+        self.assertEqual('application/xml; charset=utf-8', headers['Content-Type'])
+        self.assertEqual(guide.encode('utf-8'), body)
+
+        status, _ = self.request(
+            'POST',
+            self.room_path('/api/exports'),
+            {'scope': 'PLAYLIST', 'format': 'M3U', 'content': '#EXTM3U\nhttps://stream.example/live/a/b/c.m3u8\n'},
+        )
+        self.assertEqual(400, status)
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = app.Path(directory) / 'companion-state.json'
+            local = app.CompanionStore(path)
+            local_export = local.create_export('PLAYLIST', 'M3U', app.MIN_EXPORT_TTL_MS, playlist)
+            restarted = app.CompanionStore(path)
+            self.assertEqual('unavailable', restarted.list_exports()[-1]['status'])
+            status, _, _, _ = restarted.read_export(local_export['exportId'], local_export['exportToken'])
+            self.assertEqual(410, status)
+            self.assertEqual('unavailable', restarted.export_audit_snapshot()[-1]['action'])
 
     def test_sync_requires_paired_bearer_token(self):
         status, _ = self.request(

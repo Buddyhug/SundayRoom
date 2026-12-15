@@ -91,6 +91,22 @@ class PlaylistStudioTests(unittest.TestCase):
         self.assertIn("credential-bearing or invalid URL", self.html)
         self.assertIn("No visible channels had a safe export URL.", self.html)
 
+    def test_private_companion_exports_are_expiring_and_revocable(self):
+        for control in ('privateExportScope', 'privateExportTtl', 'createPrivateExport', 'loadPrivateExports', 'privateExportSelect', 'revokePrivateExport', 'privateExportLink', 'privateExportStatus'):
+            self.assertIn(f'id="{control}"', self.html)
+        self.assertIn('value="CATALOG_METADATA"', self.html)
+        self.assertIn('scope,', self.html)
+        self.assertIn("let exportFormat = 'JSON'", self.html)
+        self.assertIn("exportFormat = 'M3U'", self.html)
+        self.assertIn("exportFormat = 'XMLTV'", self.html)
+        self.assertIn('const buildM3uExport = () =>', self.html)
+        self.assertIn('const buildXmltvExport = () =>', self.html)
+        self.assertIn('content === undefined ? {} : { content }', self.html)
+        self.assertIn("fetch(apiPath('/api/exports'))", self.html)
+        self.assertIn("fetch(apiPath('/api/exports/revoke')", self.html)
+        self.assertIn('stores only its token hash.', self.html)
+        self.assertIn('discarded on restart.', self.html)
+
     def test_studio_ids_match_portable_catalog_contract(self):
         self.assertIn("const stableId = (source, tvgId, url) => `sr1:channel:${providerIdFor(source)}:${sourceIdFor(tvgId, url)}`;", self.html)
         self.assertIn("contentId: row.id", self.html)

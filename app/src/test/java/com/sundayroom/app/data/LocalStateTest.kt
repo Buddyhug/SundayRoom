@@ -49,6 +49,39 @@ class LocalStateTest {
         }
     }
 
+    @Test
+    fun metadataBackupKeepsSafeStateAndOmitsProviderData() {
+        val text = LocalMetadataBackupCodec.encode(
+            listOf(
+                LocalStateRecord("watch_state", "media", "movie-1\t1200\t4000\tfalse", 10L),
+                LocalStateRecord("user_preferences", "theme", "true", 11L),
+                LocalStateRecord("user_preferences", "companion_url", "http://192.0.2.1:57095/?room=secret", 12L),
+                LocalStateRecord("playlist_cache", "playlist", "channel\u001fhttps://provider.example/live/1", 13L)
+            )
+        )
+
+        val records = LocalMetadataBackupCodec.decode(text)
+
+        assertEquals(
+            listOf("user_preferences:theme", "watch_state:media"),
+            records.map { "${it.entityType}:${it.entityId}" }
+        )
+        assertEquals("true", records.single { it.entityId == "theme" }.payload)
+    }
+
+    @Test
+    fun metadataBackupRejectsTamperedUnsupportedRowsAndUrls() {
+        val unsupported = LocalStateSnapshotCodec.encode(
+            listOf(LocalStateRecord("user_preferences", "companion_url", "http://192.0.2.1/room", 10L))
+        )
+        assertFails {
+            LocalMetadataBackupCodec.decode("sundayroom-local-metadata-v1\n$unsupported")
+        }
+
+        val malformed = "sundayroom-local-metadata-v1\n${LocalStateSnapshotCodec.encode(emptyList())}bad\n"
+        assertFails { LocalMetadataBackupCodec.decode(malformed) }
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun localStateRecordRequiresPayloadOrDeletion() {
         LocalStateRecord("watch_state", "movie-1", null, 10L)

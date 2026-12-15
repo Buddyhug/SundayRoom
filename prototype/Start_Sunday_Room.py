@@ -1,6 +1,8 @@
 """Start a private Sunday Room companion on the home network."""
 import argparse
 import hashlib
+import hmac
+from html import unescape
 import json
 import os
 import re
@@ -12,6 +14,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
+from xml.etree import ElementTree
 
 from SyncService import SyncServiceError, SyncStore, sync_state_path
 
@@ -20,11 +23,29 @@ STUDIO_HTML = Path(__file__).with_name('PlaylistStudio.html').read_bytes()
 SAMPLE_M3U = Path(__file__).parents[1].joinpath('app', 'src', 'main', 'assets', 'sample.m3u').read_bytes()
 SAMPLE_XMLTV = Path(__file__).parents[1].joinpath('app', 'src', 'main', 'assets', 'sample.xmltv').read_bytes()
 TOKEN = secrets.token_hex(16)
-SERVER_VERSION = '0.7.0'
+SERVER_VERSION = '0.8.0'
 COMPANION_API_VERSION = 'sundayroom.v1'
 MAX_CATALOG_CHANNELS = 5_000
 MAX_CATALOG_BODY_BYTES = 2 * 1024 * 1024
 MAX_CATALOG_HISTORY = 20
+MAX_EXPORTS = 64
+MAX_EXPORT_AUDIT = 256
+MIN_EXPORT_TTL_MS = 60_000
+MAX_EXPORT_TTL_MS = 7 * 24 * 60 * 60 * 1000
+DEFAULT_EXPORT_TTL_MS = 24 * 60 * 60 * 1000
+EXPORT_SCOPES = {'CATALOG_METADATA', 'PLAYLIST', 'GUIDE'}
+EXPORT_FORMATS = {'JSON', 'M3U', 'XMLTV'}
+EXPORT_PAIRS = {
+    ('CATALOG_METADATA', 'JSON'),
+    ('PLAYLIST', 'M3U'),
+    ('GUIDE', 'XMLTV'),
+}
+MAX_EXPORT_CONTENT_BYTES = 8 * 1024 * 1024
+MAX_EXPORT_BODY_BYTES = MAX_EXPORT_CONTENT_BYTES + 16 * 1024
+EXPORT_URL_KEYS = {
+    'username', 'password', 'user', 'pass', 'token', 'auth', 'apikey',
+    'api_key', 'access_token', 'refresh_token',
+}
 events = deque(maxlen=500)
 lock = threading.Lock()
 
@@ -36,6 +57,10 @@ class CatalogConflict(Exception):
 
 
 class CatalogVersionNotFound(Exception):
+    pass
+
+
+class ExportNotFound(Exception):
     pass
 
 FORBIDDEN_STATE_KEYS = {
@@ -90,6 +115,8 @@ def default_state():
         'catalog': default_catalog(),
         'catalogHistory': [],
         'devices': [],
+        'exports': [],
+        'exportAudit': [],
     }
 
 
@@ -271,14 +298,178 @@ def validate_devices(items):
     return normalized
 
 
+def validate_exports(items):
+    if not isinstance(items, list) or len(items) > MAX_EXPORTS:
+        raise ValueError()
+    normalized = []
+    seen = set()
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError()
+        export_id = item.get('exportId')
+        scope = item.get('scope')
+        export_format = item.get('format')
+        token_digest = item.get('tokenDigest')
+        created_at = item.get('createdAtMs')
+        expires_at = item.get('expiresAtMs')
+        revoked_at = item.get('revokedAtMs')
+        if not isinstance(export_id, str) or not re.fullmatch(r'[0-9a-f]{32}', export_id) or export_id in seen:
+            raise ValueError()
+        if scope not in EXPORT_SCOPES or export_format not in EXPORT_FORMATS or (scope, export_format) not in EXPORT_PAIRS:
+            raise ValueError()
+        if not isinstance(token_digest, str) or not re.fullmatch(r'[0-9a-f]{64}', token_digest):
+            raise ValueError()
+        if isinstance(created_at, bool) or not isinstance(created_at, int) or created_at < 0:
+            raise ValueError()
+        if isinstance(expires_at, bool) or not isinstance(expires_at, int) or expires_at <= created_at:
+            raise ValueError()
+        if expires_at - created_at > MAX_EXPORT_TTL_MS:
+            raise ValueError()
+        if revoked_at is not None and (isinstance(revoked_at, bool) or not isinstance(revoked_at, int) or revoked_at < created_at):
+            raise ValueError()
+        normalized.append({
+            'exportId': export_id,
+            'scope': scope,
+            'format': export_format,
+            'tokenDigest': token_digest,
+            'createdAtMs': created_at,
+            'expiresAtMs': expires_at,
+            'revokedAtMs': revoked_at,
+        })
+        seen.add(export_id)
+    return normalized
+
+
+def validate_export_audit(items):
+    if not isinstance(items, list) or len(items) > MAX_EXPORT_AUDIT:
+        raise ValueError()
+    normalized = []
+    previous_event_id = 0
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError()
+        event_id = item.get('eventId')
+        export_id = item.get('exportId')
+        action = item.get('action')
+        at_ms = item.get('atMs')
+        scope = item.get('scope')
+        export_format = item.get('format')
+        reason = item.get('reason')
+        if isinstance(event_id, bool) or not isinstance(event_id, int) or event_id <= previous_event_id:
+            raise ValueError()
+        if not isinstance(export_id, str) or not re.fullmatch(r'[0-9a-f]{32}', export_id):
+            raise ValueError()
+        if action not in {'created', 'accessed', 'revoked', 'denied', 'expired', 'unavailable'}:
+            raise ValueError()
+        if isinstance(at_ms, bool) or not isinstance(at_ms, int) or at_ms < 0:
+            raise ValueError()
+        if scope not in EXPORT_SCOPES or export_format not in EXPORT_FORMATS or (scope, export_format) not in EXPORT_PAIRS:
+            raise ValueError()
+        if reason is not None and (not isinstance(reason, str) or not 0 < len(reason) <= 32):
+            raise ValueError()
+        normalized.append({
+            'eventId': event_id,
+            'exportId': export_id,
+            'action': action,
+            'atMs': at_ms,
+            'scope': scope,
+            'format': export_format,
+            'reason': reason,
+        })
+        previous_event_id = event_id
+    return normalized
+
+
 def digest_device_token(token):
     return hashlib.sha256(token.encode('utf-8')).hexdigest()
+
+
+def validate_export_url(value):
+    parsed = urlsplit(unescape(value.strip()))
+    if parsed.scheme.lower() not in {'http', 'https'} or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError()
+    for key in parse_qs(parsed.query, keep_blank_values=True):
+        if key.lower() in EXPORT_URL_KEYS:
+            raise ValueError()
+    path_segments = [segment for segment in parsed.path.split('/') if segment]
+    if len(path_segments) >= 4 and path_segments[0].lower() in {'live', 'movie', 'series'}:
+        raise ValueError()
+    return value
+
+
+def validate_private_m3u(content):
+    if not isinstance(content, str) or len(content.encode('utf-8')) > MAX_EXPORT_CONTENT_BYTES:
+        raise ValueError()
+    lines = content.splitlines()
+    first_line = next((line.strip() for line in lines if line.strip()), '')
+    if first_line.upper() != '#EXTM3U':
+        raise ValueError()
+    found_url = False
+    for line in lines[1:]:
+        stripped = line.strip()
+        if not stripped or stripped.startswith('#'):
+            continue
+        validate_export_url(stripped)
+        found_url = True
+    if not found_url:
+        raise ValueError()
+    for value in re.findall(r'https?://[^\s"\'<>]+', content, re.IGNORECASE):
+        validate_export_url(value)
+    return content
+
+
+def validate_private_xmltv(content):
+    if not isinstance(content, str) or len(content.encode('utf-8')) > MAX_EXPORT_CONTENT_BYTES:
+        raise ValueError()
+    lowered = content.lower()
+    if '<!doctype' in lowered or '<!entity' in lowered:
+        raise ValueError()
+    try:
+        root = ElementTree.fromstring(content)
+    except ElementTree.ParseError:
+        raise ValueError()
+    if root.tag != 'tv':
+        raise ValueError()
+    for value in re.findall(r'https?://[^\s"\'<>]+', content, re.IGNORECASE):
+        validate_export_url(value)
+    return content
+
+
+def validate_private_export_content(scope, export_format, content):
+    if (scope, export_format) not in EXPORT_PAIRS:
+        raise ValueError()
+    if (scope, export_format) == ('CATALOG_METADATA', 'JSON'):
+        if content is not None:
+            raise ValueError()
+        return None
+    if (scope, export_format) == ('PLAYLIST', 'M3U'):
+        return validate_private_m3u(content)
+    return validate_private_xmltv(content)
+
+
+def public_export(record, now_ms=None, ephemeral_available=True):
+    now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+    status = 'revoked' if record['revokedAtMs'] is not None else (
+        'expired' if now_ms >= record['expiresAtMs'] else 'active'
+    )
+    if status == 'active' and record['scope'] != 'CATALOG_METADATA' and not ephemeral_available:
+        status = 'unavailable'
+    return {
+        'exportId': record['exportId'],
+        'scope': record['scope'],
+        'format': record['format'],
+        'createdAtMs': record['createdAtMs'],
+        'expiresAtMs': record['expiresAtMs'],
+        'revokedAtMs': record['revokedAtMs'],
+        'status': status,
+    }
 
 
 class CompanionStore:
     def __init__(self, path=None):
         self.path = Path(path) if path else None
         self.lock = threading.Lock()
+        self.ephemeral_exports = {}
         self.state = self._load()
 
     def snapshot(self):
@@ -373,9 +564,22 @@ class CompanionStore:
             for device in self.state['devices']
         ]
 
+    def list_exports(self):
+        with self.lock:
+            return [
+                public_export(item, ephemeral_available=item['exportId'] in self.ephemeral_exports)
+                for item in self.state['exports']
+            ]
+
+    def export_audit_snapshot(self):
+        with self.lock:
+            return json.loads(json.dumps(self.state['exportAudit']))
+
     def _public_snapshot(self):
         snapshot = json.loads(json.dumps(self.state))
         snapshot.pop('catalogHistory', None)
+        snapshot.pop('exports', None)
+        snapshot.pop('exportAudit', None)
         snapshot['devices'] = self._public_devices()
         return snapshot
 
@@ -437,6 +641,120 @@ class CompanionStore:
                 for device in self.state['devices']
             )
 
+    def _record_export_audit_locked(self, record, action, at_ms, reason=None):
+        previous_id = self.state['exportAudit'][-1]['eventId'] if self.state['exportAudit'] else 0
+        self.state['exportAudit'].append({
+            'eventId': previous_id + 1,
+            'exportId': record['exportId'],
+            'action': action,
+            'atMs': at_ms,
+            'scope': record['scope'],
+            'format': record['format'],
+            'reason': reason,
+        })
+        self.state['exportAudit'] = self.state['exportAudit'][-MAX_EXPORT_AUDIT:]
+
+    def create_export(self, scope, export_format, ttl_ms=None, content=None):
+        if not isinstance(scope, str) or not isinstance(export_format, str):
+            raise ValueError()
+        scope = scope.strip().upper()
+        export_format = export_format.strip().upper()
+        normalized_content = validate_private_export_content(scope, export_format, content)
+        if ttl_ms is None:
+            ttl_ms = DEFAULT_EXPORT_TTL_MS
+        if isinstance(ttl_ms, bool) or not isinstance(ttl_ms, int) or not MIN_EXPORT_TTL_MS <= ttl_ms <= MAX_EXPORT_TTL_MS:
+            raise ValueError()
+        now = int(time.time() * 1000)
+        token = secrets.token_urlsafe(32)
+        record = {
+            'exportId': secrets.token_hex(16),
+            'scope': scope.strip().upper(),
+            'format': export_format.strip().upper(),
+            'tokenDigest': digest_device_token(token),
+            'createdAtMs': now,
+            'expiresAtMs': now + ttl_ms,
+            'revokedAtMs': None,
+        }
+        with self.lock:
+            self.state['exports'] = [
+                item for item in self.state['exports'] if item['expiresAtMs'] > now and item['revokedAtMs'] is None
+            ]
+            active_ids = {item['exportId'] for item in self.state['exports']}
+            self.ephemeral_exports = {
+                export_id: value
+                for export_id, value in self.ephemeral_exports.items()
+                if export_id in active_ids
+            }
+            if len(self.state['exports']) >= MAX_EXPORTS:
+                raise ValueError()
+            self.state['exports'].append(record)
+            if normalized_content is not None:
+                self.ephemeral_exports[record['exportId']] = normalized_content
+            self._record_export_audit_locked(record, 'created', now)
+            self.state['version'] += 1
+            self.state['updatedAtMs'] = now
+            self._persist()
+        return {
+            'apiVersion': COMPANION_API_VERSION,
+            **public_export(record, now),
+            'exportToken': token,
+        }
+
+    def revoke_export(self, export_id):
+        if not isinstance(export_id, str) or not re.fullmatch(r'[0-9a-f]{32}', export_id):
+            raise ValueError()
+        with self.lock:
+            record = next((item for item in self.state['exports'] if item['exportId'] == export_id), None)
+            if record is None:
+                return None
+            if record['revokedAtMs'] is None:
+                now = int(time.time() * 1000)
+                record['revokedAtMs'] = now
+                self.ephemeral_exports.pop(export_id, None)
+                self._record_export_audit_locked(record, 'revoked', now)
+                self.state['version'] += 1
+                self.state['updatedAtMs'] = now
+                self._persist()
+            return public_export(record, ephemeral_available=record['exportId'] in self.ephemeral_exports)
+
+    def read_export(self, export_id, token):
+        if not isinstance(export_id, str) or not re.fullmatch(r'[0-9a-f]{32}', export_id):
+            return 404, None, None, None
+        with self.lock:
+            record = next((item for item in self.state['exports'] if item['exportId'] == export_id), None)
+            if record is None:
+                return 404, None, None, None
+            provided_digest = digest_device_token(token) if isinstance(token, str) else ''
+            if not hmac.compare_digest(record['tokenDigest'], provided_digest):
+                now = int(time.time() * 1000)
+                self._record_export_audit_locked(record, 'denied', now, 'token')
+                self._persist()
+                return 401, None, None, None
+            now = int(time.time() * 1000)
+            if record['revokedAtMs'] is not None:
+                self._record_export_audit_locked(record, 'denied', now, 'revoked')
+                self._persist()
+                return 410, None, None, None
+            if now >= record['expiresAtMs']:
+                self._record_export_audit_locked(record, 'expired', now, 'expired')
+                self.ephemeral_exports.pop(export_id, None)
+                self._persist()
+                return 410, None, None, None
+            if record['scope'] == 'CATALOG_METADATA':
+                payload = json_bytes(self.state['catalog'])
+                mime = 'application/json; charset=utf-8'
+            else:
+                content = self.ephemeral_exports.get(export_id)
+                if content is None:
+                    self._record_export_audit_locked(record, 'unavailable', now, 'restart')
+                    self._persist()
+                    return 410, None, None, None
+                payload = content.encode('utf-8')
+                mime = 'audio/x-mpegurl; charset=utf-8' if record['format'] == 'M3U' else 'application/xml; charset=utf-8'
+            self._record_export_audit_locked(record, 'accessed', now)
+            self._persist()
+            return 200, payload, mime, public_export(record, now)
+
     def _load(self):
         if self.path is None or not self.path.exists():
             return default_state()
@@ -457,6 +775,8 @@ class CompanionStore:
                 raise ValueError()
             catalog['revision'] = raw_revision
             catalog_history = validate_catalog_history(item.get('catalogHistory', []))
+            exports = validate_exports(item.get('exports', []))
+            export_audit = validate_export_audit(item.get('exportAudit', []))
             return {
                 'version': version,
                 'updatedAtMs': updated_at,
@@ -464,6 +784,8 @@ class CompanionStore:
                 'catalog': catalog,
                 'catalogHistory': catalog_history,
                 'devices': validate_devices(item.get('devices', [])),
+                'exports': exports,
+                'exportAudit': export_audit,
             }
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             return default_state()
@@ -509,11 +831,13 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def respond(self, status, payload=b'', mime='application/json'):
+    def respond(self, status, payload=b'', mime='application/json', headers=None):
         self.send_response(status)
         self.send_header('Content-Type', mime)
         self.send_header('Cache-Control', 'no-store')
         self.send_header('Referrer-Policy', 'no-referrer')
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
         self.send_header('Content-Length', str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
@@ -569,6 +893,23 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(200, SAMPLE_M3U, 'audio/x-mpegurl; charset=utf-8')
         if raw_path == '/assets/sample.xmltv':
             return self.respond(200, SAMPLE_XMLTV, 'application/xml; charset=utf-8')
+        if raw_path.startswith('/api/exports/') and raw_path not in ('/api/exports/audit', '/api/exports/revoke'):
+            export_id = raw_path.rsplit('/', 1)[-1]
+            token = parse_qs(urlsplit(self.path).query).get('token', [''])[0]
+            status, payload, mime, record = store.read_export(export_id, token)
+            if status != 200:
+                return self.respond(status)
+            filename = {
+                'JSON': 'sundayroom-catalog.json',
+                'M3U': 'sundayroom-playlist.m3u',
+                'XMLTV': 'sundayroom-guide.xmltv',
+            }[record['format']]
+            return self.respond(
+                200,
+                payload,
+                mime,
+                {'Content-Disposition': f'attachment; filename="{filename}"'},
+            )
         path, query, scope = self.route()
         if path == '/':
             return self.respond(200, HTML, 'text/html; charset=utf-8')
@@ -584,6 +925,14 @@ class Handler(BaseHTTPRequestHandler):
             if scope != 'room':
                 return self.respond(404)
             return self.respond(200, json_bytes(store.list_devices()))
+        if path == '/api/exports':
+            if scope != 'room':
+                return self.respond(404)
+            return self.respond(200, json_bytes(store.list_exports()))
+        if path == '/api/exports/audit':
+            if scope != 'room':
+                return self.respond(404)
+            return self.respond(200, json_bytes(store.export_audit_snapshot()))
         if path != '/api':
             return self.respond(404)
         try:
@@ -599,11 +948,17 @@ class Handler(BaseHTTPRequestHandler):
         if raw_path in ('/api/v1/sync/pull', '/api/v1/sync/push'):
             return self.sync_post(raw_path)
         path, _, scope = self.route()
-        if path not in ('/api', '/api/state', '/api/catalog', '/api/catalog/restore', '/api/devices/pair', '/api/devices/revoke'):
+        if path not in (
+            '/api', '/api/state', '/api/catalog', '/api/catalog/restore',
+            '/api/devices/pair', '/api/devices/revoke', '/api/exports',
+            '/api/exports/revoke',
+        ):
             return self.respond(404)
         try:
             size = int(self.headers.get('Content-Length', '0'))
-            max_size = MAX_CATALOG_BODY_BYTES if path == '/api/catalog' else 8192
+            max_size = MAX_CATALOG_BODY_BYTES if path == '/api/catalog' else (
+                MAX_EXPORT_BODY_BYTES if path == '/api/exports' else 8192
+            )
             if not 0 < size <= max_size:
                 return self.respond(413)
             item = json.loads(self.rfile.read(size))
@@ -629,6 +984,17 @@ class Handler(BaseHTTPRequestHandler):
                 if scope != 'room':
                     return self.respond(404)
                 revoked = store.revoke_device(item.get('deviceId'))
+                return self.respond(200, json_bytes(revoked)) if revoked else self.respond(404)
+            if path == '/api/exports':
+                if scope != 'room':
+                    return self.respond(404)
+                return self.respond(201, json_bytes(store.create_export(
+                    item.get('scope'), item.get('format'), item.get('ttlMs'), item.get('content'),
+                )))
+            if path == '/api/exports/revoke':
+                if scope != 'room':
+                    return self.respond(404)
+                revoked = store.revoke_export(item.get('exportId'))
                 return self.respond(200, json_bytes(revoked)) if revoked else self.respond(404)
             if item['league'] not in (0, 1):
                 raise ValueError()
@@ -671,13 +1037,18 @@ def main():
         default=None,
         help='Persistent metadata state path; default uses the platform state directory.',
     )
+    parser.add_argument(
+        '--public-host',
+        default=os.environ.get('SUNDAYROOM_PUBLIC_HOST'),
+        help='Host name or LAN address used in generated room links; defaults to local host detection.',
+    )
     args = parser.parse_args()
     global store
     store = CompanionStore(args.state_file or default_state_file())
     global sync_store
     sync_store = SyncStore(sync_state_path(args.state_file or default_state_file()))
     server = ThreadingHTTPServer((args.host, args.port), Handler)
-    host = local_host()
+    host = args.public_host or local_host()
     token_path = write_room_token()
     link_path = write_room_link(host, server.server_port)
     print(f'Open on your home network after appending the room token: http://{host}:{server.server_port}/', flush=True)

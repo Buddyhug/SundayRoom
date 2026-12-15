@@ -9,6 +9,7 @@ This toolkit improves diagnostics and regression coverage without becoming part 
 | Google Android CLI | Installed, `1.1.17205650` | Official Windows CLI for SDK, device, UI, and journey operations. `android init --no-metrics` completed and installed the Android CLI skill resources. The optional Codex plugin commands still depend on the current Codex CLI/plugin support and were not assumed installed. |
 | ADB | Working from the bundled SDK | The project already has Platform Tools and uses the connected Shield. Keep the bundled path or add it to the developer PATH; do not add a second SDK until needed. |
 | FFmpeg/FFprobe | Installed, `9.1` | Gyan Windows build used for stream and media diagnostics only. It is a third-party binary distribution, not an Android runtime dependency. |
+| Docker Desktop | Working, `29.10.1` | WSL 2-backed, non-root container for the metadata-only PC companion and future local cloud fixtures. It does not relay television streams or hold provider credentials. |
 | GitHub Actions | Available through repository workflows | Add CI after focused local tests are stable. Requires a GitHub repository and permission to configure Actions; no provider credentials belong in workflow logs. |
 | GitHub MCP, Context7 MCP | Not configured in this Codex environment | Connect only when the user or organization authorizes the relevant app/MCP. Prefer official documentation and pin versions in automation. |
 | Playwright MCP | Not configured as a dedicated MCP | Browser automation can use the available browser tooling when needed. Keep end-to-end web tests separate from the Shield APK. |
@@ -42,6 +43,8 @@ Run `py prototype/Doctor.py playlist app/src/main/assets/sample.m3u --xmltv app/
 
 Start `py prototype/Start_Sunday_Room.py` and open its printed `/studio` URL. The browser editor keeps provider rows separate from custom names, groups, guide IDs, hidden flags, and favorites; refreshes with the same source label reapply those overlays. Export remains a local download. Cloud accounts, shared household state, private hosted exports, and automatic source refresh remain later gates.
 
+The same companion can run in Docker Desktop with `docker compose up --build -d`. Set `SUNDAYROOM_PUBLIC_HOST` to the Windows PC's private-LAN address so generated links work from the Shield. The container runs as a non-root user, persists only sanitized metadata in a named volume, keeps the one-time room-token handoff in temporary storage, and never relays live streams.
+
 ### Remote Control Simulator
 
 Implemented as a credential-safe fixture state machine in `prototype/RemoteControlSimulator.py`. Run `py prototype/RemoteControlSimulator.py --repeat 5 --json` to verify matchup-card expansion, guide no-retune browsing, one explicit guide tune, one provider connection, stable Media3 identity, and restored broadcast-card focus. The fixture contract is intentionally separate from live ADB/UI automation; attach the future Android CLI journey only after the deterministic contract is green.
@@ -60,7 +63,11 @@ Implemented in the Android app as a bounded `PlaybackTimelineRecorder`. It keeps
 
 `prototype/PlaybackTimelineInspector.py` summarizes an exported timeline without accepting provider data. Run `py prototype/PlaybackTimelineInspector.py --timeline path/to/sunday-room-playback-timeline.txt --json` to compare first-ready time, first-frame time, stalls, recoveries, errors, failovers, and buffer reserve by attempt. The fixture is included in the local regression suite.
 
+The debug APK also exposes a credential-safe ADB capture path. With the authorized Shield connected and a stream already playing, run `py prototype/ShieldDiagnostics.py --adb path/to/adb.exe --serial SERIAL --output work/baseline.txt --json`. The command asks the app to save its redacted timeline in app-private storage, pulls it through `run-as`, validates it with the timeline inspector, and prints only bounded playback metrics. Use the Party tab's `Save diagnostics for ADB` button when a manual capture is preferred. The capture action never returns playlist URLs, provider credentials, or session tokens.
+
 `prototype/PlaybackQualityComparator.py` compares a redacted `Balanced` export with one candidate using explicit startup, stall, error, failover, and player-identity gates. A passing report says only `candidate_eligible_for_manual_shield_review`; it never changes the Android default. A failing report says `keep_balanced`.
+
+The December 14, 2026 Shield comparison passed with `Balanced` versus `Steady` on the same saved live session: no added stalls, errors, failovers, prepares, media-item changes, or surface moves, with first-ready improving by 370 ms and first-frame regressing by 247 ms. Keep `Balanced` as the default until a broader authorized-stream sample supports a later decision.
 
 ### Cloud Sync Tester
 
@@ -72,7 +79,7 @@ The first local runner is implemented as `prototype/RegressionRunner.py`. Run `p
 
 The current Shield smoke seam is `py prototype/Doctor.py shield --adb path/to/adb.exe --json`; it checks device readiness, package visibility, and Game Day launch without dumping logcat or provider data.
 
-The physical remote journey is `py prototype/ShieldJourney.py --adb path/to/adb.exe --cycles 5 --json`. It launches the installed APK, expands the focused matchup player, opens the guide, browses without selecting, selects one different guide cell, presses Back, and verifies card focus and the Media3 surface return. Reports contain only pass/fail checks and redaction metadata.
+The physical remote journey is `py prototype/ShieldJourney.py --adb path/to/adb.exe --serial SERIAL --cycles 5 --json`. It launches the installed APK, expands the focused matchup player, opens the guide, browses without selecting, selects one different guide cell, presses Back, and verifies card focus and the Media3 surface return. Reports contain only pass/fail checks and redaction metadata. On the reference Shield run, all 30 cycle checks passed; allow an outer command timeout of at least five minutes because five hardware cycles take several minutes. This gate validates the UI/player continuity contract, not provider stream quality; use the separate playback timeline export with an authorized feed for buffering experiments.
 
 ## Recommended gates
 

@@ -1,0 +1,20 @@
+services:
+  sundayroom-companion:
+    build: .
+    ports:
+      - "${SUNDAYROOM_PORT:-3000}:3000"
+    environment:
+      SUNDAYROOM_PUBLIC_HOST: "${SUNDAYROOM_PUBLIC_HOST:-localhost}"
+    volumes:
+      - sundayroom_companion_data:/data
+    tmpfs:
+      - /tmp
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+
+volumes:
+  sundayroom_companion_data:

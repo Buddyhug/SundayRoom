@@ -81,8 +81,11 @@ import com.sundayroom.app.data.XmlTvParser
 import com.sundayroom.app.data.XmlTvProgram
 import com.sundayroom.app.data.MediaWatchState
 import com.sundayroom.app.data.LocalStateDatabase
+import com.sundayroom.app.data.LocalMetadataBackupCodec
+import com.sundayroom.app.data.LocalMetadataBackupRecord
 import com.sundayroom.app.data.LocalWatchStateBackupCodec
-import com.sundayroom.app.data.LocalCacheSelector
+import com.sundayroom.app.data.LocalStateRecovery
+import com.sundayroom.app.data.LocalStateSource
 import com.sundayroom.app.data.SqliteStringRepository
 import com.sundayroom.app.data.WatchStateCodec
 import com.sundayroom.app.data.WatchNextItem
@@ -248,7 +251,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private enum class ImportType { M3U, XMLTV, LOCAL_WATCH_STATE }
+    private enum class ImportType { M3U, XMLTV, LOCAL_WATCH_STATE, LOCAL_METADATA }
 
     private data class PendingTextExport(
         val fileName: String,
@@ -322,6 +325,13 @@ class MainActivity : Activity() {
         showScreen(Screen.GAME_DAY)
         restoreXtreamSession()
         restoreSleeperConnection()
+        handleAutomationIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAutomationIntent(intent)
     }
 
     private fun createPlayer() {
@@ -426,45 +436,48 @@ class MainActivity : Activity() {
             .lineSequence()
             .filter { it.isNotBlank() }
             .toSet()
-        val localPlaylist = localPlaylistRepository.get(LOCAL_PLAYLIST_CACHE_ID)
-            ?.let { PlaylistStore.decode(it) }
-            .orEmpty()
-        val externalPlaylist = readExternalText(PLAYLIST_CACHE_FILE)
-            ?.let { PlaylistStore.decode(it) }
-            .orEmpty()
-        val legacyPlaylist = preferences.getString(KEY_PLAYLIST, null)
-            ?.let { PlaylistStore.decode(it) }
-            .orEmpty()
-        val loadedPlaylist = when {
-            localPlaylist.isNotEmpty() -> localPlaylist
-            externalPlaylist.isNotEmpty() -> externalPlaylist
-            legacyPlaylist.isNotEmpty() -> {
-                legacyPlaylist
-            }
-            else -> M3uParser.parse(readAsset("sample.m3u"))
-        }
+        val playlistSelection = LocalStateRecovery.firstValid(
+            listOfNotNull(
+                localPlaylistRepository.get(LOCAL_PLAYLIST_CACHE_ID)
+                    ?.let { text -> LocalStateSource.SQLITE to PlaylistStore.decode(text).takeIf { it.isNotEmpty() } },
+                readExternalText(PLAYLIST_CACHE_FILE)
+                    ?.let { text -> LocalStateSource.EXTERNAL_FALLBACK to PlaylistStore.decode(text).takeIf { it.isNotEmpty() } },
+                preferences.getString(KEY_PLAYLIST, null)
+                    ?.let { text -> LocalStateSource.LEGACY_PREFERENCES to PlaylistStore.decode(text).takeIf { it.isNotEmpty() } },
+                LocalStateSource.ASSET to M3uParser.parse(readAsset("sample.m3u"))
+            )
+        )
+        val loadedPlaylist = playlistSelection?.value.orEmpty()
+        if (playlistSelection?.isCanonical == true) retirePlaylistFallbacks()
         playlistChannels = ChannelOrdering.prioritize(
             loadedPlaylist,
             favoriteUrls,
             M3uParser.DEFAULT_MAX_CHANNELS
         )
-        if (localPlaylist.isEmpty() && loadedPlaylist.isNotEmpty() ||
-            playlistChannels.size < loadedPlaylist.size ||
-            legacyPlaylist.isNotEmpty()
+        if (playlistSelection?.source != LocalStateSource.SQLITE && loadedPlaylist.isNotEmpty() ||
+            playlistChannels.size < loadedPlaylist.size
         ) {
             persistPlaylistAsync(playlistChannels)
         }
         val localGuide = localGuideRepository.get(LOCAL_GUIDE_CACHE_ID)?.takeIf { it.isNotBlank() }
         val externalGuide = readExternalText(GUIDE_CACHE_FILE)?.takeIf { it.isNotBlank() }
-        val parsedGuide = LocalCacheSelector.firstValid(
+        val parsedGuide = LocalStateRecovery.firstValid(
             listOfNotNull(
-            localGuide?.let { "local" to it },
-            externalGuide?.let { "external" to it },
-            "asset" to readAsset("sample.xmltv")
+                localGuide?.let { text ->
+                    LocalStateSource.SQLITE to runCatching { XmlTvParser.parse(text) }.getOrNull()
+                },
+                externalGuide?.let { text ->
+                    LocalStateSource.EXTERNAL_FALLBACK to runCatching { XmlTvParser.parse(text) }.getOrNull()
+                },
+                LocalStateSource.ASSET to runCatching { XmlTvParser.parse(readAsset("sample.xmltv")) }.getOrNull()
             )
-        ) { text -> runCatching { XmlTvParser.parse(text) }.getOrNull() }
+        )
         guide = parsedGuide?.value ?: XmlTvGuide(emptyMap(), emptyList())
-        if (parsedGuide?.source == "external" && externalGuide != null) persistGuideAsync(externalGuide)
+        if (parsedGuide?.isCanonical == true) {
+            deleteExternalFile(GUIDE_CACHE_FILE)
+        } else if (parsedGuide?.source == LocalStateSource.EXTERNAL_FALLBACK && externalGuide != null) {
+            persistGuideAsync(externalGuide)
+        }
         val favoriteUrl = readLocalPreference(LOCAL_FAVORITE_URL_ID, KEY_FAVORITE_URL)
             currentChannel = playlistChannels.firstOrNull { it.url == favoriteUrl }
             ?: playlistChannels.firstOrNull { it.name.contains("RedZone", ignoreCase = true) }
@@ -500,7 +513,12 @@ class MainActivity : Activity() {
                 localPlaylistRepository.put(LOCAL_PLAYLIST_CACHE_ID, encoded, System.currentTimeMillis())
                 true
             }.getOrDefault(false)
-            val externalSaved = writeExternalText(PLAYLIST_CACHE_FILE, encoded)
+            val externalSaved = if (localSaved) {
+                retirePlaylistFallbacks()
+                false
+            } else {
+                writeExternalText(PLAYLIST_CACHE_FILE, encoded)
+            }
             if (localSaved || externalSaved) {
                 preferences.edit().remove(KEY_PLAYLIST).apply()
             } else {
@@ -511,11 +529,21 @@ class MainActivity : Activity() {
 
     private fun persistGuideAsync(text: String) {
         executeNetwork {
-            runCatching {
+            val localSaved = runCatching {
                 localGuideRepository.put(LOCAL_GUIDE_CACHE_ID, text, System.currentTimeMillis())
+                true
+            }.getOrDefault(false)
+            if (localSaved) {
+                deleteExternalFile(GUIDE_CACHE_FILE)
+            } else {
+                writeExternalText(GUIDE_CACHE_FILE, text)
             }
-            writeExternalText(GUIDE_CACHE_FILE, text)
         }
+    }
+
+    private fun retirePlaylistFallbacks() {
+        preferences.edit().remove(KEY_PLAYLIST).apply()
+        deleteExternalFile(PLAYLIST_CACHE_FILE)
     }
 
     private fun readLocalPreference(entityId: String, legacyKey: String): String? {
@@ -557,9 +585,9 @@ class MainActivity : Activity() {
     }
 
     private fun storageStatus(): String = if (externalDataDirectory() != null) {
-        "Playlist, guide, and provider library cache: external Shield storage"
+        "SQLite local state is canonical · external Shield storage is fallback only"
     } else {
-        "Playlist, guide, and provider library cache: internal Shield storage"
+        "SQLite local state is canonical · internal Shield storage"
     }
 
     private fun executeNetwork(task: () -> Unit) {
@@ -578,6 +606,15 @@ class MainActivity : Activity() {
             fileName = "sunday-room-local-state.backup",
             text = LocalWatchStateBackupCodec.encode(mediaWatchStates),
             successMessage = "Saved local watch state backup"
+        )
+    }
+
+    private fun exportLocalMetadata() {
+        val records = localWatchStateRepository.snapshot() + localPreferenceRepository.snapshot()
+        launchTextExport(
+            fileName = "sunday-room-local-metadata.backup",
+            text = LocalMetadataBackupCodec.encode(records),
+            successMessage = "Saved safe local metadata backup"
         )
     }
 
@@ -628,6 +665,57 @@ class MainActivity : Activity() {
                     toast("Could not import that local watch state backup")
                 }
             }
+        }
+    }
+
+    private fun importLocalMetadata(uri: Uri) {
+        settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text = "Reading safe local metadata backup…"
+        executeNetwork {
+            val result = runCatching {
+                val text = contentResolver.openInputStream(uri)?.use { input ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(8 * 1024)
+                    var totalBytes = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        totalBytes += count
+                        if (totalBytes > MAX_LOCAL_BACKUP_BYTES) {
+                            throw IllegalArgumentException("backup is too large")
+                        }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray().toString(Charsets.UTF_8)
+                } ?: throw IllegalArgumentException("empty backup file")
+                LocalMetadataBackupCodec.decode(text)
+            }
+            mainHandler.post {
+                if (activityDestroyed) return@post
+                result.onSuccess { records ->
+                    restoreLocalMetadata(records)
+                    settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text =
+                        "${records.size} safe local metadata records restored · restart to apply display preferences"
+                    toast("Imported safe local metadata backup")
+                }.onFailure { error ->
+                    settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text =
+                        "Metadata backup failed: ${error.message ?: "invalid file"}"
+                    toast("Could not import that local metadata backup")
+                }
+            }
+        }
+    }
+
+    private fun restoreLocalMetadata(records: List<LocalMetadataBackupRecord>) {
+        records.forEach { record ->
+            when (record.entityType) {
+                "watch_state" -> localWatchStateRepository.put(record.entityId, record.payload, record.changedAtMs)
+                "user_preferences" -> localPreferenceRepository.put(record.entityId, record.payload, record.changedAtMs)
+            }
+        }
+        localWatchStateRepository.get(LOCAL_WATCH_STATE_ID)?.let { encoded ->
+            mediaWatchStates = WatchStateCodec.decode(encoded)
+            renderWatchNext()
+            refreshLibraryScreens()
         }
     }
 
@@ -898,6 +986,8 @@ class MainActivity : Activity() {
         inputPanel.addView(label(storageStatus(), 13f, mutedColor, false))
         inputPanel.addView(button("Export local watch state backup") { exportLocalWatchState() }, LinearLayout.LayoutParams(-1, dp(54)))
         inputPanel.addView(button("Import local watch state backup") { launchImport(ImportType.LOCAL_WATCH_STATE) }, LinearLayout.LayoutParams(-1, dp(54)))
+        inputPanel.addView(button("Export safe local metadata backup") { exportLocalMetadata() }, LinearLayout.LayoutParams(-1, dp(54)))
+        inputPanel.addView(button("Import safe local metadata backup") { launchImport(ImportType.LOCAL_METADATA) }, LinearLayout.LayoutParams(-1, dp(54)))
         inputPanel.addView(CheckBox(this).apply {
             text = "Exclude adult categories from search and guide"
             setTextColor(textColor)
@@ -1300,22 +1390,40 @@ class MainActivity : Activity() {
                 val cacheId = providerLibraryCacheId(credentials)
                 val localText = localProviderLibraryCacheRepository.get(cacheId)
                 val externalText = readExternalText(PROVIDER_LIBRARY_CACHE_FILE)
-                val decoded = listOfNotNull(localText, externalText)
-                    .asSequence()
-                    .mapNotNull { text -> MediaLibraryStore.decode(text)?.let { text to it } }
-                    .firstOrNull()
-                val matching = decoded?.takeIf { (_, cache) ->
-                    normalizedProviderServer(cache.server) == normalizedProviderServer(credentials.server) &&
-                        cache.username == credentials.username
-                }
-                if (matching != null && localText != matching.first) {
-                    localProviderLibraryCacheRepository.put(
-                        cacheId,
-                        matching.first,
-                        matching.second.savedAtMs.coerceAtLeast(0L)
+                val matching = LocalStateRecovery.firstValid(
+                    listOfNotNull(
+                        localText?.let { text ->
+                            MediaLibraryStore.decode(text)
+                                ?.takeIf { cache ->
+                                    normalizedProviderServer(cache.server) == normalizedProviderServer(credentials.server) &&
+                                        cache.username == credentials.username
+                                }
+                                ?.let { cache -> LocalStateSource.SQLITE to (text to cache) }
+                        },
+                        externalText?.let { text ->
+                            MediaLibraryStore.decode(text)
+                                ?.takeIf { cache ->
+                                    normalizedProviderServer(cache.server) == normalizedProviderServer(credentials.server) &&
+                                        cache.username == credentials.username
+                                }
+                                ?.let { cache -> LocalStateSource.EXTERNAL_FALLBACK to (text to cache) }
+                        }
                     )
+                )
+                if (matching?.source == LocalStateSource.EXTERNAL_FALLBACK) {
+                    val copiedToSqlite = runCatching {
+                        localProviderLibraryCacheRepository.put(
+                            cacheId,
+                            matching.value.first,
+                            matching.value.second.savedAtMs.coerceAtLeast(0L)
+                        )
+                        true
+                    }.getOrDefault(false)
+                    if (copiedToSqlite) deleteExternalFile(PROVIDER_LIBRARY_CACHE_FILE)
+                } else if (matching?.isCanonical == true) {
+                    deleteExternalFile(PROVIDER_LIBRARY_CACHE_FILE)
                 }
-                Triple(localText != null || externalText != null, matching?.first, matching?.second)
+                Triple(localText != null || externalText != null, matching?.source, matching?.value?.second)
             }.getOrNull()
             val cachePresent = cacheSnapshot?.first == true
             val matchingCache = cacheSnapshot?.third
@@ -1489,9 +1597,15 @@ class MainActivity : Activity() {
             )
             true
         }.getOrDefault(false)
+        val externalSaved = if (localSaved) {
+            deleteExternalFile(PROVIDER_LIBRARY_CACHE_FILE)
+            false
+        } else {
+            writeExternalText(PROVIDER_LIBRARY_CACHE_FILE, encoded)
+        }
         return ProviderCachePersistence(
             local = localSaved,
-            external = writeExternalText(PROVIDER_LIBRARY_CACHE_FILE, encoded)
+            external = externalSaved
         )
     }
 
@@ -1769,6 +1883,10 @@ class MainActivity : Activity() {
                 expandedSidebarContent.addView(streamInfoButton, LinearLayout.LayoutParams(-1, dp(54)))
                 expandedSidebarContent.addView(space(8))
                 expandedSidebarContent.addView(button("Export diagnostics") { exportPlaybackDiagnostics() }, LinearLayout.LayoutParams(-1, dp(54)))
+                expandedSidebarContent.addView(space(8))
+                expandedSidebarContent.addView(button("Reset diagnostics") { resetPlaybackDiagnostics() }, LinearLayout.LayoutParams(-1, dp(54)))
+                expandedSidebarContent.addView(space(8))
+                expandedSidebarContent.addView(button("Save diagnostics for ADB") { savePlaybackDiagnosticsForAdb() }, LinearLayout.LayoutParams(-1, dp(54)))
                 expandedSidebarContent.addView(space(8))
                 expandedSidebarContent.addView(button("Open Party Settings") { showScreen(Screen.SETTINGS) }, LinearLayout.LayoutParams(-1, dp(54)))
             }
@@ -2418,6 +2536,29 @@ class MainActivity : Activity() {
         )
     }
 
+    private fun resetPlaybackDiagnostics() {
+        playbackTimeline.clear()
+        toast("Playback diagnostics reset; the current stream continues")
+    }
+
+    private fun savePlaybackDiagnosticsForAdb() {
+        runCatching {
+            openFileOutput(PLAYBACK_TIMELINE_DEBUG_FILE, Context.MODE_PRIVATE).use { output ->
+                output.write(playbackTimeline.export().toByteArray(Charsets.UTF_8))
+            }
+        }.onSuccess {
+            toast("Saved redacted diagnostics for ADB")
+        }.onFailure {
+            toast("Could not save diagnostics")
+        }
+    }
+
+    private fun handleAutomationIntent(intent: Intent?) {
+        val isDebuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (!isDebuggable || intent?.action != ACTION_SAVE_PLAYBACK_DIAGNOSTICS) return
+        mainHandler.post { savePlaybackDiagnosticsForAdb() }
+    }
+
     private fun showStreamDiagnostics() {
         val timeline = playbackTimeline.snapshot()
         val firstFrameCount = timeline.events.count { it.eventType == PlaybackTimelineEventType.FIRST_FRAME }
@@ -2688,7 +2829,7 @@ class MainActivity : Activity() {
         pendingImport = type
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            this.type = if (type == ImportType.LOCAL_WATCH_STATE) "*/*" else "text/*"
+            this.type = if (type == ImportType.LOCAL_WATCH_STATE || type == ImportType.LOCAL_METADATA) "*/*" else "text/*"
         }
         startActivityForResult(intent, REQUEST_IMPORT)
     }
@@ -3005,6 +3146,7 @@ class MainActivity : Activity() {
                 }
             }
             ImportType.LOCAL_WATCH_STATE -> importLocalWatchState(uri)
+            ImportType.LOCAL_METADATA -> importLocalMetadata(uri)
             null -> Unit
         }
     }
@@ -3540,6 +3682,8 @@ class MainActivity : Activity() {
         private const val KEY_PREFERRED_CAPTION_LANGUAGE = "preferred_caption_language"
         private const val KEY_COMPANION_URL = "companion_url"
         private const val KEY_BUFFER_PROFILE = "buffer_profile"
+        private const val ACTION_SAVE_PLAYBACK_DIAGNOSTICS = "com.sundayroom.app.action.SAVE_PLAYBACK_DIAGNOSTICS"
+        private const val PLAYBACK_TIMELINE_DEBUG_FILE = "sundayroom-playback-timeline.txt"
         private const val LOCAL_PREFERRED_AUDIO_LANGUAGE = "preferred_audio_language"
         private const val LOCAL_PREFERRED_CAPTION_LANGUAGE = "preferred_caption_language"
         private const val LOCAL_COMPANION_URL = "companion_url"

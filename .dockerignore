@@ -1,0 +1,16 @@
+.git
+.gradle
+**/build
+build
+work
+*.apk
+*.aab
+*.zip
+*.7z
+*.env
+.env.*
+*credential*
+*password*
+*secret*
+*token*
+*room-link*

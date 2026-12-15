@@ -8,9 +8,10 @@ The companion server is an optional local service for the PC or a future NAS. It
 - Exposes token-protected playback metadata for the Shield and phone companion.
 - Exposes a versioned provider catalog snapshot with stable channel IDs and no playback URLs.
 - Supports local device pairing and revocation; device credentials are returned once and persisted only as hashes.
+- Supports private, scoped catalog, M3U, and XMLTV exports with a bearer token returned once, expiration, revocation, and a bounded audit trail.
 - Provides a local `sundayroom.v1` sync proof for paired devices, with cursor-based pull, idempotent push acknowledgements, conflict resolution, tombstones, and history resets.
 - Persists only bounded metadata such as channel label, playing state, position, version, and update time.
-- Keeps provider credentials, playlist URLs, session tokens, and authorized playback URLs out of both metadata and sync state files.
+- Keeps provider credentials, playlist URLs, session tokens, and authorized playback URLs out of metadata and sync state files; private M3U/XMLTV payloads are validated and held in memory only.
 - Does not proxy, transcode, or relay live television streams.
 
 ## Run on Windows
@@ -31,6 +32,20 @@ py prototype/Start_Sunday_Room.py --state-file E:\SundayRoom\companion-state.jso
 
 The directory is created when the first metadata update is saved. Use a drive that remains mounted and available; this file is a convenience cache, not a backup or cloud database.
 
+## Run with Docker Desktop
+
+The repository includes a small non-root container for the same metadata-first companion. It does not include provider credentials, relay streams, or an Android build. Private M3U/XMLTV export bytes remain memory-only inside the running container and disappear when it restarts. Set the Windows PC's private-LAN address so generated room links point from the Shield to the PC rather than to the container's internal address:
+
+```powershell
+$env:SUNDAYROOM_PUBLIC_HOST = "192.168.1.25"
+docker compose up --build -d
+docker compose ps
+Invoke-WebRequest http://localhost:3000/healthz
+docker compose exec sundayroom-companion cat /tmp/sundayroom-room-link.txt
+```
+
+Use the link from the last command in the Shield or browser. Keep the service on the trusted home LAN; do not publish port `3000` to the Internet or add provider credentials to the companion. Metadata persists in the named `sundayroom_companion_data` volume, while the one-time room-token handoff remains in the container's temporary filesystem. Stop it with `docker compose down`; keep the volume unless you intentionally want to remove local metadata with `docker compose down --volumes`.
+
 ## Connection model
 
 - `/healthz` is a non-secret liveness check.
@@ -44,6 +59,11 @@ The directory is created when the first metadata update is saved. Use a drive th
 - `POST /api/devices/pair?room=<room-token>` creates or rotates a device token.
 - `GET /api/devices?room=<room-token>` lists devices without token material.
 - `POST /api/devices/revoke?room=<room-token>` revokes a device immediately.
+- `POST /api/exports?room=<room-token>` creates a scoped `CATALOG_METADATA` / `JSON`, `PLAYLIST` / `M3U`, or `GUIDE` / `XMLTV` export with a 1-hour-to-7-day lifetime; the bearer token is returned once. M3U/XMLTV content is validated and never written to the state file.
+- `GET /api/exports?room=<room-token>` lists export status without token material.
+- `GET /api/exports/audit?room=<room-token>` returns bounded create/access/revoke/deny/expire/unavailable events without token material.
+- `POST /api/exports/revoke?room=<room-token>` revokes an export immediately.
+- `GET /api/exports/<export-id>?token=<export-token>` downloads the scoped JSON, M3U, or XMLTV payload. Invalid, revoked, expired, and restarted ephemeral exports are rejected; tokens and provider credentials are never persisted or logged.
 - `POST /api/v1/sync/pull` accepts a profile and cursor with `Authorization: Bearer <paired-device-token>`.
 - `POST /api/v1/sync/push` accepts validated `sundayroom.v1` changes and reset markers with the same paired-device authorization.
 - When `--state-file` is supplied, sync metadata is stored beside it as a separate `*-sync.json` file; neither file contains provider credentials or authorized playback URLs.
@@ -57,6 +77,6 @@ Pairing is intended for a trusted home LAN. The current local service uses HTTP 
 
 ## Next server checkpoint
 
-The local companion now retains up to 20 sanitized catalog revisions and supports room-token restore with optimistic concurrency. Playlist Studio covers the local catalog-refresh and device-revocation flows; its device list never returns one-time tokens. The sync proof is intentionally local and metadata-only; add private exports only after explicit scope, expiration, revocation, audit, and provider-URL handling are designed. Cloud accounts, encrypted backups, and hosted/private exports remain later milestones.
+The local companion now retains up to 20 sanitized catalog revisions and supports room-token restore with optimistic concurrency. Playlist Studio covers the local catalog-refresh and device-revocation flows; its device list never returns one-time tokens. The private-export slice now supports scoped catalog JSON plus validated M3U/XMLTV payloads: all exports accept 1-hour-to-7-day lifetimes, return a bearer token once, store only its hash, support room-token revocation, and retain bounded create/access/revoke/deny/expire/unavailable audit events. M3U/XMLTV bytes are memory-only and are unavailable after a companion restart; this local alpha is not a hosted account or Internet-facing export service.
 
 The browser-local M3U export rejects URLs with URL userinfo or common authentication query keys and reports skipped rows. This is a safety filter, not private-export revocation; downloaded files remain outside the companion's control.
