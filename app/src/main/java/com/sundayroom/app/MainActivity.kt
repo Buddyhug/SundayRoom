@@ -684,7 +684,12 @@ class MainActivity : Activity() {
     }
 
     private fun exportLocalMetadata() {
-        val records = localWatchStateRepository.snapshot() + localPreferenceRepository.snapshot()
+        val records = runCatching {
+            localWatchStateRepository.snapshot() + localPreferenceRepository.snapshot()
+        }.getOrElse {
+            toast("Local metadata is temporarily unavailable")
+            return
+        }
         launchTextExport(
             fileName = "sunday-room-local-metadata.backup",
             text = LocalMetadataBackupCodec.encode(records),
@@ -729,7 +734,16 @@ class MainActivity : Activity() {
                     mediaWatchStates = restored
                     val encoded = WatchStateCodec.encode(restored)
                     preferences.edit().putString(KEY_MEDIA_WATCH_STATE, encoded).apply()
-                    localWatchStateRepository.put(LOCAL_WATCH_STATE_ID, encoded, System.currentTimeMillis())
+                    LocalStateAccess.write(
+                        canonical = {
+                            localWatchStateRepository.put(
+                                LOCAL_WATCH_STATE_ID,
+                                encoded,
+                                System.currentTimeMillis()
+                            )
+                        },
+                        fallback = {}
+                    )
                     renderWatchNext()
                     refreshLibraryScreens()
                     settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text = "${restored.size} local watch states restored"
@@ -782,15 +796,38 @@ class MainActivity : Activity() {
     private fun restoreLocalMetadata(records: List<LocalMetadataBackupRecord>) {
         records.forEach { record ->
             when (record.entityType) {
-                "watch_state" -> localWatchStateRepository.put(record.entityId, record.payload, record.changedAtMs)
-                "user_preferences" -> localPreferenceRepository.put(record.entityId, record.payload, record.changedAtMs)
+                "watch_state" -> LocalStateAccess.write(
+                    canonical = {
+                        localWatchStateRepository.put(record.entityId, record.payload, record.changedAtMs)
+                    },
+                    fallback = {
+                        preferences.edit().putString(KEY_MEDIA_WATCH_STATE, record.payload).apply()
+                    }
+                )
+                "user_preferences" -> LocalStateAccess.write(
+                    canonical = {
+                        localPreferenceRepository.put(record.entityId, record.payload, record.changedAtMs)
+                    },
+                    fallback = {
+                        preferences.edit()
+                            .putString(legacyPreferenceKey(record.entityId), record.payload)
+                            .apply()
+                    }
+                )
             }
         }
-        localWatchStateRepository.get(LOCAL_WATCH_STATE_ID)?.let { encoded ->
+        runCatching { localWatchStateRepository.get(LOCAL_WATCH_STATE_ID) }
+            .getOrNull()
+            ?.let { encoded ->
             mediaWatchStates = WatchStateCodec.decode(encoded)
             renderWatchNext()
             refreshLibraryScreens()
         }
+    }
+
+    private fun legacyPreferenceKey(entityId: String): String = when (entityId) {
+        LOCAL_THEME -> KEY_THEME
+        else -> entityId
     }
 
     private fun buildUi() {
@@ -1459,7 +1496,16 @@ class MainActivity : Activity() {
         preferences.edit()
             .putString(KEY_MEDIA_WATCH_STATE, WatchStateCodec.encode(mediaWatchStates))
             .apply()
-        localWatchStateRepository.put(LOCAL_WATCH_STATE_ID, WatchStateCodec.encode(mediaWatchStates), System.currentTimeMillis())
+        LocalStateAccess.write(
+            canonical = {
+                localWatchStateRepository.put(
+                    LOCAL_WATCH_STATE_ID,
+                    WatchStateCodec.encode(mediaWatchStates),
+                    System.currentTimeMillis()
+                )
+            },
+            fallback = {}
+        )
         renderWatchNext()
         refreshLibraryScreens()
         toast(if (state?.watched == true) "Marked ${card.title} watched" else "Local watch state updated")
@@ -1823,7 +1869,16 @@ class MainActivity : Activity() {
         preferences.edit()
             .putString(KEY_MEDIA_WATCH_STATE, WatchStateCodec.encode(mediaWatchStates))
             .apply()
-        localWatchStateRepository.put(LOCAL_WATCH_STATE_ID, WatchStateCodec.encode(mediaWatchStates), System.currentTimeMillis())
+        LocalStateAccess.write(
+            canonical = {
+                localWatchStateRepository.put(
+                    LOCAL_WATCH_STATE_ID,
+                    WatchStateCodec.encode(mediaWatchStates),
+                    System.currentTimeMillis()
+                )
+            },
+            fallback = {}
+        )
         renderWatchNext()
         if (refreshUi && ::moviesScreen.isInitialized) refreshLibraryScreens()
     }
@@ -3084,7 +3139,9 @@ class MainActivity : Activity() {
                     clearLocalPreference(LOCAL_FAVORITE_NAME_ID, KEY_FAVORITE_NAME)
                     preferences.edit().remove(KEY_PLAYLIST).apply()
                     saveLocalBoolean(LOCAL_XTREAM_ACTIVE, KEY_XTREAM_ACTIVE, true)
-                    localPlaylistRepository.delete(LOCAL_PLAYLIST_CACHE_ID, System.currentTimeMillis())
+                    runCatching {
+                        localPlaylistRepository.delete(LOCAL_PLAYLIST_CACHE_ID, System.currentTimeMillis())
+                    }
                     deleteExternalFile(PLAYLIST_CACHE_FILE)
                     val remember = xtreamRememberInput.isChecked
                     val persistenceStatus = if (remember) {
@@ -3153,7 +3210,9 @@ class MainActivity : Activity() {
                     clearLocalPreference(LOCAL_FAVORITE_NAME_ID, KEY_FAVORITE_NAME)
                     preferences.edit().remove(KEY_PLAYLIST).apply()
                     saveLocalBoolean(LOCAL_XTREAM_ACTIVE, KEY_XTREAM_ACTIVE, true)
-                    localPlaylistRepository.delete(LOCAL_PLAYLIST_CACHE_ID, System.currentTimeMillis())
+                    runCatching {
+                        localPlaylistRepository.delete(LOCAL_PLAYLIST_CACHE_ID, System.currentTimeMillis())
+                    }
                     deleteExternalFile(PLAYLIST_CACHE_FILE)
                     renderChannelList(focusUrl = replacement?.url)
                     renderGuideRows()
@@ -3478,8 +3537,12 @@ class MainActivity : Activity() {
         clearLocalPreference(LOCAL_FAVORITE_URL_ID, KEY_FAVORITE_URL)
         clearLocalPreference(LOCAL_FAVORITE_NAME_ID, KEY_FAVORITE_NAME)
         preferences.edit().remove(KEY_PLAYLIST).apply()
-        localPlaylistRepository.delete(LOCAL_PLAYLIST_CACHE_ID, System.currentTimeMillis())
-        localGuideRepository.delete(LOCAL_GUIDE_CACHE_ID, System.currentTimeMillis())
+        runCatching {
+            localPlaylistRepository.delete(LOCAL_PLAYLIST_CACHE_ID, System.currentTimeMillis())
+        }
+        runCatching {
+            localGuideRepository.delete(LOCAL_GUIDE_CACHE_ID, System.currentTimeMillis())
+        }
         clearLocalPreference(LOCAL_LAST_PROVIDER_STREAM_ID, KEY_LAST_PROVIDER_STREAM_ID)
         clearLocalPreference(LOCAL_LAST_PROVIDER_SERVER, KEY_LAST_PROVIDER_SERVER)
         clearLocalPreference(LOCAL_LAST_PROVIDER_USERNAME, KEY_LAST_PROVIDER_USERNAME)
