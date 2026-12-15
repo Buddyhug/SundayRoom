@@ -34,7 +34,10 @@ jobs:
 
       - name: Print roadmap checkpoint
         shell: pwsh
-        run: python prototype/RoadmapCheckpoint.py --json
+        run: |
+          $checkpoint = python prototype/RoadmapCheckpoint.py --json
+          $checkpoint
+          "## Roadmap checkpoint`n````json`n$checkpoint`n````" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Run credential-safe prototype tests
         shell: pwsh
