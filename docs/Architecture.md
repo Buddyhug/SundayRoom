@@ -35,6 +35,7 @@ Optional sync transport and versioned cloud API
 - Before a user-initiated Xtream channel switch, SundayRoom refreshes the account status. Selecting the already-playing stream does not open another connection.
 - If the provider reports capacity is full and Sunday Room has no known current app-owned stream, the requested channel is skipped and the current playback is preserved. If the current app-owned stream is the only connection Sunday Room can safely interrupt, the Shield asks for confirmation before switching and reuses the same Media3 player.
 - Automatic RedZone failover is allowed to recover the current player without a second confirmation. Unknown or unlimited provider limits remain permissive because M3U providers do not expose a standard connection-count API; playback errors remain the final authority.
+- `SourceFailoverPlanner` makes this boundary explicit for every client: it evaluates URL-free source IDs in health order, ignores attempted or offline sources, tries safe alternatives before prompting, and returns only `KEEP_CURRENT`, `SWITCH_SOURCE`, `ASK_TO_INTERRUPT`, `SKIP_BUSY`, or `NO_FALLBACK`. The planner never opens a connection; the platform playback session applies the decision through its existing player.
 
 ## Sync and deletion semantics
 
