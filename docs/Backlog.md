@@ -144,6 +144,8 @@ The companion metadata store is restart-persistent and can be placed on an exter
 
 `API-04` now has a local-first translation seam in `app/src/main/java/com/sundayroom/app/data/SubtitleTranslation.kt`: bounded live/recorded cue batches, explicit consent and Dutch/Spanish-to-English policy checks, timestamp preservation, provenance, and safe model-failure handling. It injects a Whisper-compatible runtime rather than bundling a model; runtime selection, on-device performance measurement, and any remote Gemini/OpenAI adapters remain approval-gated.
 
+The API-03 boundary now also has bounded in-memory SRT/WebVTT validation in `app/src/main/java/com/sundayroom/app/data/SubtitleFiles.kt`. It rejects malformed UTF-8, invalid timing, oversized files, markup-only cues, and missing headers without retaining temporary download links; Media3 attachment and a no-retune UI integration remain open.
+
 ## Cost and approval gate
 
 Prefer free/open-source libraries and local processing. Hosted services, paid API tiers, commercial sports data, AI translation credits, and production cloud plans require explicit approval, usage caps, and a documented data-handling decision before implementation.
