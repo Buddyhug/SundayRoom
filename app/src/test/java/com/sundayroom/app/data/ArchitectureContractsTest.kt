@@ -47,6 +47,24 @@ class ArchitectureContractsTest {
     }
 
     @Test
+    fun playlistRulesCodecIsVersionedDeterministicAndSafe() {
+        val rules = PlaylistRules(
+            languageMode = PlaylistLanguageMode.ENGLISH_OR_SUBTITLED_FOREIGN,
+            excludeAdult = false,
+            deduplicate = false,
+            sort = PlaylistSort.GROUP_THEN_NAME
+        )
+
+        val encoded = PlaylistRulesCodec.encode(rules)
+
+        assertEquals(rules, PlaylistRulesCodec.decode(encoded))
+        assertEquals(encoded, PlaylistRulesCodec.encode(PlaylistRulesCodec.decode(encoded)))
+        assertTrue(encoded.startsWith("sundayroom-playlist-rules-v1\n"))
+        assertFalse(encoded.contains("://"))
+        assertEquals(PlaylistRules(), PlaylistRulesCodec.decode("unknown\n"))
+    }
+
+    @Test
     fun newerTombstoneWinsAndResetSuppressesOldHistory() {
         val old = SyncEntity(
             entityType = SyncEntityType.WATCH_STATE,

@@ -28,6 +28,33 @@ data class PlaylistRules(
     val sort: PlaylistSort = PlaylistSort.SOURCE_ORDER
 )
 
+object PlaylistRulesCodec {
+    private const val VERSION = "sundayroom-playlist-rules-v1"
+
+    fun encode(rules: PlaylistRules): String = listOf(
+        VERSION,
+        "languageMode\t${rules.languageMode.name}",
+        "excludeAdult\t${rules.excludeAdult}",
+        "deduplicate\t${rules.deduplicate}",
+        "sort\t${rules.sort.name}"
+    ).joinToString("\n")
+
+    fun decode(text: String): PlaylistRules = runCatching {
+        val lines = text.lineSequence().toList()
+        require(lines.firstOrNull() == VERSION) { "Unsupported playlist rules version" }
+        val fields = lines.drop(1)
+            .mapNotNull { line -> line.split('\t', limit = 2).takeIf { it.size == 2 } }
+            .associate { it[0] to it[1] }
+        PlaylistRules(
+            languageMode = fields["languageMode"]?.let(PlaylistLanguageMode::valueOf)
+                ?: PlaylistLanguageMode.ALL,
+            excludeAdult = fields["excludeAdult"]?.toBooleanStrictOrNull() ?: true,
+            deduplicate = fields["deduplicate"]?.toBooleanStrictOrNull() ?: true,
+            sort = fields["sort"]?.let(PlaylistSort::valueOf) ?: PlaylistSort.SOURCE_ORDER
+        )
+    }.getOrDefault(PlaylistRules())
+}
+
 object PlaylistRulesEngine {
     fun resolve(
         records: List<ProviderChannelRecord>,
