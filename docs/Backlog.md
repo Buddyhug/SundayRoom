@@ -142,6 +142,8 @@ The companion metadata store is restart-persistent and can be placed on an exter
 
 `API-03` now has an optional OpenSubtitles search/cache foundation in `app/src/main/java/com/sundayroom/app/data/OpenSubtitles.kt`: runtime-only `Api-Key` handling, sorted language/title queries for English, Spanish, and Dutch, bounded candidates, machine-translation filtering, attribution, one capped retry for transient failures, and safe status-only errors. The implementation intentionally does not download or persist temporary subtitle links and does not change Media3 tracks; remaining work is user consent/configuration, subtitle file validation, local attachment/download handling, and a no-retune integration checkpoint.
 
+`API-04` now has a local-first translation seam in `app/src/main/java/com/sundayroom/app/data/SubtitleTranslation.kt`: bounded live/recorded cue batches, explicit consent and Dutch/Spanish-to-English policy checks, timestamp preservation, provenance, and safe model-failure handling. It injects a Whisper-compatible runtime rather than bundling a model; runtime selection, on-device performance measurement, and any remote Gemini/OpenAI adapters remain approval-gated.
+
 ## Cost and approval gate
 
 Prefer free/open-source libraries and local processing. Hosted services, paid API tiers, commercial sports data, AI translation credits, and production cloud plans require explicit approval, usage caps, and a documented data-handling decision before implementation.

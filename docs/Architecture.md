@@ -66,6 +66,7 @@ Caption processing is a separate, optional track-selection service. It must neve
 - Dutch (`nl`) to English (`en`) is supported by the portable policy contract. Spanish (`es`) to English (`en`) remains supported as the existing content-language path. Additional pairs are data-driven and require their own quality tests.
 - The user must opt in to AI translation. Embedded or provider captions win over generated captions; generated text must carry timestamps, source language, target language, and translation provenance.
 - Prefer local/open-source Whisper-compatible processing for downloaded or short local media when device capacity allows. A remote provider such as Gemini may be evaluated for bounded live translation, but it requires a user key, a budget/latency cap, and a disclosure that audio or captions leave the device.
+- The local translation seam accepts bounded, timestamped cues and returns provenance-bearing cues without changing the player or retuning the stream. A Whisper-compatible runtime is injected later; no model is bundled or downloaded by the Shield milestone.
 - Gemini, OpenAI, and OpenSubtitles AI are interchangeable future adapters, not hard-coded dependencies. Do not add a paid service or API key to the Shield milestone without approval.
 - Android maps captions to Media3 tracks. Future Apple clients use native AVFoundation/AVPlayerItem caption selection; voice commands use Apple App Intents/Siri integration rather than treating Siri as a general subtitle API.
 
