@@ -31,10 +31,11 @@ class RoadmapCheckpointTests(unittest.TestCase):
         self.assertEqual("Phase 1 · Shield alpha", checkpoint.current)
         self.assertEqual(1, checkpoint.completed_items)
         self.assertEqual(3, checkpoint.total_items)
+        self.assertEqual(33, checkpoint.completion_percent)
         self.assertEqual(["API-03", "CLD-01"], checkpoint.open_items)
         self.assertEqual("Phase 1 external integration acceptance: API-03", checkpoint.next_acceptance)
         self.assertEqual(1, checkpoint.open_by_phase["Phase 1 foundation"])
-        self.assertIn("Backlog: 1/3 items complete", format_checkpoint(checkpoint))
+        self.assertIn("Backlog: 1/3 items complete (33%)", format_checkpoint(checkpoint))
 
     def test_json_output_shape_is_serializable(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -44,6 +45,7 @@ class RoadmapCheckpointTests(unittest.TestCase):
 
         payload = json.loads(json.dumps(checkpoint.__dict__))
         self.assertEqual(1, payload["completed_items"])
+        self.assertEqual(100, payload["completion_percent"])
         self.assertEqual([], payload["open_items"])
         self.assertEqual("Phase 2 Cloud foundation acceptance", payload["next_acceptance"])
 
