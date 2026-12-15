@@ -170,6 +170,7 @@ class MainActivity : Activity() {
     private var librarySeries = MediaFixtures.series
     private var catalogMetadata = emptyMap<String, CatalogMetadata>()
     private var metadataLoadingCardId: String? = null
+    private var metadataBatchLoading = false
     private var metadataRequestId = 0L
     private var providerLibraryLoaded = false
     private var providerLibraryLoading = false
@@ -1344,6 +1345,28 @@ class MainActivity : Activity() {
             button(category) { showLibraryCategoryPicker(kind, categories) },
             LinearLayout.LayoutParams(-1, dp(54))
         )
+        if (kind == MediaKind.SERIES && cards.isNotEmpty()) {
+            browsePanel.addView(
+                button(
+                    if (metadataBatchLoading) {
+                        "Refreshing TVmaze for visible series…"
+                    } else {
+                        "Refresh TVmaze for visible series"
+                    }
+                ) { refreshVisibleTvmazeMetadata(cards) }.apply {
+                    isEnabled = !metadataBatchLoading
+                },
+                LinearLayout.LayoutParams(-1, dp(54))
+            )
+            browsePanel.addView(
+                label(
+                    "Opt-in refresh · up to $MAX_METADATA_BATCH_SIZE visible titles · cached locally",
+                    13f,
+                    mutedColor,
+                    false
+                )
+            )
+        }
         browsePanel.addView(
             label("Showing ${cards.size} of ${filteredCards.size} matching titles", 13f, mutedColor, false)
         )
@@ -1548,7 +1571,7 @@ class MainActivity : Activity() {
     }
 
     private fun loadTvmazeMetadata(card: MediaCard) {
-        if (card.kind != MediaKind.SERIES || metadataLoadingCardId == card.id) return
+        if (card.kind != MediaKind.SERIES || metadataBatchLoading || metadataLoadingCardId == card.id) return
         metadataRequestId += 1
         val requestId = metadataRequestId
         metadataLoadingCardId = card.id
@@ -1581,6 +1604,46 @@ class MainActivity : Activity() {
                 }.onFailure {
                     toast("TVmaze metadata could not be loaded")
                 }
+            }
+        }
+    }
+
+    private fun refreshVisibleTvmazeMetadata(cards: List<MediaCard>) {
+        if (metadataBatchLoading) return
+        val targets = cards
+            .filter { it.kind == MediaKind.SERIES }
+            .take(MAX_METADATA_BATCH_SIZE)
+        if (targets.isEmpty()) {
+            toast("No visible series titles to refresh")
+            return
+        }
+        metadataRequestId += 1
+        val requestId = metadataRequestId
+        metadataLoadingCardId = null
+        metadataBatchLoading = true
+        mediaDetailsDialog?.dismiss()
+        refreshLibraryScreens()
+        toast("Refreshing TVmaze for ${targets.size} visible series…")
+        executeNetwork {
+            val found = targets.mapNotNull { card ->
+                runCatching {
+                    catalogMetadataProvider.lookup(
+                        MetadataQuery(
+                            stableId = card.id,
+                            kind = card.kind,
+                            title = card.title
+                        )
+                    )
+                }.getOrNull()?.let { lookup ->
+                    (lookup as? MetadataLookup.Found)?.let { card.id to it.metadata }
+                }
+            }.toMap()
+            mainHandler.post {
+                if (activityDestroyed || requestId != metadataRequestId) return@post
+                metadataBatchLoading = false
+                catalogMetadata = catalogMetadata + found
+                refreshLibraryScreens()
+                toast("TVmaze refresh complete · ${found.size} of ${targets.size} titles found")
             }
         }
     }
@@ -4076,5 +4139,6 @@ class MainActivity : Activity() {
         private const val MAX_RENDERED_CHANNELS = 100
         private const val MAX_LIBRARY_CARDS = 100
         private const val MAX_LIBRARY_CATEGORIES = 80
+        private const val MAX_METADATA_BATCH_SIZE = 20
     }
 }
