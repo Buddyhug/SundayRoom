@@ -62,6 +62,7 @@ The first contract is `sundayroom.v1`, implemented as pure Kotlin types in `data
 Caption processing is a separate, optional track-selection service. It must never be required to start or maintain live playback.
 
 - Prefer embedded Media3 caption tracks first, then a matching OpenSubtitles.com track, then an explicitly enabled translation processor.
+- The OpenSubtitles search adapter is an optional, runtime-keyed lookup/cache seam. It requests only the selected English, Spanish, or Dutch language, filters machine-translated results unless explicitly allowed, keeps only bounded subtitle metadata, and never caches or logs the provider's temporary download URL. It does not download, attach, or replace a Media3 track yet.
 - Dutch (`nl`) to English (`en`) is supported by the portable policy contract. Spanish (`es`) to English (`en`) remains supported as the existing content-language path. Additional pairs are data-driven and require their own quality tests.
 - The user must opt in to AI translation. Embedded or provider captions win over generated captions; generated text must carry timestamps, source language, target language, and translation provenance.
 - Prefer local/open-source Whisper-compatible processing for downloaded or short local media when device capacity allows. A remote provider such as Gemini may be evaluated for bounded live translation, but it requires a user key, a budget/latency cap, and a disclosure that audio or captions leave the device.

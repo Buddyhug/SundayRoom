@@ -140,6 +140,8 @@ The companion metadata store is restart-persistent and can be placed on an exter
 
 `API-02` now has a matching TVmaze series adapter in `app/src/main/java/com/sundayroom/app/data/TvmazeMetadata.kt`: public HTTPS search, bounded response parsing, HTML-free summaries, attribution, cache compatibility, and one capped retry for transient HTTP failures. Parser, no-op movie behavior, retry, and non-retryable status tests are covered. It is likewise not enabled by default or coupled to playback; remaining work is runtime configuration, attribution UI, and catalog refresh integration.
 
+`API-03` now has an optional OpenSubtitles search/cache foundation in `app/src/main/java/com/sundayroom/app/data/OpenSubtitles.kt`: runtime-only `Api-Key` handling, sorted language/title queries for English, Spanish, and Dutch, bounded candidates, machine-translation filtering, attribution, one capped retry for transient failures, and safe status-only errors. The implementation intentionally does not download or persist temporary subtitle links and does not change Media3 tracks; remaining work is user consent/configuration, subtitle file validation, local attachment/download handling, and a no-retune integration checkpoint.
+
 ## Cost and approval gate
 
 Prefer free/open-source libraries and local processing. Hosted services, paid API tiers, commercial sports data, AI translation credits, and production cloud plans require explicit approval, usage caps, and a documented data-handling decision before implementation.
