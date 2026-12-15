@@ -47,6 +47,9 @@ import com.sundayroom.app.data.CaptionCueTimeline
 import com.sundayroom.app.data.SubtitleConsent
 import com.sundayroom.app.data.SubtitleFileParser
 import com.sundayroom.app.data.SubtitleFileParseOutcome
+import com.sundayroom.app.data.CachedCatalogMetadataProvider
+import com.sundayroom.app.data.CatalogMetadata
+import com.sundayroom.app.data.HttpTvmazeApiTransport
 import com.sundayroom.app.data.M3uParser
 import com.sundayroom.app.data.ChannelFilter
 import com.sundayroom.app.data.ChannelOrdering
@@ -82,6 +85,9 @@ import com.sundayroom.app.data.PlaybackTimelineRecorder
 import com.sundayroom.app.data.PlaybackTimelineEventType
 import com.sundayroom.app.data.PlaybackTimelineSessionKind
 import com.sundayroom.app.data.PlaybackTrackPreferences
+import com.sundayroom.app.data.MetadataLookup
+import com.sundayroom.app.data.MetadataQuery
+import com.sundayroom.app.data.RepositoryMetadataCache
 import com.sundayroom.app.data.RequestGate
 import com.sundayroom.app.data.XmlTvGuide
 import com.sundayroom.app.data.XmlTvParser
@@ -109,6 +115,7 @@ import com.sundayroom.app.data.XtreamLibrary
 import com.sundayroom.app.data.XtreamParser
 import com.sundayroom.app.data.XtreamServerAddress
 import com.sundayroom.app.data.SleeperFantasyDataSource
+import com.sundayroom.app.data.TvmazeMetadataProvider
 import java.io.File
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -133,6 +140,15 @@ class MainActivity : Activity() {
     private val localGuideRepository by lazy {
         SqliteStringRepository(localStateDatabase, "guide_cache")
     }
+    private val localCatalogMetadataRepository by lazy {
+        SqliteStringRepository(localStateDatabase, "catalog_metadata")
+    }
+    private val catalogMetadataProvider by lazy {
+        CachedCatalogMetadataProvider(
+            upstream = TvmazeMetadataProvider(HttpTvmazeApiTransport()),
+            cache = RepositoryMetadataCache(localCatalogMetadataRepository, localCatalogMetadataRepository)
+        )
+    }
     private var screen = Screen.GAME_DAY
     private var guideReturnScreen = Screen.GAME_DAY
     private var dooDooTheme = false
@@ -152,6 +168,9 @@ class MainActivity : Activity() {
     private var currentPlaybackUsesXtream = false
     private var libraryMovies = MediaFixtures.movies
     private var librarySeries = MediaFixtures.series
+    private var catalogMetadata = emptyMap<String, CatalogMetadata>()
+    private var metadataLoadingCardId: String? = null
+    private var metadataRequestId = 0L
     private var providerLibraryLoaded = false
     private var providerLibraryLoading = false
     private var providerLibraryCacheLoading = false
@@ -169,6 +188,7 @@ class MainActivity : Activity() {
     private var seriesLibraryVisibleCount = 100
     private var mediaPlayerReturnScreen = Screen.MOVIES
     private var mediaPlayerReturnCardId: String? = null
+    private var mediaDetailsDialog: AlertDialog? = null
     private var currentMediaTitle: String? = null
     private var currentMediaId: String? = null
     private var preferredAudioLanguage: String? = null
@@ -1245,7 +1265,7 @@ class MainActivity : Activity() {
         val category = selectedCategory.takeIf { it in categories } ?: MediaLibraryFilter.ALL_CATEGORIES
         val filteredCards = MediaLibraryFilter.filter(sourceCards, query, category)
         val visibleCount = if (kind == MediaKind.MOVIE) movieLibraryVisibleCount else seriesLibraryVisibleCount
-        val cards = filteredCards.take(visibleCount)
+        val cards = filteredCards.take(visibleCount).map(::applyCatalogMetadata)
         val title = if (kind == MediaKind.MOVIE) "Movies" else "Series"
         val eyebrow = if (kind == MediaKind.MOVIE) "SUNDAY ROOM  /  MOVIE SHELF" else "SUNDAY ROOM  /  SERIES SHELF"
         val scroll = ScrollView(this).apply { isFillViewport = true }
@@ -1425,9 +1445,27 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun applyCatalogMetadata(card: MediaCard): MediaCard {
+        val metadata = catalogMetadata[card.id] ?: return card
+        val metadataLabel = listOfNotNull(
+            metadata.releaseDate?.take(4),
+            metadata.genres.takeIf { it.isNotEmpty() }?.joinToString(", ")
+        ).joinToString("  ·  ")
+        return card.copy(
+            subtitle = listOf(card.subtitle, metadataLabel)
+                .filter(String::isNotBlank)
+                .joinToString("  ·  "),
+            description = metadata.overview.ifBlank { card.description },
+            logoUrl = metadata.posterUrl ?: card.logoUrl,
+            backdropUrl = metadata.backdropUrl ?: card.backdropUrl
+        )
+    }
+
     private fun showMediaDetails(card: MediaCard) {
+        mediaDetailsDialog?.dismiss()
         mediaPlayerReturnCardId = card.id
         val watchState = mediaWatchStates[card.id]
+        val metadata = catalogMetadata[card.id]
         val details = buildString {
             append(card.subtitle)
             append("\n")
@@ -1443,7 +1481,12 @@ class MainActivity : Activity() {
                 }
             )
             append("\n\n")
-            append(card.description)
+            append(metadata?.overview?.ifBlank { null } ?: card.description)
+            metadata?.let { enriched ->
+                if (enriched.releaseDate != null) append("\nRelease: ${enriched.releaseDate}")
+                if (enriched.genres.isNotEmpty()) append("\nGenres: ${enriched.genres.joinToString(", ")}")
+                append("\n\n${enriched.attribution}")
+            }
             append(
                 if (card.playbackUrl != null || card.providerSeriesId != null) {
                     "\n\nAuthorized provider media. Playback uses the provider URL returned for this title."
@@ -1456,6 +1499,23 @@ class MainActivity : Activity() {
             .setTitle(card.title)
             .setMessage(details)
             .setNegativeButton("Close", null)
+        if (card.kind == MediaKind.SERIES) {
+            val metadataAction = button(
+                when {
+                    metadataLoadingCardId == card.id -> "Loading TVmaze metadata…"
+                    metadata != null -> "Refresh TVmaze metadata"
+                    else -> "Load TVmaze metadata"
+                }
+            ) { loadTvmazeMetadata(card) }.apply {
+                isEnabled = metadataLoadingCardId != card.id
+            }
+            val actionPanel = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(24), dp(4), dp(24), dp(8))
+                addView(metadataAction, LinearLayout.LayoutParams(-1, dp(54)))
+            }
+            builder.setView(actionPanel)
+        }
         val watchAction = {
             updateMediaWatchState(
                 card,
@@ -1484,7 +1544,45 @@ class MainActivity : Activity() {
                 }
             }
         }
-        builder.show()
+        mediaDetailsDialog = builder.show()
+    }
+
+    private fun loadTvmazeMetadata(card: MediaCard) {
+        if (card.kind != MediaKind.SERIES || metadataLoadingCardId == card.id) return
+        metadataRequestId += 1
+        val requestId = metadataRequestId
+        metadataLoadingCardId = card.id
+        mediaDetailsDialog?.dismiss()
+        toast("Loading TVmaze metadata…")
+        executeNetwork {
+            val result = runCatching {
+                catalogMetadataProvider.lookup(
+                    MetadataQuery(
+                        stableId = card.id,
+                        kind = card.kind,
+                        title = card.title
+                    )
+                )
+            }
+            mainHandler.post {
+                if (activityDestroyed || requestId != metadataRequestId) return@post
+                metadataLoadingCardId = null
+                result.onSuccess { lookup ->
+                    when (lookup) {
+                        is MetadataLookup.Found -> {
+                            catalogMetadata = catalogMetadata + (card.id to lookup.metadata)
+                            refreshLibraryScreens()
+                            showMediaDetails(applyCatalogMetadata(card))
+                            toast("TVmaze metadata loaded")
+                        }
+                        MetadataLookup.NotFound -> toast("TVmaze did not find ${card.title}")
+                        is MetadataLookup.Unavailable -> toast("TVmaze unavailable · ${lookup.reason}")
+                    }
+                }.onFailure {
+                    toast("TVmaze metadata could not be loaded")
+                }
+            }
+        }
     }
 
     private fun updateMediaWatchState(card: MediaCard, state: MediaWatchState?) {
@@ -3879,6 +3977,8 @@ class MainActivity : Activity() {
         mainHandler.removeCallbacks(externalCaptionTicker)
         externalCaptionTickerScheduled = false
         companionRequestGate.begin()
+        mediaDetailsDialog?.dismiss()
+        mediaDetailsDialog = null
         saveCurrentMediaWatchState()
         networkExecutor.shutdownNow()
         localStateDatabase.close()
