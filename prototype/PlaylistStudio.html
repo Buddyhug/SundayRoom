@@ -567,13 +567,18 @@
       };
       const sourceHealthRank = providerId => ({ ready: 0, healthy: 0, attention: 1, degraded: 1, offline: 2 }[sourceHealthState(providerId)] ?? 1);
       const sourceHealthLabel = status => ({ auto: 'Auto', ready: 'Ready', attention: 'Attention', healthy: 'Healthy', degraded: 'Degraded', offline: 'Offline' }[status] || 'Auto');
+      const sourceFailoverLabel = status => ({ ready: 'Preferred failover', healthy: 'Preferred failover', attention: 'Fallback after ready sources', degraded: 'Fallback after healthy sources', offline: 'Skipped on failover' }[status] || 'Automatic health order');
       const renderSourceHealth = () => {
         const sources = [...new Map(state.channels.map(row => [row.providerId, row.original.sourceLabel || safeHost(row.original.url)]))];
+        const orderedProviderIds = [...sources]
+          .sort((left, right) => sourceHealthRank(left[0]) - sourceHealthRank(right[0]) || left[1].localeCompare(right[1]) || left[0].localeCompare(right[0]))
+          .map(([providerId]) => providerId);
         $('sourceHealth').innerHTML = sources.length ? sources.map(([providerId, label]) => {
           const override = sourceHealthOverrides.get(providerId) || 'auto';
           const effective = sourceHealthState(providerId);
           const count = state.channels.filter(row => row.providerId === providerId).length;
-          return `<div class="source-health-card"><label>${escapeHtml(label)}<select class="source-health-choice" data-provider-id="${escapeHtml(providerId)}">${sourceHealthValues.map(value => `<option value="${value}" ${value === override ? 'selected' : ''}>${sourceHealthLabel(value)}</option>`).join('')}</select></label><small>${sourceHealthLabel(effective)} · ${count} channel${count === 1 ? '' : 's'} · dedupe prefers this order</small></div>`;
+          const failoverRank = orderedProviderIds.indexOf(providerId) + 1;
+          return `<div class="source-health-card"><label>${escapeHtml(label)}<select class="source-health-choice" data-provider-id="${escapeHtml(providerId)}">${sourceHealthValues.map(value => `<option value="${value}" ${value === override ? 'selected' : ''}>${sourceHealthLabel(value)}</option>`).join('')}</select></label><small>Failover #${failoverRank} · ${sourceFailoverLabel(effective)} · ${sourceHealthLabel(effective)} · ${count} channel${count === 1 ? '' : 's'}</small></div>`;
         }).join('') : '';
         $('sourceHealth').querySelectorAll('.source-health-choice').forEach(select => select.addEventListener('change', event => {
           const providerId = event.target.dataset.providerId;

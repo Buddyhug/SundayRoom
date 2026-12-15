@@ -181,7 +181,10 @@ class PlaylistStudioTests(unittest.TestCase):
         self.assertIn("? 'ready' : 'attention'", self.html)
         self.assertIn("sourceHealthRank(left.providerId) - sourceHealthRank(right.providerId)", self.html)
         self.assertIn("recordVersion('Update source health');", self.html)
-        self.assertIn("dedupe prefers this order", self.html)
+        self.assertIn('const sourceFailoverLabel = status =>', self.html)
+        self.assertIn('Preferred failover', self.html)
+        self.assertIn('Skipped on failover', self.html)
+        self.assertIn('Failover #${failoverRank}', self.html)
         self.assertIn("sourceHealth: Object.fromEntries(sourceHealthOverrides)", self.html)
         self.assertNotIn("original.url", self.html.split("const saveSourceHealth = () =>", 1)[1].split("loadSmartPlaylists();", 1)[0])
 
