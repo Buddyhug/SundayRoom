@@ -148,7 +148,7 @@ The API-03 boundary now also has bounded in-memory SRT/WebVTT validation in `app
 
 The first no-retune attachment slice is now present: `CaptionCueTimeline` and the persistent `SubtitleView` overlay update only the current surface from the existing player position. Provider download wiring, user consent UI, and selecting an OpenSubtitles file remain intentionally separate from live tuning.
 
-The provider boundary now includes `SubtitleConsent`, a consent-aware search wrapper, and an ephemeral bounded HTTPS file service in `app/src/main/java/com/sundayroom/app/data/SubtitleDownload.kt`. It parses the returned bytes into the existing cue timeline without persisting temporary links or subtitle content; user-facing consent/configuration and selecting a candidate remain open.
+The provider boundary now includes `SubtitleConsent`, a consent-aware search wrapper, and an ephemeral bounded HTTPS file service in `app/src/main/java/com/sundayroom/app/data/SubtitleDownload.kt`. Settings persists only the two default-off local permissions; the provider API key/configuration, candidate selection, and local model runtime remain open. Returned bytes parse into the existing cue timeline without persisting temporary links or subtitle content.
 
 ## Cost and approval gate
 

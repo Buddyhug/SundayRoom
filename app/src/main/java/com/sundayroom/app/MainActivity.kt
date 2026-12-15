@@ -44,6 +44,7 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import com.sundayroom.app.data.CaptionCue
 import com.sundayroom.app.data.CaptionCueTimeline
+import com.sundayroom.app.data.SubtitleConsent
 import com.sundayroom.app.data.M3uParser
 import com.sundayroom.app.data.ChannelFilter
 import com.sundayroom.app.data.ChannelOrdering
@@ -168,6 +169,7 @@ class MainActivity : Activity() {
     private var currentMediaId: String? = null
     private var preferredAudioLanguage: String? = null
     private var preferredCaptionLanguage: String? = null
+    private var subtitleConsent = SubtitleConsent()
     private var companionEndpoint: CompanionEndpoint? = null
     private var bufferProfile = PlaybackBufferProfile.BALANCED
     private var fantasyDataSource: FantasyDataSource = FixtureFantasyDataSource()
@@ -315,6 +317,10 @@ class MainActivity : Activity() {
         window.navigationBarColor = backgroundColor
         dooDooTheme = readLocalBoolean(LOCAL_THEME, KEY_THEME, false)
         excludeAdultChannels = readLocalBoolean(LOCAL_EXCLUDE_ADULT, KEY_EXCLUDE_ADULT, true)
+        subtitleConsent = SubtitleConsent(
+            allowOpenSubtitles = readLocalBoolean(LOCAL_ALLOW_OPEN_SUBTITLES, KEY_ALLOW_OPEN_SUBTITLES, false),
+            allowAiTranslation = readLocalBoolean(LOCAL_ALLOW_AI_TRANSLATION, KEY_ALLOW_AI_TRANSLATION, false)
+        )
         mediaWatchStates = WatchStateCodec.decode(
             localWatchStateRepository.get(LOCAL_WATCH_STATE_ID)
                 ?: preferences.getString(KEY_MEDIA_WATCH_STATE, "").orEmpty().also {
@@ -1011,6 +1017,31 @@ class MainActivity : Activity() {
         settingsStatus = label("${playlistChannels.size} playlist channels · ${guide.programs.size} guide programmes", 13f, mutedColor, false)
         inputPanel.addView(settingsStatus)
         inputPanel.addView(label("Audio default: ${preferredAudioLanguage ?: "Auto"} · Captions default: ${preferredCaptionLanguage ?: "Off"}", 13f, mutedColor, false))
+        inputPanel.addView(space(8))
+        inputPanel.addView(label("CAPTION PERMISSIONS", 11f, mutedColor, true))
+        inputPanel.addView(label("Both options are off by default. Enabling them only grants future runtime access; no keys, subtitle files, or provider links are saved.", 13f, mutedColor, false))
+        inputPanel.addView(CheckBox(this).apply {
+            text = "Allow OpenSubtitles fallback when configured"
+            setTextColor(textColor)
+            setTextSize(14f)
+            isChecked = subtitleConsent.allowOpenSubtitles
+            setOnCheckedChangeListener { _, checked ->
+                subtitleConsent = subtitleConsent.copy(allowOpenSubtitles = checked)
+                saveLocalBoolean(LOCAL_ALLOW_OPEN_SUBTITLES, KEY_ALLOW_OPEN_SUBTITLES, checked)
+                toast(if (checked) "OpenSubtitles fallback allowed" else "OpenSubtitles fallback disabled")
+            }
+        }, LinearLayout.LayoutParams(-1, dp(52)))
+        inputPanel.addView(CheckBox(this).apply {
+            text = "Allow local AI translation when available"
+            setTextColor(textColor)
+            setTextSize(14f)
+            isChecked = subtitleConsent.allowAiTranslation
+            setOnCheckedChangeListener { _, checked ->
+                subtitleConsent = subtitleConsent.copy(allowAiTranslation = checked)
+                saveLocalBoolean(LOCAL_ALLOW_AI_TRANSLATION, KEY_ALLOW_AI_TRANSLATION, checked)
+                toast(if (checked) "Local AI translation allowed" else "Local AI translation disabled")
+            }
+        }, LinearLayout.LayoutParams(-1, dp(52)))
         bufferProfileButton = button(bufferProfileLabel()) { cycleBufferProfile() }
         inputPanel.addView(bufferProfileButton, LinearLayout.LayoutParams(-1, dp(54)))
         inputPanel.addView(label(storageStatus(), 13f, mutedColor, false))
@@ -3748,12 +3779,16 @@ class MainActivity : Activity() {
         private const val LOCAL_GUIDE_MATCHES_ID = "guide_matches"
         private const val KEY_PREFERRED_AUDIO_LANGUAGE = "preferred_audio_language"
         private const val KEY_PREFERRED_CAPTION_LANGUAGE = "preferred_caption_language"
+        private const val KEY_ALLOW_OPEN_SUBTITLES = "allow_open_subtitles"
+        private const val KEY_ALLOW_AI_TRANSLATION = "allow_ai_translation"
         private const val KEY_COMPANION_URL = "companion_url"
         private const val KEY_BUFFER_PROFILE = "buffer_profile"
         private const val ACTION_SAVE_PLAYBACK_DIAGNOSTICS = "com.sundayroom.app.action.SAVE_PLAYBACK_DIAGNOSTICS"
         private const val PLAYBACK_TIMELINE_DEBUG_FILE = "sundayroom-playback-timeline.txt"
         private const val LOCAL_PREFERRED_AUDIO_LANGUAGE = "preferred_audio_language"
         private const val LOCAL_PREFERRED_CAPTION_LANGUAGE = "preferred_caption_language"
+        private const val LOCAL_ALLOW_OPEN_SUBTITLES = "allow_open_subtitles"
+        private const val LOCAL_ALLOW_AI_TRANSLATION = "allow_ai_translation"
         private const val LOCAL_COMPANION_URL = "companion_url"
         private const val LOCAL_BUFFER_PROFILE = "buffer_profile"
         private const val KEY_XTREAM_REMEMBER = "xtream_remember"
