@@ -29,6 +29,10 @@ class PlaylistStudioTests(unittest.TestCase):
         self.assertIn("state.channels = [...retained, ...refreshed];", self.html)
         self.assertIn("applyM3u(m3u, 'sample.m3u', false);", self.html)
         self.assertIn("recordVersion('Load sample fixtures');", self.html)
+        self.assertIn('id="refreshM3u"', self.html)
+        self.assertIn('let lastM3uFile = null;', self.html)
+        self.assertIn('const refreshM3u = () =>', self.html)
+        self.assertIn('overlays were reapplied', self.html)
 
     def test_m3u_url_import_stays_browser_local_and_has_file_fallback(self):
         for control in ('m3uUrl', 'loadM3uUrl'):
