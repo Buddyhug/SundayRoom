@@ -138,6 +138,8 @@ The companion metadata store is restart-persistent and can be placed on an exter
 
 `API-01` now has a first foundation slice in `app/src/main/java/com/sundayroom/app/data/CatalogMetadata.kt`: provider-neutral metadata queries/results, a TMDB search adapter with runtime-only bearer credentials, HTTPS-only bounded responses, rate limiting, status-only transport failures, attribution, and bounded local/repository cache adapters. Parser, expiry, LRU eviction, and token-redaction tests are covered. The adapter is not wired into startup or playback, and no TMDB credential or paid service is enabled; remaining work is runtime consent/configuration, artwork policy, attribution UI, and integration with the catalog refresh pipeline.
 
+`API-02` now has a matching TVmaze series adapter in `app/src/main/java/com/sundayroom/app/data/TvmazeMetadata.kt`: public HTTPS search, bounded response parsing, HTML-free summaries, attribution, cache compatibility, and one capped retry for transient HTTP failures. Parser, no-op movie behavior, retry, and non-retryable status tests are covered. It is likewise not enabled by default or coupled to playback; remaining work is runtime configuration, attribution UI, and catalog refresh integration.
+
 ## Cost and approval gate
 
 Prefer free/open-source libraries and local processing. Hosted services, paid API tiers, commercial sports data, AI translation credits, and production cloud plans require explicit approval, usage caps, and a documented data-handling decision before implementation.
