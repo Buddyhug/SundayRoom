@@ -75,6 +75,42 @@ class GeminiCaptionTranslationTest {
     }
 
     @Test
+    fun rejectsAfterRemoteSessionBudgetIsExhausted() {
+        var calls = 0
+        val budget = SessionCaptionBudget(maxRequests = 1, maxCharacters = 8)
+        val engine = GeminiCaptionTranslator(object : GeminiCaptionTranslationTransport {
+            override fun translate(
+                cues: List<CaptionCue>,
+                sourceLanguage: SubtitleLanguage,
+                targetLanguage: SubtitleLanguage
+            ): List<String> {
+                calls += 1
+                return listOf("Hello")
+            }
+        }, budget)
+        val input = SubtitleTranslationInput(
+            stableContentId = "movie:budget",
+            sourceLanguage = SubtitleLanguage.DUTCH,
+            targetLanguage = SubtitleLanguage.ENGLISH,
+            live = true,
+            userOptedIn = true,
+            allowRemoteProcessing = true,
+            provider = SubtitleTranslationProvider.GEMINI,
+            cues = listOf(CaptionCue(0, 500, "Hallo"))
+        )
+
+        assertTrue(engine.translate(input) is SubtitleTranslationOutcome.Translated)
+        val outcome = engine.translate(input)
+
+        assertTrue(outcome is SubtitleTranslationOutcome.Rejected)
+        assertEquals("remote caption session budget exhausted", (outcome as SubtitleTranslationOutcome.Rejected).reason)
+        assertEquals(1, calls)
+        assertEquals(0, budget.snapshot().remainingRequests)
+        budget.reset()
+        assertEquals(1, budget.snapshot().remainingRequests)
+    }
+
+    @Test
     fun parserSupportsInteractionsOutputTextAndRejectsBlankValues() {
         assertEquals(
             listOf("Hello", "World"),

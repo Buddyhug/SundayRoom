@@ -52,6 +52,7 @@ import com.sundayroom.app.data.HttpOpenSubtitlesDownloadLinkTransport
 import com.sundayroom.app.data.HttpSubtitleFileDownloadTransport
 import com.sundayroom.app.data.HttpGeminiCaptionTranslationTransport
 import com.sundayroom.app.data.GeminiCaptionTranslator
+import com.sundayroom.app.data.SessionCaptionBudget
 import com.sundayroom.app.data.OpenSubtitlesCandidateDownloadService
 import com.sundayroom.app.data.OpenSubtitlesProvider
 import com.sundayroom.app.data.SubtitleConsent
@@ -227,6 +228,7 @@ class MainActivity : Activity() {
     private val openSubtitlesCache = BoundedSubtitleCache()
     private var openSubtitlesSessionKey: CharArray? = null
     private var geminiSessionKey: CharArray? = null
+    private val geminiCaptionBudget = SessionCaptionBudget()
     private var subtitleRequestId = 0L
     private var subtitleSearchLoading = false
     private var companionEndpoint: CompanionEndpoint? = null
@@ -3307,7 +3309,7 @@ class MainActivity : Activity() {
             val result = runCatching {
                 val transport = HttpGeminiCaptionTranslationTransport(key)
                 try {
-                    GeminiCaptionTranslator(transport).translate(
+                    GeminiCaptionTranslator(transport, geminiCaptionBudget).translate(
                         SubtitleTranslationInput(
                             stableContentId = currentMediaId?.takeUnless { it.contains("://") } ?: "session:captions",
                             sourceLanguage = sourceLanguage,
@@ -3393,6 +3395,7 @@ class MainActivity : Activity() {
     private fun clearGeminiSessionKey(updateControls: Boolean = true) {
         geminiSessionKey?.fill('\u0000')
         geminiSessionKey = null
+        geminiCaptionBudget.reset()
         subtitleRequestId += 1
         subtitleSearchLoading = false
         if (updateControls) updateGeminiSessionControls()

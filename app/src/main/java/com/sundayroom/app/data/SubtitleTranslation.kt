@@ -78,6 +78,62 @@ object SubtitleTranslationLimits {
     const val maxCueCharacters = 2_000
 }
 
+data class CaptionBudgetSnapshot(
+    val requestCount: Int,
+    val characterCount: Int,
+    val maxRequests: Int,
+    val maxCharacters: Int
+) {
+    val remainingRequests: Int
+        get() = (maxRequests - requestCount).coerceAtLeast(0)
+
+    val remainingCharacters: Int
+        get() = (maxCharacters - characterCount).coerceAtLeast(0)
+}
+
+class SessionCaptionBudget(
+    private val maxRequests: Int = DEFAULT_MAX_REQUESTS,
+    private val maxCharacters: Int = DEFAULT_MAX_CHARACTERS
+) {
+    private var requestCount = 0
+    private var characterCount = 0
+
+    init {
+        require(maxRequests > 0) { "maxRequests must be positive" }
+        require(maxCharacters > 0) { "maxCharacters must be positive" }
+    }
+
+    @Synchronized
+    fun reserve(cues: List<CaptionCue>): Boolean {
+        val characters = cues.sumOf { it.text.length }
+        if (cues.isEmpty() || requestCount >= maxRequests || characters > maxCharacters - characterCount) {
+            return false
+        }
+        requestCount += 1
+        characterCount += characters
+        return true
+    }
+
+    @Synchronized
+    fun snapshot(): CaptionBudgetSnapshot = CaptionBudgetSnapshot(
+        requestCount = requestCount,
+        characterCount = characterCount,
+        maxRequests = maxRequests,
+        maxCharacters = maxCharacters
+    )
+
+    @Synchronized
+    fun reset() {
+        requestCount = 0
+        characterCount = 0
+    }
+
+    companion object {
+        const val DEFAULT_MAX_REQUESTS = 20
+        const val DEFAULT_MAX_CHARACTERS = 120_000
+    }
+}
+
 fun interface LocalCaptionTranslationModel {
     fun translate(
         cues: List<CaptionCue>,

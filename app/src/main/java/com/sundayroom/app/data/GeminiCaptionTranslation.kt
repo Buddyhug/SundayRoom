@@ -23,7 +23,8 @@ class GeminiCaptionTranslationException(
 ) : IOException(reason, cause)
 
 class GeminiCaptionTranslator(
-    private val transport: GeminiCaptionTranslationTransport
+    private val transport: GeminiCaptionTranslationTransport,
+    private val budget: SessionCaptionBudget = SessionCaptionBudget()
 ) : SubtitleTranslationEngine {
     override fun translate(input: SubtitleTranslationInput): SubtitleTranslationOutcome {
         if (input.provider != SubtitleTranslationProvider.GEMINI) {
@@ -55,6 +56,9 @@ class GeminiCaptionTranslator(
         }
         if (normalizedCues.sumOf { it.text.length } > SubtitleTranslationLimits.maxTotalCharacters) {
             return SubtitleTranslationOutcome.Rejected("caption text exceeds the translation limit")
+        }
+        if (!budget.reserve(normalizedCues)) {
+            return SubtitleTranslationOutcome.Rejected("remote caption session budget exhausted")
         }
 
         val translated = try {
