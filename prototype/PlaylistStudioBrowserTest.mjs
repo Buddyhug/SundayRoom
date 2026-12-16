@@ -192,6 +192,8 @@ async function run() {
     await waitFor(page, "document.querySelectorAll('#rows tr[data-id]').length === 2");
     check('sample_fixtures_loaded', await page.evaluate("document.querySelector('#status').textContent.includes('Sample fixtures loaded.')"));
     check('xmltv_export_enabled', await page.evaluate("!document.querySelector('#exportXmltv').disabled"));
+    check('accessible_filters', await page.evaluate("document.querySelector('#search').getAttribute('aria-label') === 'Search channels or groups' && document.querySelector('#language').getAttribute('aria-label') === 'Filter by language' && document.querySelector('#source').getAttribute('aria-label') === 'Filter by source'"));
+    check('accessible_channel_table', await page.evaluate("document.querySelector('table[aria-label=\\\"Playlist channels\\\"]') !== null && document.querySelectorAll('thead th[scope=\\\"col\\\"]').length === 6"));
 
     await setValue(page, '#rows tr[data-id] .name', 'Sunday Room RedZone', 'change');
     await waitFor(page, "document.querySelector('#rows tr[data-id] .name').value === 'Sunday Room RedZone'");
