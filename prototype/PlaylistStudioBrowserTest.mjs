@@ -183,6 +183,7 @@ async function run() {
     if (!target) throw new Error('chrome_page_missing');
     page = new DevToolsPage(target.webSocketDebuggerUrl);
     await page.connect();
+    await page.call('DOM.enable');
     await page.call('Page.navigate', { url: companion.url });
     await waitFor(page, "document.readyState === 'complete'");
     check('studio_loaded', await page.evaluate("document.title === 'Sunday Room Playlist Studio'"));
@@ -210,6 +211,17 @@ async function run() {
     await click(page, '#redo');
     await waitFor(page, "[...document.querySelectorAll('#rows tr[data-id] .group-name')].every(input => input.value === 'Sunday Sports')");
     check('bulk_group_redo', await page.evaluate("[...document.querySelectorAll('#rows tr[data-id] .group-name')].every(input => input.value === 'Sunday Sports')"));
+
+    const documentNode = await page.call('DOM.getDocument');
+    const m3uInput = await page.call('DOM.querySelector', { nodeId: documentNode.root.nodeId, selector: '#m3uFile' });
+    const xmltvInput = await page.call('DOM.querySelector', { nodeId: documentNode.root.nodeId, selector: '#xmltvFile' });
+    await page.call('DOM.setFileInputFiles', { nodeId: m3uInput.nodeId, files: [TEST_M3U] });
+    await waitFor(page, "document.querySelector('#refreshM3u').disabled === false");
+    await page.call('DOM.setFileInputFiles', { nodeId: xmltvInput.nodeId, files: [TEST_XMLTV] });
+    await waitFor(page, "document.querySelector('#refreshXmltv').disabled === false");
+    check('local_refresh_schedule_enabled', await page.evaluate("!document.querySelector('#refreshSchedule').disabled"));
+    await setValue(page, '#refreshSchedule', '900000', 'change');
+    check('local_refresh_schedule_configured', await page.evaluate("document.querySelector('#refreshScheduleStatus').textContent.includes('15 minutes')"));
 
     const visibleText = await page.evaluate('document.body.innerText');
     check('provider_urls_not_visible', !visibleText.includes('x36xhzz') && !visibleText.includes('stream.m3u8'));

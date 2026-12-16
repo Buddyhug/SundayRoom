@@ -90,6 +90,14 @@
             <button id="refreshXmltv" class="secondary" type="button" disabled>Refresh last XMLTV file</button>
             <button id="resetChanges" class="secondary" type="button">Reset overlays</button>
           </div>
+          <label for="refreshSchedule">Automatic local refresh</label>
+          <select id="refreshSchedule" disabled>
+            <option value="0">Off</option>
+            <option value="900000">Every 15 minutes</option>
+            <option value="1800000">Every 30 minutes</option>
+            <option value="3600000">Every hour</option>
+          </select>
+          <div id="refreshScheduleStatus" class="notice">Select a local M3U or XMLTV file to enable session-only refresh.</div>
           <div id="status" class="status">Choose a playlist to begin.</div>
         </section>
         <section class="panel">
@@ -229,6 +237,7 @@
       const state = { channels: [], guideText: '', guideIds: new Map(), programs: [], selectedIds: new Set() };
       let lastM3uFile = null;
       let lastXmltvFile = null;
+      let refreshTimer = null;
       const maxRemoteM3uCharacters = 8 * 1024 * 1024;
       const roomToken = new URL(window.location.href).searchParams.get('room') || '';
       const companion = { catalogRevision: 0, catalogRequestSerial: 0, catalogHistory: [], devices: [], exports: [] };
@@ -761,31 +770,55 @@
         render();
         if (saveVersion) recordVersion(`Import ${label || 'local source'}`);
       };
-      const refreshM3u = () => {
+      const refreshM3u = (recordHistory = true) => {
         if (!lastM3uFile) return;
         const label = lastM3uFile.name;
         $('status').textContent = `Refreshing ${label} from this browser session…`;
         readFile(lastM3uFile, text => {
           try {
-            applyM3u(text, label);
+            applyM3u(text, label, recordHistory);
             $('status').innerHTML = `<strong>Refreshed.</strong> ${escapeHtml(label)} overlays were reapplied; playback URLs remain browser-local.`;
           } catch (error) {
             $('status').textContent = error.message;
           }
         });
       };
-      const refreshXmltv = () => {
+      const refreshXmltv = (recordHistory = true) => {
         if (!lastXmltvFile) return;
         const label = lastXmltvFile.name;
         $('status').textContent = `Refreshing ${label} from this browser session…`;
         readFile(lastXmltvFile, text => {
           try {
-            applyXmltv(text, label);
+            applyXmltv(text, label, recordHistory);
             $('status').innerHTML = `<strong>Guide refreshed.</strong> ${escapeHtml(label)} was reloaded in memory; playback remains untouched.`;
           } catch (error) {
             $('status').textContent = error.message;
           }
         });
+      };
+      const refreshScheduleLabel = milliseconds => ({ 900000: '15 minutes', 1800000: '30 minutes', 3600000: 'hour' }[milliseconds] || 'off');
+      const configureScheduledRefresh = () => {
+        if (refreshTimer) {
+          window.clearInterval(refreshTimer);
+          refreshTimer = null;
+        }
+        const schedule = Number($('refreshSchedule').value || 0);
+        const hasLocalSource = Boolean(lastM3uFile || lastXmltvFile);
+        $('refreshSchedule').disabled = !hasLocalSource;
+        if (!hasLocalSource) {
+          $('refreshSchedule').value = '0';
+          $('refreshScheduleStatus').textContent = 'Select a local M3U or XMLTV file to enable session-only refresh.';
+          return;
+        }
+        if (!schedule) {
+          $('refreshScheduleStatus').textContent = 'Automatic refresh is off. Files remain local to this browser tab.';
+          return;
+        }
+        refreshTimer = window.setInterval(() => {
+          refreshM3u(false);
+          refreshXmltv(false);
+        }, schedule);
+        $('refreshScheduleStatus').textContent = `Local files refresh every ${refreshScheduleLabel(schedule)} while this tab remains open. Playback is untouched.`;
       };
       const applyXtream = (text, label, saveVersion = true) => {
         const source = `xtream:${label || 'local source'}`;
@@ -1212,12 +1245,13 @@
         if (!xml) return;
         download('sunday-room-guide.xmltv', xml, 'application/xml');
       };
-      $('m3uFile').addEventListener('change', event => { const file = event.target.files[0]; if (file) { lastM3uFile = file; $('refreshM3u').disabled = false; readFile(file, text => { try { applyM3u(text, file.name); } catch (error) { $('status').textContent = error.message; } }); } });
-      $('refreshM3u').addEventListener('click', refreshM3u);
+      $('m3uFile').addEventListener('change', event => { const file = event.target.files[0]; if (file) { lastM3uFile = file; $('refreshM3u').disabled = false; configureScheduledRefresh(); readFile(file, text => { try { applyM3u(text, file.name); } catch (error) { $('status').textContent = error.message; } }); } });
+      $('refreshM3u').addEventListener('click', () => refreshM3u());
       $('xtreamFile').addEventListener('change', event => { const file = event.target.files[0]; if (file) readFile(file, text => { try { applyXtream(text, file.name); } catch (error) { $('status').textContent = error.message; } }); });
       $('loadM3uUrl').addEventListener('click', loadM3uUrl);
-      $('xmltvFile').addEventListener('change', event => { const file = event.target.files[0]; if (!file) return; lastXmltvFile = file; $('refreshXmltv').disabled = false; readFile(file, text => { try { applyXmltv(text, file.name); } catch (error) { $('status').textContent = error.message; } }); });
-      $('refreshXmltv').addEventListener('click', refreshXmltv);
+      $('xmltvFile').addEventListener('change', event => { const file = event.target.files[0]; if (!file) return; lastXmltvFile = file; $('refreshXmltv').disabled = false; configureScheduledRefresh(); readFile(file, text => { try { applyXmltv(text, file.name); } catch (error) { $('status').textContent = error.message; } }); });
+      $('refreshXmltv').addEventListener('click', () => refreshXmltv());
+      $('refreshSchedule').addEventListener('change', configureScheduledRefresh);
       $('loadXmltvUrl').addEventListener('click', loadXmltvUrl);
       $('search').addEventListener('input', () => { smartPlaylists.selectedId = ''; render(); });
       ['group', 'language', 'subtitles', 'sort', 'source', 'excludeAdult', 'dedupe', 'favoritesOnly'].forEach(id => $(id).addEventListener('change', () => { smartPlaylists.selectedId = ''; render(); }));

@@ -31,7 +31,9 @@ class PlaylistStudioTests(unittest.TestCase):
         self.assertIn("recordVersion('Load sample fixtures');", self.html)
         self.assertIn('id="refreshM3u"', self.html)
         self.assertIn('let lastM3uFile = null;', self.html)
-        self.assertIn('const refreshM3u = () =>', self.html)
+        self.assertIn('const refreshM3u = (recordHistory = true) =>', self.html)
+        self.assertIn('id="refreshSchedule"', self.html)
+        self.assertIn('const configureScheduledRefresh = () =>', self.html)
         self.assertIn('overlays were reapplied', self.html)
 
     def test_m3u_url_import_stays_browser_local_and_has_file_fallback(self):
@@ -60,7 +62,7 @@ class PlaylistStudioTests(unittest.TestCase):
         self.assertIn('id="refreshXmltv"', self.html)
         self.assertIn('let lastXmltvFile = null;', self.html)
         self.assertIn('const applyXmltv = (text, label, saveVersion = true) =>', self.html)
-        self.assertIn('const refreshXmltv = () =>', self.html)
+        self.assertIn('const refreshXmltv = (recordHistory = true) =>', self.html)
         self.assertIn('playback remains untouched.', self.html)
         self.assertIn('const loadXmltvUrl = async () =>', self.html)
         self.assertIn('catalogRequestSerial', self.html)
