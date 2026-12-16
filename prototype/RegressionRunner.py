@@ -58,7 +58,9 @@ def _browser_regression() -> dict:
     return _run(
         "playlist_studio_browser",
         [node, str(ROOT / "prototype" / "PlaylistStudioBrowserTest.mjs")],
-        timeout=120,
+        # Headless browser startup can be slow on a cold Windows runner while
+        # the companion and Chrome profile are initialized together.
+        timeout=240,
     )
 
 
