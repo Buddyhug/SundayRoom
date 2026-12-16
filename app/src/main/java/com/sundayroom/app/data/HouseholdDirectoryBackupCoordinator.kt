@@ -23,7 +23,13 @@ class HouseholdDirectoryBackupCoordinator(
             createdAtMs = nowMs(),
             expiresAtMs = expiresAtMs
         ) ?: return null
-        return endpoint.put(artifact, accessToken)
+        return endpoint.put(artifact, accessToken).also { metadata ->
+            require(
+                metadata.artifactId == artifact.artifactId &&
+                    metadata.householdId == artifact.householdId &&
+                    metadata.scope == artifact.scope
+            ) { "backup endpoint returned mismatched metadata" }
+        }
     }
 
     fun preview(
@@ -31,7 +37,7 @@ class HouseholdDirectoryBackupCoordinator(
         artifactId: String,
         accessToken: CharArray
     ): RemoteHouseholdBackupPreview? {
-        val artifact = endpoint.get(householdId, artifactId, accessToken) ?: return null
+        val artifact = getScopedArtifact(householdId, artifactId, accessToken) ?: return null
         if (artifact.isExpired(nowMs())) return null
         val preview = localStore.previewArtifact(artifact) ?: return null
         return RemoteHouseholdBackupPreview(artifact.metadata(), preview)
@@ -46,11 +52,19 @@ class HouseholdDirectoryBackupCoordinator(
         accessToken: CharArray
     ): HouseholdDirectorySnapshot? {
         require(changedAtMs >= 0L) { "changedAtMs must not be negative" }
-        val artifact = endpoint.get(householdId, artifactId, accessToken) ?: return null
+        val artifact = getScopedArtifact(householdId, artifactId, accessToken) ?: return null
         if (artifact.isExpired(changedAtMs)) return null
         return localStore.restoreArtifact(artifact, current, selection, changedAtMs)
     }
 
     fun delete(householdId: String, artifactId: String, accessToken: CharArray): Boolean =
         endpoint.delete(householdId, artifactId, accessToken)
+
+    private fun getScopedArtifact(
+        householdId: String,
+        artifactId: String,
+        accessToken: CharArray
+    ): EncryptedBackupArtifact? = endpoint.get(householdId, artifactId, accessToken)?.takeIf {
+        it.householdId == householdId && it.artifactId == artifactId
+    }
 }

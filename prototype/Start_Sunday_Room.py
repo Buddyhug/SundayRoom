@@ -876,6 +876,16 @@ class CompanionStore:
             raise ValueError()
         key = (normalized['householdId'], normalized['artifactId'])
         with self.lock:
+            active_backups = [
+                item for item in self.state['backups']
+                if item['expiresAtMs'] is None or item['expiresAtMs'] > now_ms
+            ]
+            if len(active_backups) != len(self.state['backups']):
+                self.state['backups'] = active_backups
+                self._persist()
+            if normalized['householdId'] not in {item['householdId'] for item in active_backups}:
+                if len({item['householdId'] for item in active_backups}) >= MAX_BACKUP_HOUSEHOLDS:
+                    raise ValueError()
             existing = next((item for item in self.state['backups'] if (item['householdId'], item['artifactId']) == key), None)
             if existing is not None:
                 if existing != normalized:

@@ -102,6 +102,39 @@ class HouseholdDirectoryBackupCoordinatorTest {
         assertNull(coordinator.preview("foreign-household", "foreign-backup", "fixture-token".toCharArray()))
     }
 
+    @Test
+    fun coordinatorRejectsArtifactReturnedForAnotherHousehold() {
+        val repository = FakeRepository()
+        val localStore = EncryptedHouseholdDirectoryStore(repository, testKey())
+        localStore.save(
+            HouseholdDirectorySnapshot(
+                householdId = "household-1",
+                profiles = listOf(HouseholdProfile("profile-1", "Home")),
+                devices = emptyList()
+            ),
+            changedAtMs = 10L
+        )
+        val stored = localStore.exportArtifact("backup-1", 20L)!!
+        val endpoint = UnsafeEndpoint(stored)
+        val coordinator = HouseholdDirectoryBackupCoordinator(localStore, endpoint) { 30L }
+
+        assertNull(coordinator.preview("household-2", "backup-1", "fixture-token".toCharArray()))
+        assertNull(
+            coordinator.restore(
+                householdId = "household-2",
+                artifactId = "backup-1",
+                current = HouseholdDirectorySnapshot(
+                    "household-2",
+                    listOf(HouseholdProfile("profile-2", "Other")),
+                    emptyList()
+                ),
+                selection = HouseholdDirectoryRestoreSelection(),
+                changedAtMs = 30L,
+                accessToken = "fixture-token".toCharArray()
+            )
+        )
+    }
+
     private fun testKey(): SecretKeySpec = SecretKeySpec(ByteArray(16) { index -> (index + 1).toByte() }, "AES")
 
     private fun fixedRandom(): SecureRandom = object : SecureRandom() {
@@ -150,5 +183,23 @@ class HouseholdDirectoryBackupCoordinatorTest {
             if (deleted) artifact = null
             return deleted
         }
+    }
+
+    private class UnsafeEndpoint(
+        private val stored: EncryptedBackupArtifact
+    ) : AuthenticatedEncryptedBackupEndpoint {
+        override fun list(householdId: String, accessToken: CharArray): List<EncryptedBackupMetadata> =
+            listOf(stored.metadata())
+
+        override fun put(artifact: EncryptedBackupArtifact, accessToken: CharArray): EncryptedBackupMetadata =
+            artifact.metadata()
+
+        override fun get(
+            householdId: String,
+            artifactId: String,
+            accessToken: CharArray
+        ): EncryptedBackupArtifact = stored
+
+        override fun delete(householdId: String, artifactId: String, accessToken: CharArray): Boolean = false
     }
 }

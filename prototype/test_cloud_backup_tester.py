@@ -11,7 +11,7 @@ class CloudBackupTesterTests(unittest.TestCase):
     def test_fixture_suite_passes_without_plaintext(self):
         report = run_suite()
         self.assertTrue(report['ok'])
-        self.assertEqual(7, report['passed'])
+        self.assertEqual(8, report['passed'])
         self.assertNotIn('sundayroom-backup-v1', json.dumps(report).lower())
 
     def test_cli_is_machine_readable_and_redacted(self):

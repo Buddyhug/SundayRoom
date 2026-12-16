@@ -4,7 +4,11 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from Start_Sunday_Room import CompanionStore, COMPANION_API_VERSION
+from Start_Sunday_Room import (
+    COMPANION_API_VERSION,
+    MAX_BACKUP_HOUSEHOLDS,
+    CompanionStore,
+)
 
 
 def _artifact(artifact_id, household_id, created_at_ms, expires_at_ms=None, fill='a'):
@@ -71,6 +75,23 @@ def run_suite():
         now_ms=1,
     )
     checks.append(_check('expiry_removes_artifact', expiry_store.list_backups('household-expiry', now_ms=5) == []))
+
+    household_limit_store = CompanionStore()
+    for index in range(MAX_BACKUP_HOUSEHOLDS):
+        household_limit_store.put_backup(
+            _artifact(f'backup-{index}', f'household-limit-{index}', index + 1),
+            now_ms=index + 1,
+        )
+    try:
+        household_limit_store.put_backup(
+            _artifact('backup-over-limit', 'household-limit-over', MAX_BACKUP_HOUSEHOLDS + 1),
+            now_ms=MAX_BACKUP_HOUSEHOLDS + 1,
+        )
+    except (TypeError, ValueError):
+        household_limit_rejected = True
+    else:
+        household_limit_rejected = False
+    checks.append(_check('bounded_household_count', household_limit_rejected))
 
     try:
         store.put_backup({**artifact, 'artifactId': 'plaintext', 'envelope': 'plaintext'}, now_ms=11)
