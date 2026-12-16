@@ -73,7 +73,7 @@ The December 14, 2026 Shield comparison passed with `Balanced` versus `Steady` o
 
 ### Cloud Sync Tester
 
-Implemented as a local-only contract tester in `prototype/CloudSyncTester.py`. Run `py prototype/CloudSyncTester.py --fixture prototype/cloud_sync_tester_fixture.json --json` to replay offline conflicts, equal-version tombstones, history resets, device revocation, and credential-boundary checks against `sundayroom.v1`. `prototype/CloudBackupTester.py` separately verifies idempotent encrypted-envelope upload, metadata-only listing, household isolation, bounded retention, expiry, and plaintext rejection without printing ciphertext or contacting a cloud. The Android `HttpSyncEndpoint` and `HttpEncryptedBackupEndpoint` add separately tested transport boundaries, and no Supabase or hosted cloud service is selected or contacted.
+Implemented as local-only contract testers in `prototype/CloudSyncTester.py` and `prototype/CloudBackupTester.py`. Run `py prototype/CloudSyncTester.py --fixture prototype/cloud_sync_tester_fixture.json --json` for offline conflicts, equal-version tombstones, history resets, device revocation, and credential-boundary checks against `sundayroom.v1`; run `py prototype/CloudBackupTester.py --json` for idempotent encrypted-envelope upload, metadata-only listing, household isolation, bounded retention, expiry, and plaintext rejection. Neither tester prints ciphertext or contacts a cloud. The Android `HttpSyncEndpoint` and `HttpEncryptedBackupEndpoint` add separately tested transport boundaries, and no Supabase or hosted cloud service is selected or contacted.
 
 ### Automated Regression Tester
 
