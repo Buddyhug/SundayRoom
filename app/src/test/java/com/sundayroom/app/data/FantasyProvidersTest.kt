@@ -21,6 +21,51 @@ class FantasyProvidersTest {
         assertTrue(snapshot.recap.plays.isEmpty())
     }
 
+    @Test
+    fun normalizedPlayEventSourceKeepsOnlyEligibleExplicitEvents() {
+        val matchup = FantasyFixtures.currentMatchup
+        val source = NormalizedFantasyPlayEventDataSource(
+            matchup = matchup,
+            transport = object : FantasyPlayEventTransport {
+                override fun get(): String = """
+                    {"events":[
+                      {"event_id":"event-1","player_id":"fixture-joe-burrow","player_name":"Joe Burrow","period":"1st quarter","clock":"10:00","headline":"Burrow completes a pass","detail":"Explicit provider event.","state":"FINAL","fantasy_points":2.5},
+                      {"event_id":"event-1","player_id":"fixture-joe-burrow","player_name":"Joe Burrow","period":"1st quarter","clock":"09:59","headline":"Duplicate delivery","detail":"Must be ignored.","state":"FINAL","fantasy_points":2.5},
+                      {"event_id":"event-2","player_id":"not-on-roster","player_name":"Unknown","period":"1st quarter","clock":"09:00","headline":"Unlinked event","detail":"Must be ignored.","state":"FINAL","fantasy_points":99.0},
+                      {"event_id":"event-3","player_id":"fixture-devonta-smith","player_name":"DeVonta Smith","period":"2nd quarter","clock":"08:00","headline":"Smith catches a pass","detail":"Active provider event.","state":"ACTIVE","fantasy_points":1.2}
+                    ]}
+                """.trimIndent()
+            },
+            sourceLabel = "Approved fixture event adapter",
+            updatedLabel = { "Fixture event update" }
+        )
+
+        val recap = source.currentRecap()
+
+        assertEquals(2, recap.plays.size)
+        assertEquals(2, recap.playerAttributions.size)
+        assertEquals("Joe Burrow", recap.playerAttributions.first().playerName)
+        assertEquals(2.5, recap.playerAttributions.first().fantasyImpactPoints, 0.0)
+    }
+
+    @Test
+    fun normalizedPlayEventParserRejectsMalformedAndOversizedValues() {
+        val parser = NormalizedFantasyPlayEventParser(maxEvents = 1)
+
+        val events = parser.parse(
+            response = """
+                {"events":[
+                  {"event_id":"event-1","player_id":"player-1","player_name":"Player","period":"Q1","clock":"10:00","headline":"Good","detail":"Good","state":"FINAL","fantasy_points":1.0},
+                  {"event_id":"event-2","player_id":"player-1","player_name":"Player","period":"Q1","clock":"09:00","headline":"Not read","detail":"Bounded","state":"FINAL","fantasy_points":1.0}
+                ]}
+            """.trimIndent(),
+            eligiblePlayers = mapOf("player-1" to FantasyRecapTeam.MY_TEAM)
+        )
+
+        assertEquals(1, events.size)
+        assertEquals("event-1", events.single().eventId)
+    }
+
     private class FakeSleeperTransport : SleeperApiTransport {
         override fun get(path: String): String {
             if (path == "league/league-123") return """
