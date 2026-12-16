@@ -24,7 +24,7 @@ STUDIO_HTML = Path(__file__).with_name('PlaylistStudio.html').read_bytes()
 SAMPLE_M3U = Path(__file__).parents[1].joinpath('app', 'src', 'main', 'assets', 'sample.m3u').read_bytes()
 SAMPLE_XMLTV = Path(__file__).parents[1].joinpath('app', 'src', 'main', 'assets', 'sample.xmltv').read_bytes()
 TOKEN = secrets.token_hex(16)
-SERVER_VERSION = '0.8.0'
+SERVER_VERSION = '0.9.0'
 COMPANION_API_VERSION = 'sundayroom.v1'
 MAX_CATALOG_CHANNELS = 5_000
 MAX_CATALOG_BODY_BYTES = 2 * 1024 * 1024
@@ -45,6 +45,9 @@ EXPORT_PAIRS = {
 }
 MAX_EXPORT_CONTENT_BYTES = 8 * 1024 * 1024
 MAX_EXPORT_BODY_BYTES = MAX_EXPORT_CONTENT_BYTES + 16 * 1024
+MAX_BACKUPS = 20
+MAX_BACKUP_ENVELOPE_BYTES = (512 * 1024 + 16) * 2
+MAX_BACKUP_BODY_BYTES = MAX_BACKUP_ENVELOPE_BYTES + 4 * 1024
 EXPORT_URL_KEYS = {
     'username', 'password', 'user', 'pass', 'token', 'auth', 'apikey',
     'api_key', 'access_token', 'refresh_token',
@@ -65,6 +68,12 @@ class CatalogVersionNotFound(Exception):
 
 class ExportNotFound(Exception):
     pass
+
+
+class BackupConflict(Exception):
+    def __init__(self, artifact_id):
+        super().__init__('backup_conflict')
+        self.artifact_id = artifact_id
 
 FORBIDDEN_STATE_KEYS = {
     'url', 'uri', 'password', 'token', 'access_token', 'username',
@@ -121,6 +130,7 @@ def default_state():
         'exports': [],
         'exportAudit': [],
         'manifestAcks': [],
+        'backups': [],
     }
 
 
@@ -349,6 +359,7 @@ def validate_devices(items):
         device_id = item.get('deviceId')
         label = item.get('label')
         digest = item.get('credentialDigest')
+        household_id = item.get('householdId', 'default-household')
         created_at = item.get('createdAtMs')
         revoked_at = item.get('revokedAtMs')
         if not isinstance(device_id, str) or not re.fullmatch(r'[A-Za-z0-9._-]{1,80}', device_id):
@@ -356,6 +367,8 @@ def validate_devices(items):
         if not isinstance(label, str) or not 0 < len(label.strip()) <= 120:
             raise ValueError()
         if not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest):
+            raise ValueError()
+        if not isinstance(household_id, str) or not re.fullmatch(r'[A-Za-z0-9._-]{1,160}', household_id):
             raise ValueError()
         if isinstance(created_at, bool) or not isinstance(created_at, int) or created_at < 0:
             raise ValueError()
@@ -365,12 +378,90 @@ def validate_devices(items):
             'deviceId': device_id,
             'label': label.strip(),
             'credentialDigest': digest,
+            'householdId': household_id,
             'createdAtMs': created_at,
             'revokedAtMs': revoked_at,
         })
     if len({device['deviceId'] for device in normalized}) != len(normalized):
         raise ValueError()
     return normalized
+
+
+def validate_backup_identifier(value):
+    if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9._-]{1,160}', value):
+        raise ValueError()
+    return value
+
+
+def validate_backup_envelope(envelope, scope):
+    if not isinstance(scope, str) or not 0 < len(scope.strip()) <= 80:
+        raise ValueError()
+    scope = scope.strip()
+    if '://' in scope or any(ord(character) < 32 for character in scope):
+        raise ValueError()
+    if not isinstance(envelope, str) or len(envelope.encode('utf-8')) > MAX_BACKUP_ENVELOPE_BYTES:
+        raise ValueError()
+    fields = envelope[:-1].split('\n') if envelope.endswith('\n') else envelope.split('\n')
+    if len(fields) != 4 or fields[0] != 'sundayroom-backup-v1' or fields[1] != scope:
+        raise ValueError()
+    if len(fields[2]) != 24 or not re.fullmatch(r'[0-9a-fA-F]+', fields[2]):
+        raise ValueError()
+    if (
+        len(fields[3]) < 32
+        or len(fields[3]) % 2 != 0
+        or len(fields[3]) > (512 * 1024 + 16) * 2
+        or not re.fullmatch(r'[0-9a-fA-F]+', fields[3])
+    ):
+        raise ValueError()
+    return envelope
+
+
+def validate_backups(items):
+    if not isinstance(items, list) or len(items) > MAX_BACKUPS:
+        raise ValueError()
+    normalized = []
+    seen = set()
+    for item in items:
+        if not isinstance(item, dict) or item.get('apiVersion') != COMPANION_API_VERSION:
+            raise ValueError()
+        artifact_id = validate_backup_identifier(item.get('artifactId'))
+        household_id = validate_backup_identifier(item.get('householdId'))
+        scope = item.get('scope')
+        envelope = item.get('envelope')
+        validate_backup_envelope(envelope, scope)
+        created_at = item.get('createdAtMs')
+        expires_at = item.get('expiresAtMs')
+        if isinstance(created_at, bool) or not isinstance(created_at, int) or created_at < 0:
+            raise ValueError()
+        if expires_at is not None and (
+            isinstance(expires_at, bool) or not isinstance(expires_at, int) or expires_at <= created_at
+        ):
+            raise ValueError()
+        key = (household_id, artifact_id)
+        if key in seen:
+            raise ValueError()
+        seen.add(key)
+        normalized.append({
+            'apiVersion': COMPANION_API_VERSION,
+            'artifactId': artifact_id,
+            'householdId': household_id,
+            'scope': scope.strip(),
+            'envelope': envelope,
+            'createdAtMs': created_at,
+            'expiresAtMs': expires_at,
+        })
+    return normalized
+
+
+def public_backup(record):
+    return {
+        'apiVersion': record['apiVersion'],
+        'artifactId': record['artifactId'],
+        'householdId': record['householdId'],
+        'scope': record['scope'],
+        'createdAtMs': record['createdAtMs'],
+        'expiresAtMs': record['expiresAtMs'],
+    }
 
 
 def validate_exports(items):
@@ -646,6 +737,7 @@ class CompanionStore:
             {
                 'deviceId': device['deviceId'],
                 'label': device['label'],
+                'householdId': device['householdId'],
                 'createdAtMs': device['createdAtMs'],
                 'revokedAtMs': device['revokedAtMs'],
             }
@@ -668,19 +760,22 @@ class CompanionStore:
         snapshot.pop('catalogHistory', None)
         snapshot.pop('exports', None)
         snapshot.pop('exportAudit', None)
+        snapshot.pop('backups', None)
         snapshot['devices'] = self._public_devices()
         return snapshot
 
-    def pair_device(self, device_id, label):
+    def pair_device(self, device_id, label, household_id='default-household'):
         if not isinstance(device_id, str) or not re.fullmatch(r'[A-Za-z0-9._-]{1,80}', device_id):
             raise ValueError()
         if not isinstance(label, str) or not 0 < len(label.strip()) <= 120:
             raise ValueError()
+        household_id = validate_backup_identifier(household_id)
         token = secrets.token_urlsafe(32)
         now = int(time.time() * 1000)
         record = {
             'deviceId': device_id,
             'label': label.strip(),
+            'householdId': household_id,
             'credentialDigest': digest_device_token(token),
             'createdAtMs': now,
             'revokedAtMs': None,
@@ -696,6 +791,7 @@ class CompanionStore:
             'apiVersion': COMPANION_API_VERSION,
             'deviceId': device_id,
             'label': label.strip(),
+            'householdId': household_id,
             'deviceToken': token,
             'createdAtMs': now,
         }
@@ -714,6 +810,7 @@ class CompanionStore:
                     return {
                         'deviceId': device['deviceId'],
                         'label': device['label'],
+                        'householdId': device['householdId'],
                         'createdAtMs': device['createdAtMs'],
                         'revokedAtMs': device['revokedAtMs'],
                     }
@@ -728,6 +825,99 @@ class CompanionStore:
                 device['credentialDigest'] == digest and device['revokedAtMs'] is None
                 for device in self.state['devices']
             )
+
+    def is_device_token_active_for_household(self, token, household_id):
+        if not isinstance(token, str) or not token:
+            return False
+        try:
+            household_id = validate_backup_identifier(household_id)
+        except ValueError:
+            return False
+        digest = digest_device_token(token)
+        with self.lock:
+            return any(
+                device['credentialDigest'] == digest
+                and device['householdId'] == household_id
+                and device['revokedAtMs'] is None
+                for device in self.state['devices']
+            )
+
+    def list_backups(self, household_id, now_ms=None):
+        household_id = validate_backup_identifier(household_id)
+        now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+        if isinstance(now_ms, bool) or not isinstance(now_ms, int) or now_ms < 0:
+            raise ValueError()
+        with self.lock:
+            self.state['backups'] = [
+                item for item in self.state['backups']
+                if item['expiresAtMs'] is None or item['expiresAtMs'] > now_ms
+            ]
+            self._persist()
+            return [
+                public_backup(item)
+                for item in sorted(
+                    (item for item in self.state['backups'] if item['householdId'] == household_id),
+                    key=lambda item: (-item['createdAtMs'], item['artifactId']),
+                )
+            ]
+
+    def put_backup(self, artifact, now_ms=None):
+        now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+        if isinstance(now_ms, bool) or not isinstance(now_ms, int) or now_ms < 0:
+            raise ValueError()
+        normalized = validate_backups([artifact])[0]
+        if normalized['expiresAtMs'] is not None and normalized['expiresAtMs'] <= now_ms:
+            raise ValueError()
+        key = (normalized['householdId'], normalized['artifactId'])
+        with self.lock:
+            existing = next((item for item in self.state['backups'] if (item['householdId'], item['artifactId']) == key), None)
+            if existing is not None:
+                if existing != normalized:
+                    raise BackupConflict(normalized['artifactId'])
+                return public_backup(existing)
+            self.state['backups'].append(normalized)
+            household_items = sorted(
+                (item for item in self.state['backups'] if item['householdId'] == normalized['householdId']),
+                key=lambda item: (-item['createdAtMs'], item['artifactId']),
+            )
+            keep = {id(item) for item in household_items[:MAX_BACKUPS]}
+            self.state['backups'] = [
+                item for item in self.state['backups']
+                if item['householdId'] != normalized['householdId'] or id(item) in keep
+            ]
+            self._persist()
+            return public_backup(normalized)
+
+    def get_backup(self, household_id, artifact_id, now_ms=None):
+        household_id = validate_backup_identifier(household_id)
+        artifact_id = validate_backup_identifier(artifact_id)
+        now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+        if isinstance(now_ms, bool) or not isinstance(now_ms, int) or now_ms < 0:
+            raise ValueError()
+        with self.lock:
+            item = next(
+                (item for item in self.state['backups']
+                 if item['householdId'] == household_id and item['artifactId'] == artifact_id),
+                None,
+            )
+            if item is None:
+                return None
+            if item['expiresAtMs'] is not None and item['expiresAtMs'] <= now_ms:
+                self.state['backups'].remove(item)
+                self._persist()
+                return None
+            return json.loads(json.dumps(item))
+
+    def delete_backup(self, household_id, artifact_id):
+        household_id = validate_backup_identifier(household_id)
+        artifact_id = validate_backup_identifier(artifact_id)
+        with self.lock:
+            for index, item in enumerate(self.state['backups']):
+                if item['householdId'] == household_id and item['artifactId'] == artifact_id:
+                    del self.state['backups'][index]
+                    self._persist()
+                    return True
+            return False
 
     def _record_export_audit_locked(self, record, action, at_ms, reason=None):
         previous_id = self.state['exportAudit'][-1]['eventId'] if self.state['exportAudit'] else 0
@@ -865,6 +1055,7 @@ class CompanionStore:
             catalog_history = validate_catalog_history(item.get('catalogHistory', []))
             exports = validate_exports(item.get('exports', []))
             export_audit = validate_export_audit(item.get('exportAudit', []))
+            backups = validate_backups(item.get('backups', []))
             manifest_acks = item.get('manifestAcks', [])
             if (not isinstance(manifest_acks, list) or len(manifest_acks) > MAX_MANIFEST_ACKS
                     or any(not isinstance(ack, dict)
@@ -883,6 +1074,7 @@ class CompanionStore:
                 'exports': exports,
                 'exportAudit': export_audit,
                 'manifestAcks': manifest_acks,
+                'backups': backups,
             }
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             return default_state()
@@ -956,6 +1148,14 @@ class Handler(BaseHTTPRequestHandler):
         token = authorization[len(prefix):].strip()
         return bool(token) and store.is_device_token_active(token)
 
+    def backup_authenticated(self, household_id):
+        authorization = self.headers.get('Authorization', '')
+        prefix = 'Bearer '
+        if not authorization.startswith(prefix):
+            return False
+        token = authorization[len(prefix):].strip()
+        return bool(token) and store.is_device_token_active_for_household(token, household_id)
+
     def manifest_authenticated(self):
         authorization = self.headers.get('Authorization', '')
         return authorization == f'Bearer {TOKEN}'
@@ -994,6 +1194,35 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(200, SAMPLE_M3U, 'audio/x-mpegurl; charset=utf-8')
         if raw_path == '/assets/sample.xmltv':
             return self.respond(200, SAMPLE_XMLTV, 'application/xml; charset=utf-8')
+        if raw_path == '/api/v1/backups':
+            household_id = parse_qs(urlsplit(self.path).query).get('householdId', [''])[0]
+            if not self.backup_authenticated(household_id):
+                return self.respond(401)
+            try:
+                return self.respond(200, json_bytes({
+                    'apiVersion': COMPANION_API_VERSION,
+                    'backups': store.list_backups(household_id),
+                }))
+            except ValueError:
+                return self.respond(400)
+        if raw_path.startswith('/api/v1/backups/'):
+            household_id = parse_qs(urlsplit(self.path).query).get('householdId', [''])[0]
+            artifact_id = raw_path.rsplit('/', 1)[-1]
+            if not self.backup_authenticated(household_id):
+                return self.respond(401)
+            try:
+                artifact = store.get_backup(household_id, artifact_id)
+            except ValueError:
+                return self.respond(400)
+            if artifact is None:
+                return self.respond(404, json_bytes({
+                    'apiVersion': COMPANION_API_VERSION,
+                    'status': 404,
+                }))
+            return self.respond(200, json_bytes({
+                'apiVersion': COMPANION_API_VERSION,
+                'backup': artifact,
+            }))
         if raw_path.startswith('/api/exports/') and raw_path not in ('/api/exports/audit', '/api/exports/revoke'):
             export_id = raw_path.rsplit('/', 1)[-1]
             token = parse_qs(urlsplit(self.path).query).get('token', [''])[0]
@@ -1048,6 +1277,30 @@ class Handler(BaseHTTPRequestHandler):
         raw_path = urlsplit(self.path).path
         if raw_path in ('/api/v1/sync/pull', '/api/v1/sync/push'):
             return self.sync_post(raw_path)
+        if raw_path == '/api/v1/backups':
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= MAX_BACKUP_BODY_BYTES:
+                    return self.respond(413)
+                item = json.loads(self.rfile.read(size))
+                if not isinstance(item, dict):
+                    raise ValueError()
+                household_id = item.get('householdId')
+                if not self.backup_authenticated(household_id):
+                    return self.respond(401)
+                result = store.put_backup(item)
+                return self.respond(200, json_bytes({
+                    'apiVersion': COMPANION_API_VERSION,
+                    'backup': result,
+                }))
+            except BackupConflict as error:
+                return self.respond(409, json_bytes({
+                    'apiVersion': COMPANION_API_VERSION,
+                    'error': str(error),
+                    'artifactId': error.artifact_id,
+                }))
+            except (ValueError, TypeError, json.JSONDecodeError):
+                return self.respond(400)
         if raw_path == '/manifest':
             if not self.manifest_authenticated():
                 return self.respond(401)
@@ -1093,7 +1346,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/devices/pair':
                 if scope != 'room':
                     return self.respond(404)
-                return self.respond(201, json_bytes(store.pair_device(item.get('deviceId'), item.get('label'))))
+                return self.respond(201, json_bytes(store.pair_device(
+                    item.get('deviceId'), item.get('label'), item.get('householdId', 'default-household'),
+                )))
             if path == '/api/devices/revoke':
                 if scope != 'room':
                     return self.respond(404)
@@ -1130,6 +1385,28 @@ class Handler(BaseHTTPRequestHandler):
             event['id'] = events[-1]['id'] + 1 if events else 1
             events.append(event)
         self.respond(201, b'{}')
+
+    def do_DELETE(self):
+        raw_path = urlsplit(self.path).path
+        if not raw_path.startswith('/api/v1/backups/'):
+            return self.respond(404)
+        household_id = parse_qs(urlsplit(self.path).query).get('householdId', [''])[0]
+        artifact_id = raw_path.rsplit('/', 1)[-1]
+        if not self.backup_authenticated(household_id):
+            return self.respond(401)
+        try:
+            deleted = store.delete_backup(household_id, artifact_id)
+        except ValueError:
+            return self.respond(400)
+        if not deleted:
+            return self.respond(404, json_bytes({
+                'apiVersion': COMPANION_API_VERSION,
+                'status': 404,
+            }))
+        return self.respond(200, json_bytes({
+            'apiVersion': COMPANION_API_VERSION,
+            'deleted': True,
+        }))
 
 
 def local_host():

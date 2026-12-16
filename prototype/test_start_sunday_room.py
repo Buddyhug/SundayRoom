@@ -249,6 +249,7 @@ class SundayRoomServerTest(unittest.TestCase):
             expected.pop('catalogHistory')
             expected.pop('exports')
             expected.pop('exportAudit')
+            expected.pop('backups')
             self.assertEqual(expected, store.snapshot())
 
     def test_catalog_snapshot_is_versioned_and_never_accepts_playback_urls(self):
@@ -468,6 +469,103 @@ class SundayRoomServerTest(unittest.TestCase):
             status, _, _, _ = restarted.read_export(local_export['exportId'], local_export['exportToken'])
             self.assertEqual(410, status)
             self.assertEqual('unavailable', restarted.export_audit_snapshot()[-1]['action'])
+
+    def test_encrypted_backups_are_household_scoped_idempotent_and_revocable(self):
+        household_id = 'backup-household'
+        status, paired = self.request(
+            'POST',
+            self.room_path('/api/devices/pair'),
+            {
+                'deviceId': 'backup-device',
+                'label': 'Backup fixture',
+                'householdId': household_id,
+            },
+        )
+        self.assertEqual(201, status)
+        headers = {'Authorization': f"Bearer {paired['deviceToken']}"}
+        artifact = {
+            'apiVersion': app.COMPANION_API_VERSION,
+            'artifactId': 'backup-1',
+            'householdId': household_id,
+            'scope': 'household-directory',
+            'envelope': 'sundayroom-backup-v1\nhousehold-directory\n000000000000000000000000\n' + 'a' * 32,
+            'createdAtMs': 0,
+            'expiresAtMs': int(time.time() * 1000) + 60_000,
+        }
+
+        status, saved = self.request('POST', '/api/v1/backups', artifact, headers=headers)
+        self.assertEqual(200, status)
+        self.assertEqual('backup-1', saved['backup']['artifactId'])
+        self.assertNotIn('envelope', json.dumps(saved))
+
+        status, listed = self.request(
+            'GET', f'/api/v1/backups?householdId={household_id}', headers=headers,
+        )
+        self.assertEqual(200, status)
+        self.assertEqual(['backup-1'], [item['artifactId'] for item in listed['backups']])
+        self.assertNotIn('envelope', json.dumps(listed))
+
+        status, downloaded = self.request(
+            'GET', f'/api/v1/backups/backup-1?householdId={household_id}', headers=headers,
+        )
+        self.assertEqual(200, status)
+        self.assertEqual(artifact['envelope'], downloaded['backup']['envelope'])
+
+        status, duplicate = self.request('POST', '/api/v1/backups', artifact, headers=headers)
+        self.assertEqual(200, status)
+        self.assertEqual('backup-1', duplicate['backup']['artifactId'])
+
+        conflict = dict(artifact)
+        conflict['envelope'] = conflict['envelope'][:-32] + 'b' * 32
+        status, _ = self.request('POST', '/api/v1/backups', conflict, headers=headers)
+        self.assertEqual(409, status)
+
+        status, _ = self.request(
+            'GET', '/api/v1/backups?householdId=other-household', headers=headers,
+        )
+        self.assertEqual(401, status)
+
+        status, revoked = self.request(
+            'POST', self.room_path('/api/devices/revoke'), {'deviceId': 'backup-device'},
+        )
+        self.assertEqual(200, status)
+        self.assertIsNotNone(revoked['revokedAtMs'])
+        status, _ = self.request(
+            'GET', f'/api/v1/backups/backup-1?householdId={household_id}', headers=headers,
+        )
+        self.assertEqual(401, status)
+
+    def test_encrypted_backup_endpoint_rejects_plaintext_and_expired_artifacts(self):
+        household_id = 'backup-validation-household'
+        status, paired = self.request(
+            'POST',
+            self.room_path('/api/devices/pair'),
+            {'deviceId': 'backup-validation', 'label': 'Backup validation', 'householdId': household_id},
+        )
+        self.assertEqual(201, status)
+        headers = {'Authorization': f"Bearer {paired['deviceToken']}"}
+        base = {
+            'apiVersion': app.COMPANION_API_VERSION,
+            'artifactId': 'backup-invalid',
+            'householdId': household_id,
+            'scope': 'household-directory',
+            'createdAtMs': 0,
+            'expiresAtMs': int(time.time() * 1000) - 1,
+        }
+        status, _ = self.request(
+            'POST', '/api/v1/backups', {**base, 'envelope': 'plaintext'}, headers=headers,
+        )
+        self.assertEqual(400, status)
+        status, _ = self.request(
+            'POST',
+            '/api/v1/backups',
+            {
+                **base,
+                'envelope': 'sundayroom-backup-v1\nhousehold-directory\n000000000000000000000000\n' + 'a' * 32,
+            },
+            headers=headers,
+        )
+        self.assertEqual(400, status)
 
     def test_sync_requires_paired_bearer_token(self):
         status, _ = self.request(
