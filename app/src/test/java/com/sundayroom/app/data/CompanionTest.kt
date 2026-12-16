@@ -1,7 +1,14 @@
 package com.sundayroom.app.data
 
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CompanionTest {
@@ -33,5 +40,90 @@ class CompanionTest {
 
         assertEquals("NFL RedZone", state.channel)
         assertEquals(42_000L, state.positionMs)
+    }
+
+    @Test
+    fun pairingGrantKeepsTokenRuntimeOnlyAndZeroesRequestCopy() {
+        val grant = CompanionDeviceGrant.fromResponse(
+            JSONObject(
+                """
+                {
+                  "apiVersion":"$SUNDAY_ROOM_API_V1",
+                  "deviceId":"shield-1",
+                  "householdId":"household-1",
+                  "deviceToken":"runtime-token",
+                  "createdAtMs":100
+                }
+                """.trimIndent()
+            )
+        )
+        var tokenSeen = ""
+        var requestCopy: CharArray? = null
+        grant.withToken {
+            tokenSeen = String(it)
+            requestCopy = it
+        }
+
+        assertEquals("runtime-token", tokenSeen)
+        assertTrue(requestCopy!!.all { it == '\u0000' })
+        assertFalse(grant.toString().contains("runtime-token"))
+        grant.clear()
+    }
+
+    @Test
+    fun pairDevicePostsOnlyPairingMetadataAndValidatesReturnedIdentity() {
+        lateinit var connection: RecordingConnection
+        val client = CompanionClient(
+            endpoint = CompanionEndpoint("http://companion.test", "room-token"),
+            connectionFactory = { url ->
+                RecordingConnection(
+                    url,
+                    response = """
+                        {
+                          "apiVersion":"$SUNDAY_ROOM_API_V1",
+                          "deviceId":"shield-1",
+                          "householdId":"household-1",
+                          "deviceToken":"runtime-token",
+                          "createdAtMs":100
+                        }
+                    """.trimIndent()
+                ).also { connection = it }
+            }
+        )
+
+        val grant = client.pairDevice("shield-1", "Living Shield", "household-1")
+        val body = JSONObject(connection.requestBody())
+
+        assertEquals("POST", connection.requestMethod)
+        assertEquals("/api/devices/pair", connection.url.path)
+        assertEquals("room-token", connection.url.query.substringAfter('='))
+        assertEquals("shield-1", body.getString("deviceId"))
+        assertEquals("Living Shield", body.getString("label"))
+        assertEquals("household-1", body.getString("householdId"))
+        assertEquals("shield-1", grant.deviceId)
+        assertFalse(body.has("deviceToken"))
+        grant.clear()
+    }
+
+    private class RecordingConnection(
+        url: URL,
+        response: String
+    ) : HttpURLConnection(url) {
+        private val requestBytes = ByteArrayOutputStream()
+        private val responseBytes = response.toByteArray(Charsets.UTF_8)
+
+        override fun connect() = Unit
+
+        override fun disconnect() = Unit
+
+        override fun usingProxy(): Boolean = false
+
+        override fun getOutputStream(): ByteArrayOutputStream = requestBytes
+
+        override fun getInputStream(): ByteArrayInputStream = ByteArrayInputStream(responseBytes)
+
+        override fun getResponseCode(): Int = 201
+
+        fun requestBody(): String = requestBytes.toByteArray().toString(Charsets.UTF_8)
     }
 }
