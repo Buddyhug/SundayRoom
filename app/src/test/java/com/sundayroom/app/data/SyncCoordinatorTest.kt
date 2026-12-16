@@ -246,6 +246,56 @@ class SyncCoordinatorTest {
         assertEquals(0, calls)
     }
 
+    @Test
+    fun pairedTransportUsesGrantAndStopsAfterClear() {
+        val grant = CompanionDeviceGrant.fromResponse(
+            org.json.JSONObject()
+                .put("apiVersion", SUNDAY_ROOM_API_V1)
+                .put("deviceId", "shield-1")
+                .put("householdId", "household-1")
+                .put("deviceToken", "runtime-token")
+                .put("createdAtMs", 100L)
+        )
+        var pullToken: CharArray? = null
+        var pushToken: CharArray? = null
+        val endpoint = object : AuthenticatedSyncEndpoint<String> {
+            override fun pull(
+                profileId: String,
+                cursor: String?,
+                accessToken: CharArray
+            ): SyncPage<String> {
+                pullToken = accessToken
+                return SyncPage(cursor = "cursor-1", changes = emptyList())
+            }
+
+            override fun push(
+                profileId: String,
+                changes: List<SyncEntity<String>>,
+                resets: List<HistoryReset>,
+                accessToken: CharArray
+            ): SyncPushResult<String> {
+                pushToken = accessToken
+                return SyncPushResult()
+            }
+        }
+        val transport = CompanionDeviceSyncTransport(endpoint, grant)
+
+        assertEquals("cursor-1", transport.pull("profile-1", null).cursor)
+        transport.push("profile-1", emptyList(), emptyList())
+        assertTrue(pullToken!!.all { it == '\u0000' })
+        assertTrue(pushToken!!.all { it == '\u0000' })
+
+        transport.clear()
+        var failed = false
+        try {
+            transport.pull("profile-1", null)
+        } catch (error: SyncTransportException) {
+            failed = true
+            assertFalse(error.retryable)
+        }
+        assertTrue(failed)
+    }
+
     private class MemorySyncQueueStorage<T> : SyncQueueStorage<T> {
         var snapshot: SyncQueueSnapshot<T>? = null
 
