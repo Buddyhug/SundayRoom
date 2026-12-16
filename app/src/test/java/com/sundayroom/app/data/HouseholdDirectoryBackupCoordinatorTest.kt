@@ -136,6 +136,54 @@ class HouseholdDirectoryBackupCoordinatorTest {
         )
     }
 
+    @Test
+    fun pairingGrantAuthorizesBackupOperationsAndZeroesTransportCopies() {
+        val repository = FakeRepository()
+        val localStore = EncryptedHouseholdDirectoryStore(repository, testKey())
+        localStore.save(
+            HouseholdDirectorySnapshot(
+                householdId = "household-1",
+                profiles = listOf(HouseholdProfile("profile-1", "Home")),
+                devices = emptyList()
+            ),
+            changedAtMs = 10L
+        )
+        val endpoint = FakeEndpoint()
+        val coordinator = HouseholdDirectoryBackupCoordinator(localStore, endpoint) { 100L }
+        val grant = CompanionDeviceGrant.fromResponse(
+            org.json.JSONObject()
+                .put("apiVersion", SUNDAY_ROOM_API_V1)
+                .put("deviceId", "shield-1")
+                .put("householdId", "household-1")
+                .put("createdAtMs", 1L)
+                .put("deviceToken", "runtime-token")
+        )
+
+        assertNotNull(coordinator.upload("backup-1", grant))
+        assertEquals(listOf("backup-1"), coordinator.list("household-1", grant).map { it.artifactId })
+        assertNotNull(coordinator.preview("household-1", "backup-1", grant))
+        assertTrue(coordinator.delete("household-1", "backup-1", grant))
+        assertTrue(endpoint.seenTokens.isNotEmpty())
+        assertTrue(endpoint.seenTokens.all { token -> token.all { it == '\u0000' } })
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun pairingGrantCannotCrossHouseholds() {
+        val repository = FakeRepository()
+        val localStore = EncryptedHouseholdDirectoryStore(repository, testKey())
+        val coordinator = HouseholdDirectoryBackupCoordinator(localStore, FakeEndpoint()) { 100L }
+        val grant = CompanionDeviceGrant.fromResponse(
+            org.json.JSONObject()
+                .put("apiVersion", SUNDAY_ROOM_API_V1)
+                .put("deviceId", "shield-1")
+                .put("householdId", "household-1")
+                .put("createdAtMs", 1L)
+                .put("deviceToken", "runtime-token")
+        )
+
+        coordinator.list("household-2", grant)
+    }
+
     private fun testKey(): SecretKeySpec = SecretKeySpec(ByteArray(16) { index -> (index + 1).toByte() }, "AES")
 
     private fun fixedRandom(): SecureRandom = object : SecureRandom() {
@@ -161,12 +209,16 @@ class HouseholdDirectoryBackupCoordinatorTest {
     private class FakeEndpoint : AuthenticatedEncryptedBackupEndpoint {
         var artifact: EncryptedBackupArtifact? = null
         var putCalled = false
+        val seenTokens = mutableListOf<CharArray>()
 
-        override fun list(householdId: String, accessToken: CharArray): List<EncryptedBackupMetadata> =
-            listOfNotNull(artifact?.takeIf { it.householdId == householdId }?.metadata())
+        override fun list(householdId: String, accessToken: CharArray): List<EncryptedBackupMetadata> {
+            seenTokens += accessToken
+            return listOfNotNull(artifact?.takeIf { it.householdId == householdId }?.metadata())
+        }
 
         override fun put(artifact: EncryptedBackupArtifact, accessToken: CharArray): EncryptedBackupMetadata {
             putCalled = true
+            seenTokens += accessToken
             this.artifact = artifact
             return artifact.metadata()
         }
@@ -175,11 +227,15 @@ class HouseholdDirectoryBackupCoordinatorTest {
             householdId: String,
             artifactId: String,
             accessToken: CharArray
-        ): EncryptedBackupArtifact? = artifact?.takeIf {
-            it.householdId == householdId && it.artifactId == artifactId
+        ): EncryptedBackupArtifact? {
+            seenTokens += accessToken
+            return artifact?.takeIf {
+                it.householdId == householdId && it.artifactId == artifactId
+            }
         }
 
         override fun delete(householdId: String, artifactId: String, accessToken: CharArray): Boolean {
+            seenTokens += accessToken
             val deleted = get(householdId, artifactId, accessToken) != null
             if (deleted) artifact = null
             return deleted
