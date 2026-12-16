@@ -92,12 +92,7 @@ struct GameDayView: View {
     }
 
     private func startPlayback() {
-        let trimmed = streamAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let components = URLComponents(string: trimmed),
-              components.scheme?.lowercased() == "https",
-              let host = components.host, !host.isEmpty,
-              components.user == nil, components.password == nil,
-              let url = components.url else {
+        guard let url = StreamAddress.url(from: streamAddress) else {
             errorMessage = "Enter a valid HTTPS stream URL without credentials in the address."
             return
         }

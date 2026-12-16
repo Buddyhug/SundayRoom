@@ -25,6 +25,6 @@ jobs:
       - name: Generate Xcode project
         working-directory: apple-tv
         run: xcodegen generate
-      - name: Build for Apple TV simulator
+      - name: Compile app and tests for Apple TV simulator
         working-directory: apple-tv
-        run: xcodebuild -project SundayRoomTV.xcodeproj -scheme SundayRoomTV -sdk appletvsimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project SundayRoomTV.xcodeproj -scheme SundayRoomTV -destination 'generic/platform=tvOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build-for-testing
