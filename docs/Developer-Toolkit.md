@@ -73,7 +73,7 @@ The December 14, 2026 Shield comparison passed with `Balanced` versus `Steady` o
 
 ### Cloud Sync Tester
 
-Implemented as a local-only contract tester in `prototype/CloudSyncTester.py`. Run `py prototype/CloudSyncTester.py --fixture prototype/cloud_sync_tester_fixture.json --json` to replay offline conflicts, equal-version tombstones, history resets, device revocation, and credential-boundary checks against `sundayroom.v1`. The Android `HttpSyncEndpoint` now adds a separately tested pull/push envelope boundary with status classification, and `InMemoryEncryptedBackupStore` covers the bounded encrypted-metadata backup fixture, but no Supabase or hosted cloud service is selected or contacted.
+Implemented as a local-only contract tester in `prototype/CloudSyncTester.py`. Run `py prototype/CloudSyncTester.py --fixture prototype/cloud_sync_tester_fixture.json --json` to replay offline conflicts, equal-version tombstones, history resets, device revocation, and credential-boundary checks against `sundayroom.v1`. `prototype/CloudBackupTester.py` separately verifies idempotent encrypted-envelope upload, metadata-only listing, household isolation, bounded retention, expiry, and plaintext rejection without printing ciphertext or contacting a cloud. The Android `HttpSyncEndpoint` and `HttpEncryptedBackupEndpoint` add separately tested transport boundaries, and no Supabase or hosted cloud service is selected or contacted.
 
 ### Automated Regression Tester
 
@@ -88,5 +88,5 @@ The physical remote journey is `py prototype/ShieldJourney.py --adb path/to/adb.
 1. Build Stream Doctor and Playlist Doctor before optimizing buffering or multi-provider refresh.
 2. Build Remote Control Simulator and Playback Inspector before adding more TV surfaces.
 3. Build Network Simulator before declaring provider recovery reliable.
-4. Build Cloud Sync Tester before Supabase or another cloud transport.
+4. Build Cloud Sync Tester and Cloud Backup Tester before Supabase or another cloud transport.
 5. Add Automated Regression Tester to GitHub Actions after local and physical Shield flows are deterministic.

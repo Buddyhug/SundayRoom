@@ -86,6 +86,7 @@ def run_regression(adb: str | None = None, skip_android: bool = False, serial: s
         _tool("playback_quality_comparator", "PlaybackQualityComparator.py", ["--baseline", "prototype/playback_timeline_fixture.txt", "--candidate", "prototype/playback_timeline_candidate_fixture.txt", "--json"]),
         _tool("network_simulator", "NetworkSimulator.py", ["--fixture", "prototype/network_simulator_fixture.json", "--json"]),
         _tool("cloud_sync_tester", "CloudSyncTester.py", ["--fixture", "prototype/cloud_sync_tester_fixture.json", "--json"]),
+        _tool("cloud_backup_tester", "CloudBackupTester.py", ["--json"]),
         _browser_regression(),
     ]
     if not skip_android:
