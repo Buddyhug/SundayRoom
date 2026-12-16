@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -1297,6 +1298,8 @@ class MainActivity : Activity() {
         companionPanel.addView(companionUrlInput, LinearLayout.LayoutParams(-1, dp(56)))
         companionPanel.addView(space(8))
         companionPanel.addView(button("Test PC companion") { testCompanionConnection() }, LinearLayout.LayoutParams(-1, dp(54)))
+        companionPanel.addView(space(6))
+        companionPanel.addView(button("Pair this Shield") { pairCompanionDevice() }, LinearLayout.LayoutParams(-1, dp(54)))
         companionStatus = label(
             if (companionEndpoint == null) "Not connected" else "Saved PC companion link",
             13f,
@@ -4635,6 +4638,44 @@ class MainActivity : Activity() {
                 }.onFailure {
                     companionStatus.text = "PC companion unavailable"
                     toast("Could not reach the PC companion")
+                }
+            }
+        }
+    }
+
+    private fun pairCompanionDevice() {
+        val rawUrl = fieldValue(companionUrlInput, "http://192.168.1.20:57095/?room=…")
+        val endpoint = CompanionEndpointParser.parse(rawUrl)
+        if (endpoint == null) {
+            companionStatus.text = "Invalid room link"
+            toast("Test the PC companion before pairing this Shield")
+            return
+        }
+        companionEndpoint = endpoint
+        saveLocalPreference(LOCAL_COMPANION_URL, KEY_COMPANION_URL, rawUrl)
+        val deviceId = "shield-" + Build.MODEL.lowercase()
+            .replace(Regex("[^a-z0-9._-]"), "-")
+            .trim('-')
+            .take(64)
+            .ifBlank { "shield-device" }
+        val label = Build.MODEL.trim().ifBlank { "Sunday Room Shield" }.take(120)
+        companionStatus.text = "Pairing $label…"
+        val requestToken = companionRequestGate.begin()
+        executeNetwork {
+            val result = runCatching {
+                CompanionClient(endpoint).pairDevice(deviceId, label)
+            }
+            mainHandler.post {
+                if (!companionRequestGate.isCurrent(requestToken)) return@post
+                result.onSuccess { grant ->
+                    var token = ""
+                    grant.withToken { token = String(it) }
+                    grant.clear()
+                    companionStatus.text = "Paired $label · one-time token: $token"
+                    toast("Shield paired · copy the one-time token now")
+                }.onFailure {
+                    companionStatus.text = "Shield pairing unavailable"
+                    toast("Could not pair this Shield with the PC companion")
                 }
             }
         }
