@@ -41,9 +41,9 @@ Run `py prototype/Doctor.py playlist app/src/main/assets/sample.m3u --xmltv app/
 
 ### Playlist Studio local alpha
 
-Start `py prototype/Start_Sunday_Room.py` and open its printed `/studio` URL. The browser editor keeps provider rows separate from custom names, groups, guide IDs, hidden flags, and favorites; refreshes with the same source label reapply those overlays. Export remains a local download. Cloud accounts, shared household state, private hosted exports, and automatic source refresh remain later gates.
+Start `py prototype/Start_Sunday_Room.py` and open its printed `/studio` URL. The browser editor keeps provider rows separate from custom names, groups, guide IDs, hidden flags, and favorites; refreshes with the same source label reapply those overlays. Selected local files can use the default-off 15-minute, 30-minute, or hourly session scheduler; hosted source refresh, cloud accounts, shared household state, and private hosted exports remain later gates.
 
-Run `node prototype/PlaylistStudioBrowserTest.mjs` for the dependency-free browser regression. It starts a loopback-only companion, loads the bundled M3U/XMLTV fixtures in headless Chrome, verifies the XMLTV export state, refresh-safe name overlays, bulk group undo/redo, and that playback URLs are not visible in the rendered Studio page. The report is redacted and the companion state is temporary.
+Run `node prototype/PlaylistStudioBrowserTest.mjs` for the dependency-free browser regression. It starts a loopback-only companion, loads the bundled M3U/XMLTV fixtures in headless Chrome, verifies the XMLTV export state, refresh-safe name overlays, bulk group undo/redo, local file scheduler state, and that playback URLs are not visible in the rendered Studio page. The report is redacted and the companion state is temporary.
 
 The same companion can run in Docker Desktop with `docker compose up --build -d`. Set `SUNDAYROOM_PUBLIC_HOST` to the Windows PC's private-LAN address so generated links work from the Shield. The container runs as a non-root user, persists only sanitized metadata in a named volume, keeps the one-time room-token handoff in temporary storage, and never relays live streams.
 
