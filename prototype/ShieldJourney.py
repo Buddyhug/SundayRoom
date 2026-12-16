@@ -114,7 +114,9 @@ def _launch(adb: str) -> list[dict[str, str]]:
         raise JourneyError("app_launch_failed")
     return _wait_for(
         adb,
-        lambda nodes: _has(nodes, "Game Day") and _has(nodes, "Saquon Dis"),
+        lambda nodes: _has(nodes, "Game Day")
+        and _has(nodes, "Saquon Dis")
+        and _player_focus(nodes),
         timeout=LAUNCH_TIMEOUT,
     )
 
