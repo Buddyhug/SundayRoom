@@ -149,14 +149,34 @@ class EncryptedHouseholdDirectoryStore private constructor(
         require(entityId.isNotBlank()) { "entityId must not be blank" }
     }
 
-    fun load(): HouseholdDirectorySnapshot? = repository.get(entityId)?.let { encoded ->
-        keyProvider.withKey { key ->
-            runCatching {
-                val payload = EncryptedBackupCodec.decrypt(encoded, key, scope)
-                HouseholdDirectoryCodec.decode(payload.toString(Charsets.UTF_8))
-            }.getOrNull()
-        }
+    fun load(): HouseholdDirectorySnapshot? = repository.get(entityId)?.let(::decodeEnvelope)
+
+    fun exportArtifact(
+        artifactId: String,
+        createdAtMs: Long,
+        expiresAtMs: Long? = null
+    ): EncryptedBackupArtifact? {
+        require(createdAtMs >= 0L) { "createdAtMs must not be negative" }
+        val envelope = repository.get(entityId) ?: return null
+        val snapshot = decodeEnvelope(envelope) ?: return null
+        return EncryptedBackupArtifact(
+            artifactId = artifactId,
+            householdId = snapshot.householdId,
+            scope = scope,
+            envelope = envelope,
+            createdAtMs = createdAtMs,
+            expiresAtMs = expiresAtMs
+        )
     }
+
+    fun previewArtifact(artifact: EncryptedBackupArtifact): HouseholdDirectoryRestorePreview? =
+        decodeArtifact(artifact)?.let { snapshot ->
+            HouseholdDirectoryRestorePreview(
+                householdId = snapshot.householdId,
+                profileIds = snapshot.profiles.map { it.profileId },
+                deviceIds = snapshot.devices.map { it.deviceId }
+            )
+        }
 
     fun preview(): HouseholdDirectoryRestorePreview? = load()?.let { snapshot ->
         HouseholdDirectoryRestorePreview(
@@ -173,6 +193,29 @@ class EncryptedHouseholdDirectoryStore private constructor(
     ): HouseholdDirectorySnapshot? {
         require(changedAtMs >= 0L) { "changedAtMs must not be negative" }
         val backup = load() ?: return null
+        val restored = restoreSnapshot(current, backup, selection)
+        save(restored, changedAtMs)
+        return restored
+    }
+
+    fun restoreArtifact(
+        artifact: EncryptedBackupArtifact,
+        current: HouseholdDirectorySnapshot,
+        selection: HouseholdDirectoryRestoreSelection,
+        changedAtMs: Long
+    ): HouseholdDirectorySnapshot? {
+        require(changedAtMs >= 0L) { "changedAtMs must not be negative" }
+        val backup = decodeArtifact(artifact) ?: return null
+        val restored = restoreSnapshot(current, backup, selection)
+        save(restored, changedAtMs)
+        return restored
+    }
+
+    private fun restoreSnapshot(
+        current: HouseholdDirectorySnapshot,
+        backup: HouseholdDirectorySnapshot,
+        selection: HouseholdDirectoryRestoreSelection
+    ): HouseholdDirectorySnapshot {
         require(backup.householdId == current.householdId) {
             "backup household does not match the current household"
         }
@@ -200,8 +243,19 @@ class EncryptedHouseholdDirectoryStore private constructor(
                 }
             )
         ).snapshot()
-        save(restored, changedAtMs)
         return restored
+    }
+
+    private fun decodeEnvelope(encoded: String): HouseholdDirectorySnapshot? = keyProvider.withKey { key ->
+        runCatching {
+            val payload = EncryptedBackupCodec.decrypt(encoded, key, scope)
+            HouseholdDirectoryCodec.decode(payload.toString(Charsets.UTF_8))
+        }.getOrNull()
+    }
+
+    private fun decodeArtifact(artifact: EncryptedBackupArtifact): HouseholdDirectorySnapshot? {
+        if (artifact.scope != scope) return null
+        return decodeEnvelope(artifact.envelope)?.takeIf { it.householdId == artifact.householdId }
     }
 
     fun save(snapshot: HouseholdDirectorySnapshot, changedAtMs: Long) {
