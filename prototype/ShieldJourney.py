@@ -121,10 +121,14 @@ def _launch(adb: str) -> list[dict[str, str]]:
 
 def _expand(adb: str) -> list[dict[str, str]]:
     _press(adb, "KEYCODE_DPAD_CENTER")
-    expanded = _wait_for(
-        adb,
-        lambda nodes: _has(nodes, "Broadcast expanded") and _has(nodes, "BirdsFlyHigh"),
-    )
+    try:
+        expanded = _wait_for(adb, lambda nodes: _has(nodes, "Broadcast expanded"))
+    except JourneyError:
+        # A relaunch can leave the first key event queued behind the initial
+        # focus transaction. Retry once instead of failing the whole journey.
+        _press(adb, "KEYCODE_DPAD_CENTER")
+        expanded = _wait_for(adb, lambda nodes: _has(nodes, "Broadcast expanded"))
+    expanded = _wait_for(adb, lambda nodes: _has(nodes, "BirdsFlyHigh"))
     # Repeated cold starts can leave focus on the card rather than the first
     # expanded-sidebar action even though expansion itself has completed.
     if (_focused(expanded) or {}).get("text") != "Open Live Guide":
