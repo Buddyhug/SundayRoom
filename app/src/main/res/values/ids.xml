@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="shield_broadcast_surface" type="id" />
+    <item name="shield_open_live_guide" type="id" />
+</resources>

@@ -978,7 +978,7 @@ class MainActivity : Activity() {
         headingText.addView(label(matchup.weekLabel, 11f, mutedColor, true))
         headingText.addView(label("Game Day", 34f, textColor, true))
         heading.addView(headingText, LinearLayout.LayoutParams(0, -2, 1f))
-        heading.addView(button("Open Live Guide") { openGuide() }, LinearLayout.LayoutParams(-2, dp(52)))
+        heading.addView(button("Open Live Guide", R.id.shield_open_live_guide) { openGuide() }, LinearLayout.LayoutParams(-2, dp(52)))
         column.addView(heading)
         column.addView(space(16))
 
@@ -1008,6 +1008,7 @@ class MainActivity : Activity() {
         broadcastColumn.addView(space(8))
 
         broadcastFocus = BroadcastFocusFrame(this).apply {
+            id = R.id.shield_broadcast_surface
             setPadding(dp(4), dp(4), dp(4), dp(4))
             onSelect = { enterExpanded() }
             contentDescription = "RedZone broadcast. Press Select to expand."
@@ -2408,7 +2409,7 @@ class MainActivity : Activity() {
                 expandedSidebarContent.addView(space(18))
                 expandedSidebarContent.addView(label("${matchup.status.label} · $fantasySourceStatus", 13f, mutedColor, false))
                 expandedSidebarContent.addView(space(14))
-                expandedGuideButton = button("Open Live Guide") { openGuide() }
+                expandedGuideButton = button("Open Live Guide", R.id.shield_open_live_guide) { openGuide() }
                 expandedFocusView = expandedGuideButton
                 expandedSidebarContent.addView(expandedGuideButton, LinearLayout.LayoutParams(-1, dp(54)))
                 expandedSidebarContent.addView(space(8))
@@ -2425,7 +2426,7 @@ class MainActivity : Activity() {
                 expandedSidebarContent.addView(space(8))
                 expandedSidebarContent.addView(label("The current RedZone stream keeps playing until you press Select on another channel.", 13f, mutedColor, false))
                 expandedSidebarContent.addView(space(14))
-                expandedGuideButton = button("Open Live Guide") { openGuide() }
+                expandedGuideButton = button("Open Live Guide", R.id.shield_open_live_guide) { openGuide() }
                 expandedFocusView = expandedGuideButton
                 expandedSidebarContent.addView(expandedGuideButton, LinearLayout.LayoutParams(-1, dp(54)))
                 expandedSidebarContent.addView(space(8))
@@ -2634,7 +2635,7 @@ class MainActivity : Activity() {
         }
         fun recapControl(title: String, selected: Boolean, action: () -> Unit): Button = button(
             if (selected) "✓ $title" else title,
-            action
+            action = action
         ).apply {
             setTextSize(12f)
             if (selected && initialFocus == null) initialFocus = this
@@ -4751,7 +4752,7 @@ class MainActivity : Activity() {
                 else -> { { showScreen(if (item.media.kind == MediaKind.MOVIE) Screen.MOVIES else Screen.SERIES) } }
             }
             watchNextList.addView(
-                button(watchNextTitle(item), action).apply {
+                button(watchNextTitle(item), action = action).apply {
                     contentDescription = "Open ${item.media.title} from Watch Next"
                 },
                 LinearLayout.LayoutParams(-1, dp(54))
@@ -4816,12 +4817,13 @@ class MainActivity : Activity() {
         background = rounded(surfaceColor, dp(16))
     }
 
-    private fun navButton(title: String, action: () -> Unit): Button = button(title, action).apply {
+    private fun navButton(title: String, action: () -> Unit): Button = button(title, action = action).apply {
         setTextSize(13f)
         setPadding(dp(16), 0, dp(16), 0)
     }
 
-    private fun button(title: String, action: () -> Unit): Button = Button(this).apply {
+    private fun button(title: String, stableId: Int? = null, action: () -> Unit): Button = Button(this).apply {
+        stableId?.let { id = it }
         text = title
         setTextColor(textColor)
         setTextSize(14f)
