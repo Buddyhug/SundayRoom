@@ -2,7 +2,7 @@ import json
 import unittest
 from pathlib import Path
 
-from ShieldJourney import _is_guide_cell, _player_focus
+from ShieldJourney import _guide_action_focused, _has_resource, _is_guide_cell, _player_focus
 from ShieldDiagnostics import _summary
 
 
@@ -21,6 +21,40 @@ class ShieldJourneyTests(unittest.TestCase):
         self.assertFalse(
             _player_focus(
                 [{"text": "Open Live Guide", "resource_id": "", "focused": "true", "clickable": "true"}]
+            )
+        )
+
+    def test_player_focus_accepts_the_stable_broadcast_surface_id(self):
+        self.assertTrue(
+            _player_focus(
+                [{
+                    "text": "",
+                    "resource_id": "com.buddyhug.couchside:id/shield_broadcast_surface",
+                    "focused": "true",
+                    "clickable": "true",
+                }]
+            )
+        )
+
+    def test_guide_action_accepts_stable_id_without_text_matching(self):
+        nodes = [{
+            "text": "",
+            "resource_id": "com.buddyhug.couchside:id/shield_open_live_guide",
+            "focused": "true",
+            "clickable": "true",
+        }]
+        self.assertTrue(_guide_action_focused(nodes))
+        self.assertTrue(_has_resource(nodes, "shield_open_live_guide"))
+
+    def test_unrelated_stable_id_is_not_a_guide_action(self):
+        self.assertFalse(
+            _guide_action_focused(
+                [{
+                    "text": "",
+                    "resource_id": "com.buddyhug.couchside:id/other_action",
+                    "focused": "true",
+                    "clickable": "true",
+                }]
             )
         )
 

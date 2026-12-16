@@ -40,6 +40,12 @@ For network debugging, use `adb pair <shield-ip>:<pairing-port>` when the Shield
 
 ## Physical Shield checklist
 
+The automated remote journey uses stable Android resource IDs for the broadcast
+surface and Live Guide action. This keeps the acceptance contract independent
+of provider text, localization, and layout wording. The journey still requires
+an authorized physical Shield and remains a local hardware gate; a passing
+fixture or unit suite does not substitute for device validation.
+
 - Launch into Game Day and confirm the scores are labeled sample data.
 - Select the RedZone fixture, confirm video plays inside the Saquon Dis matchup card, press Select, then verify both fantasy teams appear beside the same broadcast.
 - Press Back and confirm the card returns, playback does not retune, and focus returns to the broadcast card.
