@@ -208,6 +208,10 @@ def _browse_and_select(adb: str) -> tuple[bool, bool]:
                 selected = provider_prompt or (
                     _has(after_select, "CHANNEL-BY-TIME")
                     and (_focused(after_select) or {}).get("text", "") != focused_text
+                ) or (
+                    _player_focus(after_select)
+                    and not _has(after_select, "Connecting to")
+                    and not _has(after_select, "Tuned to ")
                 )
                 if provider_prompt:
                     _press(adb, "KEYCODE_BACK")
