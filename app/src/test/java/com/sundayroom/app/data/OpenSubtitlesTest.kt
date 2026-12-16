@@ -2,12 +2,78 @@ package com.sundayroom.app.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.HttpURLConnection
 import java.net.URL
 
 class OpenSubtitlesTest {
+    @Test
+    fun repositoryCacheRoundTripsAndSurvivesProviderRecreation() {
+        val repository = InMemorySubtitleRepository()
+        val entry = SubtitleCacheEntry(
+            result = SubtitleSearchResult(
+                candidates = listOf(
+                    SubtitleCandidate(
+                        fileId = 42,
+                        language = SubtitleLanguage.ENGLISH,
+                        release = "Fixture release",
+                        format = "srt",
+                        trustedSource = true
+                    )
+                )
+            ),
+            cachedAtMs = 10L
+        )
+        val query = SubtitleSearchQuery(
+            "tmdb:movie:42",
+            MediaKind.MOVIE,
+            "Fixture",
+            SubtitleLanguage.ENGLISH
+        )
+        var upstreamCalls = 0
+        val upstream = object : SubtitleProvider {
+            override fun search(query: SubtitleSearchQuery): SubtitleLookup {
+                upstreamCalls += 1
+                return SubtitleLookup.Found(entry.result)
+            }
+        }
+
+        assertTrue(
+            CachedSubtitleProvider(upstream, RepositorySubtitleCache(repository, repository), clock = { 10L })
+                .search(query) is SubtitleLookup.Found
+        )
+        assertEquals(1, upstreamCalls)
+        assertEquals(entry, RepositorySubtitleCache(repository, repository).get(query.cacheKey()))
+        assertTrue(
+            CachedSubtitleProvider(upstream, RepositorySubtitleCache(repository, repository), clock = { 11L })
+                .search(query) is SubtitleLookup.Found
+        )
+        assertEquals(1, upstreamCalls)
+    }
+
+    @Test
+    fun repositoryCacheBoundsEntriesAndSkipsUnsafeMetadata() {
+        val repository = InMemorySubtitleRepository()
+        val cache = RepositorySubtitleCache(repository, repository, maxEntries = 2)
+        fun entry(at: Long, release: String = "safe") = SubtitleCacheEntry(
+            result = SubtitleSearchResult(
+                candidates = listOf(SubtitleCandidate(1, SubtitleLanguage.ENGLISH, release = release))
+            ),
+            cachedAtMs = at
+        )
+
+        cache.put("one", entry(1L))
+        cache.put("two", entry(2L))
+        cache.put("three", entry(3L))
+        assertNull(cache.get("one"))
+        assertEquals(2, repository.liveEntries())
+
+        cache.put("unsafe", entry(4L, "https://provider.invalid/caption"))
+        assertNull(cache.get("unsafe"))
+    }
+
     @Test
     fun cacheKeySeparatesReleaseYearsAndTranslationPolicy() {
         val base = SubtitleSearchQuery(
@@ -192,6 +258,28 @@ class OpenSubtitlesTest {
 
     private fun foundFileId(result: SubtitleLookup): Int =
         (result as SubtitleLookup.Found).result.candidates.single().fileId
+
+    private class InMemorySubtitleRepository : LocalFirstRepository<String>, LocalStateSnapshot {
+        private val records = linkedMapOf<String, LocalStateRecord>()
+
+        override fun get(entityId: String): String? = records[entityId]
+            ?.takeIf { it.deletedAtMs == null }
+            ?.payload
+
+        override fun put(entityId: String, value: String, changedAtMs: Long) {
+            records[entityId] = LocalStateRecord("subtitle_cache", entityId, value, changedAtMs)
+        }
+
+        override fun delete(entityId: String, deletedAtMs: Long) {
+            records[entityId] = LocalStateRecord("subtitle_cache", entityId, null, deletedAtMs, deletedAtMs)
+        }
+
+        override fun snapshot(): List<LocalStateRecord> = records.values.toList()
+
+        override fun exportSnapshot(): String = ""
+
+        fun liveEntries(): Int = records.values.count { it.deletedAtMs == null }
+    }
 
     private class FakeOpenSubtitlesConnection(
         url: URL,

@@ -145,6 +145,34 @@ class BoundedSubtitleCache(
     }
 }
 
+class RepositorySubtitleCache(
+    private val repository: LocalFirstRepository<String>,
+    private val snapshot: LocalStateSnapshot,
+    private val maxEntries: Int = DEFAULT_MAX_ENTRIES
+) : SubtitleCache {
+    init {
+        require(maxEntries > 0) { "maxEntries must be positive" }
+    }
+
+    override fun get(key: String): SubtitleCacheEntry? =
+        repository.get(key)?.let(SubtitleCacheCodec::decode)
+
+    override fun put(key: String, entry: SubtitleCacheEntry) {
+        require(key.isNotBlank()) { "cache key must not be blank" }
+        val encoded = runCatching { SubtitleCacheCodec.encode(entry) }.getOrNull() ?: return
+        repository.put(key, encoded, entry.cachedAtMs)
+        snapshot.snapshot()
+            .filter { it.entityId != key && it.deletedAtMs == null }
+            .sortedByDescending { it.changedAtMs }
+            .drop(maxEntries - 1)
+            .forEach { repository.delete(it.entityId, entry.cachedAtMs) }
+    }
+
+    private companion object {
+        const val DEFAULT_MAX_ENTRIES = 50
+    }
+}
+
 class CachedSubtitleProvider(
     private val upstream: SubtitleProvider,
     private val cache: SubtitleCache,
@@ -250,6 +278,75 @@ object OpenSubtitlesParser {
     }
 
     private const val MAX_CANDIDATES = 50
+}
+
+object SubtitleCacheCodec {
+    fun encode(entry: SubtitleCacheEntry): String {
+        require(entry.result.attribution.isSafeSubtitleCacheText()) {
+            "subtitle attribution is not safe to persist"
+        }
+        val candidates = JSONArray().apply {
+            entry.result.candidates.forEach { candidate ->
+                require(candidate.release.orEmpty().isSafeSubtitleCacheText()) {
+                    "subtitle release is not safe to persist"
+                }
+                require(candidate.format.orEmpty().isSafeSubtitleCacheText()) {
+                    "subtitle format is not safe to persist"
+                }
+                put(JSONObject().apply {
+                    put("fileId", candidate.fileId)
+                    put("language", candidate.language.name)
+                    put("release", candidate.release ?: JSONObject.NULL)
+                    put("format", candidate.format ?: JSONObject.NULL)
+                    put("hearingImpaired", candidate.hearingImpaired)
+                    put("trustedSource", candidate.trustedSource)
+                    put("aiTranslated", candidate.aiTranslated)
+                    put("machineTranslated", candidate.machineTranslated)
+                    put("framesPerSecond", candidate.framesPerSecond ?: JSONObject.NULL)
+                })
+            }
+        }
+        return JSONObject()
+            .put("cachedAtMs", entry.cachedAtMs)
+            .put("attribution", entry.result.attribution)
+            .put("candidates", candidates)
+            .toString()
+    }
+
+    fun decode(text: String): SubtitleCacheEntry? = runCatching {
+        if (text.contains("://")) return null
+        val root = JSONObject(text)
+        val candidatesJson = root.optJSONArray("candidates") ?: return null
+        val candidates = (0 until candidatesJson.length()).mapNotNull { index ->
+            val item = candidatesJson.optJSONObject(index) ?: return@mapNotNull null
+            val language = runCatching {
+                SubtitleLanguage.valueOf(item.getString("language"))
+            }.getOrNull() ?: return@mapNotNull null
+            SubtitleCandidate(
+                fileId = item.getInt("fileId"),
+                language = language,
+                release = item.optString("release").ifBlank { null },
+                format = item.optString("format").ifBlank { null },
+                hearingImpaired = item.optBoolean("hearingImpaired", false),
+                trustedSource = item.optBoolean("trustedSource", false),
+                aiTranslated = item.optBoolean("aiTranslated", false),
+                machineTranslated = item.optBoolean("machineTranslated", false),
+                framesPerSecond = item.optDouble("framesPerSecond", Double.NaN)
+                    .takeIf { it.isFinite() }
+            )
+        }
+        val result = SubtitleSearchResult(
+            candidates = candidates,
+            attribution = root.getString("attribution")
+        ).takeIf { it.candidates.isNotEmpty() } ?: return null
+        SubtitleCacheEntry(
+            result = result,
+            cachedAtMs = root.getLong("cachedAtMs")
+        )
+    }.getOrNull()
+
+    private fun String.isSafeSubtitleCacheText(): Boolean =
+        length <= 256 && !contains("://") && !contains('\r') && !contains('\n')
 }
 
 class OpenSubtitlesTransportException(

@@ -44,7 +44,6 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import com.sundayroom.app.data.CaptionCue
 import com.sundayroom.app.data.CaptionCueTimeline
-import com.sundayroom.app.data.BoundedSubtitleCache
 import com.sundayroom.app.data.CachedSubtitleProvider
 import com.sundayroom.app.data.ConsentAwareSubtitleProvider
 import com.sundayroom.app.data.HttpOpenSubtitlesApiTransport
@@ -107,6 +106,7 @@ import com.sundayroom.app.data.PlaybackTrackPreferences
 import com.sundayroom.app.data.MetadataLookup
 import com.sundayroom.app.data.MetadataQuery
 import com.sundayroom.app.data.RepositoryMetadataCache
+import com.sundayroom.app.data.RepositorySubtitleCache
 import com.sundayroom.app.data.RequestGate
 import com.sundayroom.app.data.XmlTvGuide
 import com.sundayroom.app.data.XmlTvParser
@@ -174,6 +174,9 @@ class MainActivity : Activity() {
     private val localCatalogMetadataRepository by lazy {
         SqliteStringRepository(localStateDatabase, "catalog_metadata")
     }
+    private val localSubtitleCacheRepository by lazy {
+        SqliteStringRepository(localStateDatabase, "subtitle_cache")
+    }
     private val catalogMetadataProvider by lazy {
         CachedCatalogMetadataProvider(
             upstream = TvmazeMetadataProvider(HttpTvmazeApiTransport()),
@@ -231,7 +234,9 @@ class MainActivity : Activity() {
     private var preferredAudioLanguage: String? = null
     private var preferredCaptionLanguage: String? = null
     private var subtitleConsent = SubtitleConsent()
-    private val openSubtitlesCache = BoundedSubtitleCache()
+    private val openSubtitlesCache by lazy {
+        RepositorySubtitleCache(localSubtitleCacheRepository, localSubtitleCacheRepository)
+    }
     private var openSubtitlesSessionKey: CharArray? = null
     private var geminiSessionKey: CharArray? = null
     private val geminiCaptionBudget = SessionCaptionBudget()
