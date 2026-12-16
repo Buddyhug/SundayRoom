@@ -20,6 +20,28 @@ class CompanionDeviceSyncAccessTokenProvider(
     }
 }
 
+class CompanionDeviceSyncTransport<T>(
+    endpoint: AuthenticatedSyncEndpoint<T>,
+    grant: CompanionDeviceGrant
+) : SyncTransport<T> {
+    private val accessTokenProvider = CompanionDeviceSyncAccessTokenProvider(grant)
+    private val delegate = AuthenticatedSyncTransport(endpoint, accessTokenProvider)
+
+    override fun pull(profileId: String, cursor: String?): SyncPage<T> =
+        delegate.pull(profileId, cursor)
+
+    override fun push(
+        profileId: String,
+        changes: List<SyncEntity<T>>,
+        resets: List<HistoryReset>
+    ): SyncPushResult<T> = delegate.push(profileId, changes, resets)
+
+    @Synchronized
+    fun clear() {
+        accessTokenProvider.clear()
+    }
+}
+
 class AuthenticatedSyncTransport<T>(
     private val endpoint: AuthenticatedSyncEndpoint<T>,
     private val accessTokenProvider: SyncAccessTokenProvider
