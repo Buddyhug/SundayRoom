@@ -1,5 +1,25 @@
 package com.sundayroom.app.data
 
+class CompanionDeviceSyncAccessTokenProvider(
+    private val grant: CompanionDeviceGrant
+) : SyncAccessTokenProvider {
+    private var cleared = false
+
+    @Synchronized
+    override fun <T> withAccessToken(block: (CharArray) -> T): T? {
+        if (cleared) return null
+        return grant.withToken(block)
+    }
+
+    @Synchronized
+    fun clear() {
+        if (!cleared) {
+            cleared = true
+            grant.clear()
+        }
+    }
+}
+
 class AuthenticatedSyncTransport<T>(
     private val endpoint: AuthenticatedSyncEndpoint<T>,
     private val accessTokenProvider: SyncAccessTokenProvider

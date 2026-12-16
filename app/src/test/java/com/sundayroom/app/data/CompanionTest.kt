@@ -71,6 +71,31 @@ class CompanionTest {
     }
 
     @Test
+    fun pairingGrantCanAuthorizeSyncAndBeRevokedWithoutPersistingTheToken() {
+        val grant = CompanionDeviceGrant.fromResponse(
+            JSONObject()
+                .put("apiVersion", SUNDAY_ROOM_API_V1)
+                .put("deviceId", "shield-1")
+                .put("householdId", "household-1")
+                .put("deviceToken", "runtime-token")
+                .put("createdAtMs", 100L)
+        )
+        val provider = CompanionDeviceSyncAccessTokenProvider(grant)
+        var requestCopy: CharArray? = null
+
+        val token = provider.withAccessToken {
+            requestCopy = it
+            String(it)
+        }
+
+        assertEquals("runtime-token", token)
+        assertTrue(requestCopy!!.all { it == '\u0000' })
+        provider.clear()
+        assertNull(provider.withAccessToken { "unexpected" })
+        assertFalse(grant.toString().contains("runtime-token"))
+    }
+
+    @Test
     fun pairDevicePostsOnlyPairingMetadataAndValidatesReturnedIdentity() {
         lateinit var connection: RecordingConnection
         val client = CompanionClient(
