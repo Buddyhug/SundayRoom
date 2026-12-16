@@ -1,0 +1,40 @@
+import XCTest
+@testable import SundayRoomTV
+
+final class GuideStateTests: XCTestCase {
+    private let firstURL = URL(string: "https://example.com/first.m3u8")!
+    private let secondURL = URL(string: "https://example.com/second.m3u8")!
+
+    func testSelectingUnassignedChannelPreservesPlayback() {
+        var guide = GuideState.sample
+        guide.assignSelected(firstURL)
+        XCTAssertEqual(guide.playingID, "sample.redzone")
+
+        XCTAssertNil(guide.select("sample.local"))
+        XCTAssertEqual(guide.selectedID, "sample.local")
+        XCTAssertEqual(guide.playingID, "sample.redzone")
+    }
+
+    func testSelectingAssignedChannelIsExplicitTune() {
+        var guide = GuideState.sample
+        guide.assignSelected(firstURL)
+        _ = guide.select("sample.local")
+        guide.assignSelected(secondURL)
+        _ = guide.select("sample.redzone")
+
+        XCTAssertEqual(guide.select("sample.local"), secondURL)
+        XCTAssertEqual(guide.playingID, "sample.local")
+    }
+
+    func testCustomChannelHasNoInventedGuideDataAndCanStop() {
+        var guide = GuideState.sample
+        let id = guide.addChannel(name: "  My channel  ", url: firstURL)
+        XCTAssertNotNil(id)
+        XCTAssertEqual(guide.selectedChannel?.name, "My channel")
+        XCTAssertEqual(guide.selectedChannel?.now, "No guide data")
+        XCTAssertEqual(guide.playingID, id)
+        guide.stop()
+        XCTAssertNil(guide.playingID)
+        XCTAssertEqual(guide.selectedID, id)
+    }
+}

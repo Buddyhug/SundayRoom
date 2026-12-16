@@ -104,7 +104,7 @@ The roadmap uses provider adapters behind versioned interfaces. TMDB and TVmaze 
 | Android mobile | Kotlin/Media3, touch/back navigation, phone/tablet layouts, and optional PiP | Portable models, local repositories, sync contracts, and credential policy |
 | Apple TV | Swift/tvOS, AVFoundation, focus engine, and Siri/App Intents integration | Portable models, local repositories, sync contracts, and credential policy |
 
-The first Apple TV client slice lives in `apple-tv/`. It uses one session-scoped AVPlayer for a user-supplied HTTPS stream and fixture Game Day data. Guide, provider, profile, and sync contracts are still pending.
+The first Apple TV client slice lives in `apple-tv/`. It uses one session-scoped AVPlayer for user-supplied HTTPS streams, fixture Game Day and guide data, and an in-memory channel list. Guide focus does not retune. M3U/XMLTV import, provider, profile, and sync contracts are still pending.
 | Apple mobile | Swift/iOS/iPadOS, AVFoundation, touch/accessibility, and optional Handoff/AirPlay | Portable models, local repositories, sync contracts, and credential policy |
 
 Each target owns its player lifecycle, focus model, caption/audio controls, and package/bundle identity. Cloud connectivity remains optional for playback on every target.

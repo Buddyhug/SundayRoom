@@ -18,52 +18,88 @@ final class GameDayPlayer: ObservableObject {
 
 struct GameDayView: View {
     @StateObject private var playback = GameDayPlayer()
+    @State private var guide = GuideState.sample
     @State private var streamAddress = ""
+    @State private var newChannelName = ""
     @State private var showingPlayer = false
     @State private var errorMessage: String?
+    @FocusState private var focusedChannelID: String?
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 32) {
+            VStack(alignment: .leading, spacing: 22) {
                 Text("GAME DAY")
                     .font(.caption)
                     .foregroundStyle(.green)
-
                 Text("Your matchup starts here")
                     .font(.largeTitle.bold())
 
-                Text("Sample matchup")
-                    .font(.headline)
-                HStack(spacing: 40) {
-                    team("Your team", score: "124.6", color: .green)
-                    Text("VS").font(.title2).foregroundStyle(.secondary)
-                    team("Opponent", score: "119.2", color: .purple)
+                HStack(alignment: .top, spacing: 32) {
+                    matchup
+                    playerCard
                 }
 
-                Text("Scores are sample data. Enter an authorized HTTPS stream to watch live.")
+                Text("LIVE GUIDE · SAMPLE SCHEDULE")
+                    .font(.headline)
+                Text("Move through channels with the remote. Select a channel to tune it. Guide browsing never changes the playing stream.")
                     .foregroundStyle(.secondary)
 
-                TextField("HTTPS stream URL", text: $streamAddress)
-                    .textContentType(.URL)
-                    .autocorrectionDisabled()
-
-                Button("Watch live") {
-                    startPlayback()
+                ScrollView {
+                    VStack(spacing: 12) {
+                        ForEach(guide.channels) { channel in
+                            Button {
+                                select(channel)
+                            } label: {
+                                HStack(spacing: 24) {
+                                    Text(channel.name)
+                                        .font(.title3.bold())
+                                        .frame(width: 230, alignment: .leading)
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text("NOW  \(channel.now)")
+                                        Text("NEXT  \(channel.next)")
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if guide.playingID == channel.id {
+                                        Text("PLAYING").foregroundStyle(.green)
+                                    } else if guide.selectedID == channel.id {
+                                        Text("SELECTED").foregroundStyle(.secondary)
+                                    }
+                                }
+                                .padding(16)
+                            }
+                            .buttonStyle(.bordered)
+                            .focused($focusedChannelID, equals: channel.id)
+                        }
+                    }
                 }
-                .buttonStyle(.borderedProminent)
 
+                HStack(spacing: 16) {
+                    TextField("HTTPS stream URL for selected channel", text: $streamAddress)
+                        .textContentType(.URL)
+                        .autocorrectionDisabled()
+                    Button("Assign and watch") {
+                        assignAndPlay()
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                HStack(spacing: 16) {
+                    TextField("New channel name", text: $newChannelName)
+                    Button("Add channel and watch") {
+                        addAndPlay()
+                    }
+                }
                 if let errorMessage {
-                    Text(errorMessage)
-                        .foregroundStyle(.red)
+                    Text(errorMessage).foregroundStyle(.red)
                 }
-
-                Spacer()
             }
-            .padding(64)
+            .padding(48)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Color(red: 0.06, green: 0.08, blue: 0.10))
             .navigationTitle("Sunday Room")
-            .fullScreenCover(isPresented: $showingPlayer, onDismiss: playback.stop) {
+            .fullScreenCover(isPresented: $showingPlayer, onDismiss: {
+                focusedChannelID = guide.selectedID
+            }) {
                 VStack(spacing: 16) {
                     VideoPlayer(player: playback.player)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -80,6 +116,43 @@ struct GameDayView: View {
         }
     }
 
+    private var matchup: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Sample matchup").font(.headline)
+            HStack(spacing: 24) {
+                team("Your team", score: "124.6", color: .green)
+                Text("VS").foregroundStyle(.secondary)
+                team("Opponent", score: "119.2", color: .purple)
+            }
+            Text("Scores and guide programs are fixtures.")
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var playerCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(guide.playingChannel.map { "Watching \($0.name)" } ?? "No channel playing")
+                .font(.headline)
+            if guide.playingID != nil && !showingPlayer {
+                VideoPlayer(player: playback.player)
+                    .frame(height: 230)
+                HStack {
+                    Button("Expand") { showingPlayer = true }
+                    Button("Stop") {
+                        playback.stop()
+                        guide.stop()
+                    }
+                }
+            } else {
+                Text("Select a channel and assign an authorized HTTPS stream.")
+                    .foregroundStyle(.secondary)
+                    .frame(height: 230)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func team(_ name: String, score: String, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(name).font(.title3)
@@ -87,17 +160,43 @@ struct GameDayView: View {
         }
         .foregroundStyle(color)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(28)
+        .padding(20)
         .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
     }
 
-    private func startPlayback() {
+    private func select(_ channel: GuideChannel) {
+        if let url = guide.select(channel.id) {
+            errorMessage = nil
+            playback.play(url)
+        } else {
+            errorMessage = "Assign an authorized HTTPS stream to \(channel.name) to watch it."
+        }
+    }
+
+    private func assignAndPlay() {
         guard let url = StreamAddress.url(from: streamAddress) else {
             errorMessage = "Enter a valid HTTPS stream URL without credentials in the address."
             return
         }
+        guide.assignSelected(url)
         errorMessage = nil
+        streamAddress = ""
         playback.play(url)
-        showingPlayer = true
+    }
+
+    private func addAndPlay() {
+        guard let url = StreamAddress.url(from: streamAddress) else {
+            errorMessage = "Enter a valid HTTPS stream URL without credentials in the address."
+            return
+        }
+        guard let id = guide.addChannel(name: newChannelName, url: url) else {
+            errorMessage = "Enter a channel name of 1 to 80 characters."
+            return
+        }
+        errorMessage = nil
+        streamAddress = ""
+        newChannelName = ""
+        focusedChannelID = id
+        playback.play(url)
     }
 }
