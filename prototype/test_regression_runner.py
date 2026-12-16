@@ -3,10 +3,22 @@ import os
 import unittest
 from unittest.mock import patch
 
-from RegressionRunner import run_regression
+from RegressionRunner import _run, run_regression
 
 
 class RegressionRunnerTests(unittest.TestCase):
+    def test_failed_tool_reports_only_bounded_tail(self):
+        class Failed:
+            returncode = 1
+            stderr = "line one\nline two\nline three\nline four"
+            stdout = ""
+
+        with patch("RegressionRunner.subprocess.run", return_value=Failed()):
+            report = _run("example", ["example"])
+
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["detail"], "line two line three line four")
+
     def test_local_regression_runner_passes_without_android(self):
         if os.environ.get("SUNDAY_ROOM_REGRESSION") == "1":
             self.skipTest("runner subprocess discovery")
