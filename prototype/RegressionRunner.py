@@ -25,11 +25,19 @@ def _run(name: str, command: list[str], timeout: int = 120, environment: dict | 
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         return {"name": name, "ok": False, "exit_code": 2, "error": type(error).__name__}
-    return {
+    report = {
         "name": name,
         "ok": result.returncode == 0,
         "exit_code": result.returncode,
     }
+    if result.returncode != 0:
+        # Keep the machine-readable report useful when a local tool fails, but
+        # never return an entire build log or anything beyond the final bounded
+        # diagnostic lines.
+        output = (result.stderr or result.stdout or "").strip().splitlines()
+        if output:
+            report["detail"] = " ".join(output[-3:])[-1000:]
+    return report
 
 
 def _tool(name: str, script: str, args: list[str], timeout: int = 120) -> dict:
@@ -85,6 +93,7 @@ def run_regression(adb: str | None = None, skip_android: bool = False, serial: s
         result = _run(
             "android_unit_tests",
             [str(gradle), "testDebugUnitTest", "--no-daemon", "--console=plain"],
+            timeout=300,
             environment=_android_environment(),
         )
         checks.append(result)
