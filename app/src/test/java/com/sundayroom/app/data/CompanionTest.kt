@@ -130,12 +130,53 @@ class CompanionTest {
         grant.clear()
     }
 
+    @Test
+    fun pairedPlaybackUpdateUsesDeviceHeaderWithoutChangingPlayerMetadataContract() {
+        lateinit var connection: RecordingConnection
+        val client = CompanionClient(
+            endpoint = CompanionEndpoint("http://companion.test", "room-token"),
+            connectionFactory = { url ->
+                RecordingConnection(
+                    url,
+                    response = """
+                        {
+                          "version":"fixture",
+                          "playback":{
+                            "channel":"NFL RedZone",
+                            "isPlaying":true,
+                            "positionMs":42000
+                          }
+                        }
+                    """.trimIndent()
+                ).also { connection = it }
+            }
+        )
+        val grant = CompanionDeviceGrant.fromResponse(
+            JSONObject()
+                .put("apiVersion", SUNDAY_ROOM_API_V1)
+                .put("deviceId", "shield-1")
+                .put("householdId", "household-1")
+                .put("deviceToken", "runtime-token")
+                .put("createdAtMs", 100L)
+        )
+
+        val status = client.updatePlayback(
+            CompanionPlaybackState("NFL RedZone", true, 42_000L),
+            grant
+        )
+
+        assertEquals("fixture", status.version)
+        assertEquals("runtime-token", connection.requestProperty("X-SundayRoom-Device"))
+        grant.clear()
+    }
+
     private class RecordingConnection(
         url: URL,
         response: String
     ) : HttpURLConnection(url) {
         private val requestBytes = ByteArrayOutputStream()
         private val responseBytes = response.toByteArray(Charsets.UTF_8)
+        private val requestProperties = mutableMapOf<String, String>()
 
         override fun connect() = Unit
 
@@ -149,6 +190,12 @@ class CompanionTest {
 
         override fun getResponseCode(): Int = 201
 
+        override fun setRequestProperty(key: String, value: String) {
+            requestProperties[key] = value
+        }
+
         fun requestBody(): String = requestBytes.toByteArray().toString(Charsets.UTF_8)
+
+        fun requestProperty(key: String): String? = requestProperties[key]
     }
 }

@@ -86,6 +86,7 @@ class CompanionDeviceGrant private constructor(
         }
     }
 
+    @Synchronized
     fun <T> withToken(block: (CharArray) -> T): T {
         val requestToken = privateToken.copyOf()
         return try {
@@ -95,6 +96,7 @@ class CompanionDeviceGrant private constructor(
         }
     }
 
+    @Synchronized
     fun clear() {
         privateToken.fill('\u0000')
     }
@@ -134,10 +136,24 @@ class CompanionClient(
         )
     }
 
-    fun updatePlayback(state: CompanionPlaybackState): CompanionStatus {
+    fun updatePlayback(state: CompanionPlaybackState): CompanionStatus =
+        updatePlayback(state, deviceToken = null)
+
+    fun updatePlayback(
+        state: CompanionPlaybackState,
+        grant: CompanionDeviceGrant
+    ): CompanionStatus = grant.withToken { token ->
+        updatePlayback(state, deviceToken = token)
+    }
+
+    private fun updatePlayback(
+        state: CompanionPlaybackState,
+        deviceToken: CharArray?
+    ): CompanionStatus {
         val response = request(
             method = "POST",
             requestUrl = endpoint.url("/api/state"),
+            deviceToken = deviceToken,
             body = JSONObject().put(
                 "playback",
                 JSONObject()
@@ -178,13 +194,19 @@ class CompanionClient(
         return grant
     }
 
-    private fun request(method: String, requestUrl: String, body: String? = null): JSONObject {
+    private fun request(
+        method: String,
+        requestUrl: String,
+        deviceToken: CharArray? = null,
+        body: String? = null
+    ): JSONObject {
         val connection = connectionFactory(URL(requestUrl)).apply {
             requestMethod = method
             connectTimeout = 2_000
             readTimeout = 3_000
             setRequestProperty("Accept", "application/json")
             setRequestProperty("User-Agent", "SundayRoom/0.1")
+            deviceToken?.let { setRequestProperty("X-SundayRoom-Device", String(it)) }
             if (body != null) {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")

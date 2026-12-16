@@ -74,6 +74,7 @@ import com.sundayroom.app.data.M3uParser
 import com.sundayroom.app.data.ChannelFilter
 import com.sundayroom.app.data.ChannelOrdering
 import com.sundayroom.app.data.CompanionClient
+import com.sundayroom.app.data.CompanionDeviceGrant
 import com.sundayroom.app.data.CompanionEndpoint
 import com.sundayroom.app.data.CompanionEndpointParser
 import com.sundayroom.app.data.CompanionPlaybackState
@@ -244,6 +245,7 @@ class MainActivity : Activity() {
     private var subtitleRequestId = 0L
     private var subtitleSearchLoading = false
     private var companionEndpoint: CompanionEndpoint? = null
+    private var companionDeviceGrant: CompanionDeviceGrant? = null
     private var bufferProfile = PlaybackBufferProfile.BALANCED
     private var fantasyDataSource: FantasyDataSource = FixtureFantasyDataSource()
     private var fantasySourceLabel = "Sample fixtures"
@@ -4668,11 +4670,10 @@ class MainActivity : Activity() {
             mainHandler.post {
                 if (!companionRequestGate.isCurrent(requestToken)) return@post
                 result.onSuccess { grant ->
-                    var token = ""
-                    grant.withToken { token = String(it) }
-                    grant.clear()
-                    companionStatus.text = "Paired $label · one-time token: $token"
-                    toast("Shield paired · copy the one-time token now")
+                    companionDeviceGrant?.clear()
+                    companionDeviceGrant = grant
+                    companionStatus.text = "Paired $label · runtime token active"
+                    toast("Shield paired · local sync is ready")
                 }.onFailure {
                     companionStatus.text = "Shield pairing unavailable"
                     toast("Could not pair this Shield with the PC companion")
@@ -4692,7 +4693,11 @@ class MainActivity : Activity() {
             )
         }.getOrNull() ?: return
         executeNetwork {
-            runCatching { CompanionClient(endpoint).updatePlayback(state) }
+            runCatching {
+                companionDeviceGrant?.let { grant ->
+                    CompanionClient(endpoint).updatePlayback(state, grant)
+                } ?: CompanionClient(endpoint).updatePlayback(state)
+            }
         }
     }
 
@@ -4940,6 +4945,8 @@ class MainActivity : Activity() {
         mainHandler.removeCallbacks(externalCaptionTicker)
         externalCaptionTickerScheduled = false
         companionRequestGate.begin()
+        companionDeviceGrant?.clear()
+        companionDeviceGrant = null
         mediaDetailsDialog?.dismiss()
         mediaDetailsDialog = null
         clearTmdbSession(updateControls = false)
