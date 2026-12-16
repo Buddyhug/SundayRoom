@@ -591,7 +591,7 @@
           const effective = sourceHealthState(providerId);
           const count = state.channels.filter(row => row.providerId === providerId).length;
           const failoverRank = orderedProviderIds.indexOf(providerId) + 1;
-          return `<div class="source-health-card"><label>${escapeHtml(label)}<select class="source-health-choice" data-provider-id="${escapeHtml(providerId)}">${sourceHealthValues.map(value => `<option value="${value}" ${value === override ? 'selected' : ''}>${sourceHealthLabel(value)}</option>`).join('')}</select></label><small>Failover #${failoverRank} · ${sourceFailoverLabel(effective)} · ${sourceHealthLabel(effective)} · ${count} channel${count === 1 ? '' : 's'}</small></div>`;
+          return `<div class="source-health-card"><label>${escapeHtml(label)}<select class="source-health-choice" aria-label="Health for ${escapeHtml(label)}" data-provider-id="${escapeHtml(providerId)}">${sourceHealthValues.map(value => `<option value="${value}" ${value === override ? 'selected' : ''}>${sourceHealthLabel(value)}</option>`).join('')}</select></label><small>Failover #${failoverRank} · ${sourceFailoverLabel(effective)} · ${sourceHealthLabel(effective)} · ${count} channel${count === 1 ? '' : 's'}</small></div>`;
         }).join('') : '';
         $('sourceHealth').querySelectorAll('.source-health-choice').forEach(select => select.addEventListener('change', event => {
           const providerId = event.target.dataset.providerId;
