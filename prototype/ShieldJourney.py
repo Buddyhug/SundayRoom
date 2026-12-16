@@ -17,8 +17,8 @@ DEVICE_SERIAL = None
 # first entry. Keep the acceptance journey tolerant of that cold-start work.
 GUIDE_TRANSITION_TIMEOUT = 45.0
 LAUNCH_TIMEOUT = 60.0
-UI_DUMP_ATTEMPTS = 6
-UI_DUMP_RETRY_DELAY = 0.4
+UI_DUMP_ATTEMPTS = 10
+UI_DUMP_RETRY_DELAY = 0.5
 
 
 class JourneyError(RuntimeError):
