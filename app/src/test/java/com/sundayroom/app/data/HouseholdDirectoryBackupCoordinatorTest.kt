@@ -162,6 +162,19 @@ class HouseholdDirectoryBackupCoordinatorTest {
         assertNotNull(coordinator.upload("backup-1", grant))
         assertEquals(listOf("backup-1"), coordinator.list("household-1", grant).map { it.artifactId })
         assertNotNull(coordinator.preview("household-1", "backup-1", grant))
+        val restored = coordinator.restore(
+            householdId = "household-1",
+            artifactId = "backup-1",
+            current = HouseholdDirectorySnapshot(
+                householdId = "household-1",
+                profiles = listOf(HouseholdProfile("profile-1", "Current")),
+                devices = emptyList()
+            ),
+            selection = HouseholdDirectoryRestoreSelection(profileIds = setOf("profile-1")),
+            changedAtMs = 110L,
+            grant = grant
+        )
+        assertEquals("Home", restored?.profiles?.single()?.displayName)
         assertTrue(coordinator.delete("household-1", "backup-1", grant))
         assertTrue(endpoint.seenTokens.isNotEmpty())
         assertTrue(endpoint.seenTokens.all { token -> token.all { it == '\u0000' } })
