@@ -7,15 +7,15 @@
   <style>
     :root { color-scheme: dark; --bg:#101412; --panel:#18201a; --panel-2:#222c24; --text:#f4f5ed; --muted:#b6bdb4; --accent:#bff65b; --warn:#ffd36b; --danger:#ff9e9e; }
     * { box-sizing:border-box; }
-    body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui, sans-serif; }
-    header { padding:28px clamp(20px,5vw,72px) 22px; border-bottom:1px solid #314036; }
+    body { margin:0; background:radial-gradient(circle at 12% -10%, #26372a 0, transparent 34%), var(--bg); color:var(--text); font:15px/1.45 system-ui, sans-serif; }
+    header { padding:28px clamp(20px,5vw,72px) 22px; border-bottom:1px solid #314036; background:linear-gradient(135deg, rgba(24,32,26,.96), rgba(16,20,18,.82)); }
     h1 { margin:0; font-size:clamp(26px,4vw,44px); letter-spacing:-.03em; }
     h2 { margin:0 0 10px; font-size:18px; }
     p { margin:6px 0; color:var(--muted); }
     .eyebrow { color:var(--accent); text-transform:uppercase; letter-spacing:.14em; font-size:11px; font-weight:700; }
     main { width:min(1500px, calc(100% - 40px)); margin:22px auto 50px; }
     .grid { display:grid; grid-template-columns:310px 1fr; gap:18px; align-items:start; }
-    .panel { background:var(--panel); border:1px solid #314036; border-radius:14px; padding:18px; }
+    .panel { background:rgba(24,32,26,.94); border:1px solid #314036; border-radius:14px; padding:18px; box-shadow:0 14px 36px rgba(0,0,0,.14); }
     .panel + .panel { margin-top:14px; }
     label { display:block; margin:13px 0 6px; color:var(--muted); font-size:13px; }
     input[type="text"], input[type="file"], select { width:100%; border:1px solid #4a5a4c; background:#0d110e; color:var(--text); border-radius:8px; padding:10px; }
@@ -23,9 +23,12 @@
     textarea { width:100%; min-height:70px; resize:vertical; border:1px solid #4a5a4c; background:#0d110e; color:var(--text); border-radius:8px; padding:10px; font:12px/1.35 ui-monospace, monospace; }
     input[type="file"] { font-size:12px; }
     input[type="checkbox"] { accent-color:var(--accent); transform:scale(1.15); margin-right:8px; }
-    button { border:0; border-radius:8px; background:var(--accent); color:#0d120e; font-weight:750; padding:10px 13px; cursor:pointer; }
+    button { border:0; border-radius:8px; background:var(--accent); color:#0d120e; font-weight:750; padding:10px 13px; cursor:pointer; transition:transform .15s ease, filter .15s ease, background .15s ease; }
     button.secondary { background:var(--panel-2); color:var(--text); border:1px solid #4a5a4c; }
     button:disabled { opacity:.45; cursor:not-allowed; }
+    button:not(:disabled):hover { filter:brightness(1.08); transform:translateY(-1px); }
+    button:not(:disabled):active { transform:translateY(0); }
+    :is(button, input, select, textarea):focus-visible { outline:3px solid var(--warn); outline-offset:2px; }
     .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
     .status { margin-top:14px; color:var(--muted); min-height:22px; }
     .status strong { color:var(--accent); }
@@ -43,6 +46,7 @@
     .table-wrap { overflow:auto; border:1px solid #314036; border-radius:10px; }
     table { width:100%; border-collapse:collapse; min-width:840px; }
     th, td { padding:10px 9px; border-bottom:1px solid #2a352d; text-align:left; vertical-align:top; }
+    tbody tr:hover { background:rgba(191,246,91,.05); }
     th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.08em; position:sticky; top:0; background:var(--panel-2); }
     td small { display:block; color:var(--muted); margin-top:3px; }
     td input[type="text"] { min-width:130px; padding:7px; }
@@ -181,27 +185,27 @@
       </aside>
       <section class="panel">
         <div class="toolbar">
-          <input id="search" type="text" placeholder="Search channels or groups">
-          <select id="group"><option value="">All groups</option></select>
-          <select id="language">
+          <input id="search" type="text" aria-label="Search channels or groups" placeholder="Search channels or groups">
+          <select id="group" aria-label="Filter by group"><option value="">All groups</option></select>
+          <select id="language" aria-label="Filter by language">
             <option value="">All languages</option>
             <option value="english">English</option>
             <option value="spanish">Spanish</option>
             <option value="foreign">Other foreign language</option>
             <option value="unknown">Unknown / review</option>
           </select>
-          <select id="subtitles">
+          <select id="subtitles" aria-label="Filter by caption availability">
             <option value="">All caption availability</option>
             <option value="english">English subtitles</option>
             <option value="none">No English subtitles</option>
           </select>
-          <select id="sort">
+          <select id="sort" aria-label="Sort channels">
             <option value="source">Source order</option>
             <option value="name">Name A–Z</option>
             <option value="group">Group A–Z</option>
             <option value="favorite">Favorites first</option>
           </select>
-          <select id="source"><option value="">All sources</option></select>
+          <select id="source" aria-label="Filter by source"><option value="">All sources</option></select>
         </div>
         <div id="sourceHealth" class="source-health" aria-live="polite"></div>
         <div class="smart-toolbar">
@@ -222,7 +226,7 @@
           <div class="bulk-row"><select id="bulkVisibility"><option value="">Set visibility…</option><option value="show">Show selected</option><option value="hide">Hide selected</option></select><button id="applyBulkVisibility" class="secondary" type="button" disabled>Apply visibility</button></div>
           <div class="bulk-row"><select id="bulkFavorite"><option value="">Set favorite…</option><option value="on">Favorite selected</option><option value="off">Unfavorite selected</option></select><button id="applyBulkFavorite" class="secondary" type="button" disabled>Apply favorite</button></div>
         </div>
-        <div id="count" class="status"></div>
+        <div id="count" class="status" aria-live="polite"></div>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Select</th><th>Channel</th><th>Group</th><th>Guide mapping</th><th>Language</th><th>Overlay</th></tr></thead>
