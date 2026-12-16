@@ -53,6 +53,7 @@ The first contract is `sundayroom.v1`, implemented as pure Kotlin types in `data
 
 - Xtream and provider passwords remain in a platform secure store. The Android implementation uses Android Keystore; the portable interface accepts credentials only in memory and exposes no serialization method.
 - Sync payloads contain provider references and customizations, not passwords, raw authorized stream URLs, or provider session tokens.
+- `UserStateSyncSnapshot` and `UserStateSyncMapper` turn favorites, watchlists, bounded watch progress, channel customizations, and playlist rules into stable-ID `sundayroom.v1` deltas. Removed entries become tombstones; custom logo URLs are excluded and free-text fields are encoded before the safety gate, so this portable slice cannot move provider URLs or credentials into cloud state.
 - The HTTP sync adapter accepts only an HTTP(S) base URL without embedded credentials, sends access tokens only in an in-memory Authorization header, uses bounded timeouts, disables redirects, and exposes status-only transport errors. `SyncPayloadSafety` bounds payloads and rejects URLs plus credential/provider-secret fields before persistence or transport. Request and response bodies are never logged.
 - Cloud storage is for metadata, preferences, playlist source information, rules, backups, and device/profile state. Stream URLs are resolved locally from a secure provider session.
 - Backups must be encrypted before upload and revocable per device. Device removal invalidates its sync token and queued uploads.
