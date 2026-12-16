@@ -263,4 +263,95 @@ class SubtitleTranslationTest {
         assertFalse(result.qualityPassed)
         assertFalse(result.readyForLive)
     }
+
+    @Test
+    fun capabilityGateBlocksUnsupportedLiveLanguageBeforeCallingRuntime() {
+        var calls = 0
+        val capability = LocalCaptionRuntimeCapability(
+            runtimeId = "fixture-whisper",
+            supportedSourceLanguages = setOf(SubtitleLanguage.SPANISH),
+            readyForLive = true,
+            measuredLiveLatencyMs = 400,
+            measuredAtEpochMs = 1_700_000_000_000
+        )
+        val translator = CapabilityGatedLocalCaptionTranslator(
+            capability = capability,
+            delegate = LocalWhisperCaptionTranslator { _, _, _ ->
+                calls += 1
+                listOf("Hello")
+            }
+        )
+        val input = SubtitleTranslationInput(
+            stableContentId = "fixture:unsupported-language",
+            sourceLanguage = SubtitleLanguage.DUTCH,
+            targetLanguage = SubtitleLanguage.ENGLISH,
+            live = true,
+            userOptedIn = true,
+            cues = listOf(CaptionCue(0, 500, "Hallo"))
+        )
+
+        val outcome = translator.translate(input)
+
+        assertTrue(outcome is SubtitleTranslationOutcome.Unavailable)
+        assertFalse((outcome as SubtitleTranslationOutcome.Unavailable).retryable)
+        assertEquals(0, calls)
+    }
+
+    @Test
+    fun capabilityGateAllowsRecordedCuesBeforeLiveReadiness() {
+        val capability = LocalCaptionRuntimeCapability(
+            runtimeId = "fixture-whisper",
+            supportedSourceLanguages = setOf(SubtitleLanguage.SPANISH),
+            readyForLive = false,
+            measuredLiveLatencyMs = 1_700,
+            measuredAtEpochMs = 1_700_000_000_000
+        )
+        val translator = CapabilityGatedLocalCaptionTranslator(
+            capability = capability,
+            delegate = LocalWhisperCaptionTranslator { _, _, _ -> listOf("Hello") }
+        )
+        val base = SubtitleTranslationInput(
+            stableContentId = "fixture:recorded-before-live",
+            sourceLanguage = SubtitleLanguage.SPANISH,
+            targetLanguage = SubtitleLanguage.ENGLISH,
+            live = true,
+            userOptedIn = true,
+            cues = listOf(CaptionCue(0, 500, "Hola"))
+        )
+
+        assertTrue(translator.translate(base) is SubtitleTranslationOutcome.Unavailable)
+        assertTrue(
+            translator.translate(base.copy(live = false)) is SubtitleTranslationOutcome.Translated
+        )
+    }
+
+    @Test
+    fun capabilityCanBeCreatedOnlyFromAggregateBenchmarkState() {
+        val input = SubtitleTranslationInput(
+            stableContentId = "fixture:capability-benchmark",
+            sourceLanguage = SubtitleLanguage.DUTCH,
+            targetLanguage = SubtitleLanguage.ENGLISH,
+            live = true,
+            userOptedIn = true,
+            cues = listOf(CaptionCue(0, 500, "Hallo"))
+        )
+        val benchmark = LocalCaptionBenchmark.run(
+            caseId = "fixture:dutch-live",
+            input = input,
+            engine = LocalWhisperCaptionTranslator { _, _, _ -> listOf("Hello") },
+            referenceTexts = listOf("Hello"),
+            clockNs = { 0L }
+        )
+
+        val capability = LocalCaptionRuntimeCapability.fromBenchmark(
+            runtimeId = "fixture-whisper",
+            sourceLanguage = SubtitleLanguage.DUTCH,
+            benchmark = benchmark,
+            measuredAtEpochMs = 1_700_000_000_000
+        )
+
+        assertTrue(capability.readyForLive)
+        assertEquals(SubtitleLanguage.DUTCH, capability.supportedSourceLanguages.single())
+        assertEquals(0L, capability.measuredLiveLatencyMs)
+    }
 }

@@ -31,6 +31,67 @@ data class CaptionBenchmarkResult(
     val readyForLive: Boolean
 )
 
+data class LocalCaptionRuntimeCapability(
+    val runtimeId: String,
+    val supportedSourceLanguages: Set<SubtitleLanguage>,
+    val readyForLive: Boolean,
+    val measuredLiveLatencyMs: Long,
+    val measuredAtEpochMs: Long
+) {
+    init {
+        require(runtimeId.isNotBlank() && runtimeId.length <= 128) {
+            "runtime ID is out of bounds"
+        }
+        require(!runtimeId.contains("://")) { "runtime ID must not be a URL" }
+        require(supportedSourceLanguages.isNotEmpty()) {
+            "at least one source language is required"
+        }
+        require(measuredLiveLatencyMs >= 0L) { "measured latency must not be negative" }
+        require(measuredAtEpochMs >= 0L) { "measurement time must not be negative" }
+    }
+
+    fun supports(input: SubtitleTranslationInput): Boolean =
+        input.provider == SubtitleTranslationProvider.LOCAL_WHISPER &&
+            input.targetLanguage == SubtitleLanguage.ENGLISH &&
+            input.sourceLanguage in supportedSourceLanguages &&
+            (!input.live || readyForLive)
+
+    companion object {
+        fun fromBenchmark(
+            runtimeId: String,
+            sourceLanguage: SubtitleLanguage,
+            benchmark: CaptionBenchmarkResult,
+            measuredAtEpochMs: Long
+        ): LocalCaptionRuntimeCapability = LocalCaptionRuntimeCapability(
+            runtimeId = runtimeId,
+            supportedSourceLanguages = setOf(sourceLanguage),
+            readyForLive = benchmark.readyForLive,
+            measuredLiveLatencyMs = benchmark.elapsedMs,
+            measuredAtEpochMs = measuredAtEpochMs
+        )
+    }
+}
+
+class CapabilityGatedLocalCaptionTranslator(
+    private val capability: LocalCaptionRuntimeCapability,
+    private val delegate: SubtitleTranslationEngine
+) : SubtitleTranslationEngine {
+    override fun translate(input: SubtitleTranslationInput): SubtitleTranslationOutcome {
+        if (input.provider != SubtitleTranslationProvider.LOCAL_WHISPER) {
+            return SubtitleTranslationOutcome.Rejected(
+                "local runtime capability requires the local provider"
+            )
+        }
+        if (!capability.supports(input)) {
+            return SubtitleTranslationOutcome.Unavailable(
+                "local runtime is not ready for this caption request",
+                retryable = false
+            )
+        }
+        return delegate.translate(input)
+    }
+}
+
 object LocalCaptionBenchmark {
     fun run(
         caseId: String,
