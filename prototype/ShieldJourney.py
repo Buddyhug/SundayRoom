@@ -83,6 +83,21 @@ def _focused(nodes: list[dict[str, str]]) -> dict[str, str] | None:
     return next((node for node in nodes if node["focused"] == "true"), None)
 
 
+def _has_resource(nodes: list[dict[str, str]], resource_suffix: str) -> bool:
+    return any(node["resource_id"].endswith(resource_suffix) for node in nodes)
+
+
+def _guide_action_focused(nodes: list[dict[str, str]]) -> bool:
+    focused = _focused(nodes)
+    return bool(
+        focused
+        and (
+            focused["resource_id"].endswith("shield_open_live_guide")
+            or focused["text"] == "Open Live Guide"
+        )
+    )
+
+
 def _player_focus(nodes: list[dict[str, str]]) -> bool:
     node = _focused(nodes)
     return bool(node and node["clickable"] == "true" and not node["text"] and not node["resource_id"])
@@ -136,18 +151,18 @@ def _expand(adb: str) -> list[dict[str, str]]:
     expanded = _wait_for(adb, lambda nodes: _has(nodes, "BirdsFlyHigh"))
     # Repeated cold starts can leave focus on the card rather than the first
     # expanded-sidebar action even though expansion itself has completed.
-    if (_focused(expanded) or {}).get("text") != "Open Live Guide":
+    if not _guide_action_focused(expanded):
         _press(adb, "KEYCODE_DPAD_RIGHT", delay=0.25)
     return _wait_for(
         adb,
-        lambda nodes: (_focused(nodes) or {}).get("text") == "Open Live Guide",
+        _guide_action_focused,
         timeout=GUIDE_TRANSITION_TIMEOUT,
     )
 
 
 def _open_guide(adb: str) -> list[dict[str, str]]:
     current = _nodes(adb)
-    if (_focused(current) or {}).get("text") == "Open Live Guide":
+    if _guide_action_focused(current):
         _press(adb, "KEYCODE_ENTER")
         return _wait_for(
             adb,
@@ -156,7 +171,7 @@ def _open_guide(adb: str) -> list[dict[str, str]]:
         )
     for _ in range(4):
         _press(adb, "KEYCODE_DPAD_DOWN")
-        if (_focused(_nodes(adb)) or {}).get("text") != "Open Live Guide":
+        if not _guide_action_focused(_nodes(adb)):
             continue
         for select_key in ("KEYCODE_DPAD_CENTER", "KEYCODE_ENTER"):
             _press(adb, select_key)
@@ -172,7 +187,7 @@ def _open_guide(adb: str) -> list[dict[str, str]]:
     _press(adb, "KEYCODE_BACK")
     _wait_for(adb, lambda nodes: _has(nodes, "Game Day") and _player_focus(nodes))
     _press(adb, "KEYCODE_DPAD_RIGHT")
-    _wait_for(adb, lambda nodes: (_focused(nodes) or {}).get("text") == "Open Live Guide")
+    _wait_for(adb, _guide_action_focused)
     _press(adb, "KEYCODE_ENTER")
     return _wait_for(adb, lambda nodes: _has(nodes, "CHANNEL-BY-TIME"))
 
@@ -259,13 +274,13 @@ def run_journey(adb: str, cycles: int = 5, serial: str | None = None) -> dict:
             expanded_return = _wait_for(
                 adb,
                 lambda current: _has(current, "Broadcast expanded")
-                and (_focused(current) or {}).get("text") == "Open Live Guide",
+                and _guide_action_focused(current),
             )
             checks.append(
                 {
                     "name": f"cycle_{cycle}_guide_back_restores_expanded_focus",
                     "ok": _has(expanded_return, "Broadcast expanded")
-                    and (_focused(expanded_return) or {}).get("text") == "Open Live Guide",
+                    and _guide_action_focused(expanded_return),
                 }
             )
             phase = f"cycle_{cycle}_back_to_card"
@@ -280,7 +295,8 @@ def run_journey(adb: str, cycles: int = 5, serial: str | None = None) -> dict:
             checks.append(
                 {
                     "name": f"cycle_{cycle}_player_surface_present",
-                    "ok": any(node["resource_id"] == "com.sundayroom.app:id/exo_content_frame" for node in card),
+                    "ok": _has_resource(card, "shield_broadcast_surface")
+                    or _has_resource(card, "exo_content_frame"),
                 }
             )
             if not select_ok:
