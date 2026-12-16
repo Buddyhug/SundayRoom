@@ -165,10 +165,13 @@ struct GameDayView: View {
     }
 
     private func select(_ channel: GuideChannel) {
-        if let url = guide.select(channel.id) {
+        switch guide.select(channel.id) {
+        case .tune(let url):
             errorMessage = nil
             playback.play(url)
-        } else {
+        case .alreadyPlaying:
+            errorMessage = nil
+        case .unavailable:
             errorMessage = "Assign an authorized HTTPS stream to \(channel.name) to watch it."
         }
     }

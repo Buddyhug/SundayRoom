@@ -10,7 +10,7 @@ final class GuideStateTests: XCTestCase {
         guide.assignSelected(firstURL)
         XCTAssertEqual(guide.playingID, "sample.redzone")
 
-        XCTAssertNil(guide.select("sample.local"))
+        XCTAssertEqual(guide.select("sample.local"), .unavailable)
         XCTAssertEqual(guide.selectedID, "sample.local")
         XCTAssertEqual(guide.playingID, "sample.redzone")
     }
@@ -22,8 +22,16 @@ final class GuideStateTests: XCTestCase {
         guide.assignSelected(secondURL)
         _ = guide.select("sample.redzone")
 
-        XCTAssertEqual(guide.select("sample.local"), secondURL)
+        XCTAssertEqual(guide.select("sample.local"), .tune(secondURL))
         XCTAssertEqual(guide.playingID, "sample.local")
+    }
+
+    func testReselectingPlayingChannelDoesNotRetune() {
+        var guide = GuideState.sample
+        guide.assignSelected(firstURL)
+
+        XCTAssertEqual(guide.select("sample.redzone"), .alreadyPlaying)
+        XCTAssertEqual(guide.playingID, "sample.redzone")
     }
 
     func testCustomChannelHasNoInventedGuideDataAndCanStop() {

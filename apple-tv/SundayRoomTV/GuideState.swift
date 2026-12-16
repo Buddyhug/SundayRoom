@@ -8,6 +8,12 @@ struct GuideChannel: Identifiable, Equatable {
     var streamURL: URL?
 }
 
+enum GuideSelection: Equatable {
+    case unavailable
+    case alreadyPlaying
+    case tune(URL)
+}
+
 struct GuideState {
     var channels: [GuideChannel]
     var selectedID: String
@@ -30,12 +36,13 @@ struct GuideState {
         channels.first { $0.id == playingID }
     }
 
-    mutating func select(_ id: String) -> URL? {
-        guard let channel = channels.first(where: { $0.id == id }) else { return nil }
+    mutating func select(_ id: String) -> GuideSelection {
+        guard let channel = channels.first(where: { $0.id == id }) else { return .unavailable }
         selectedID = id
-        guard let url = channel.streamURL else { return nil }
+        guard let url = channel.streamURL else { return .unavailable }
+        if playingID == id { return .alreadyPlaying }
         playingID = id
-        return url
+        return .tune(url)
     }
 
     mutating func assignSelected(_ url: URL) {
