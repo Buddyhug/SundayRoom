@@ -213,12 +213,15 @@ def run_journey(adb: str, cycles: int = 5, serial: str | None = None) -> dict:
     global DEVICE_SERIAL
     DEVICE_SERIAL = serial
     checks = []
+    phase = "launch"
     try:
         nodes = _launch(adb)
         checks.append({"name": "launch_game_day", "ok": _has(nodes, "Game Day") and _has(nodes, "Saquon Dis")})
         for cycle in range(1, cycles + 1):
+            phase = f"cycle_{cycle}_launch"
             if cycle > 1:
                 _launch(adb)
+            phase = f"cycle_{cycle}_expand"
             expanded = _expand(adb)
             checks.append(
                 {
@@ -228,10 +231,13 @@ def run_journey(adb: str, cycles: int = 5, serial: str | None = None) -> dict:
                     and _has(expanded, "BirdsFlyHigh"),
                 }
             )
-            guide = _open_guide(adb)
+            phase = f"cycle_{cycle}_open_guide"
+            _open_guide(adb)
+            phase = f"cycle_{cycle}_browse_and_select"
             browse_ok, select_ok = _browse_and_select(adb)
             checks.append({"name": f"cycle_{cycle}_guide_browse_no_retune", "ok": browse_ok})
             checks.append({"name": f"cycle_{cycle}_guide_select", "ok": select_ok})
+            phase = f"cycle_{cycle}_back_to_expanded"
             _press(adb, "KEYCODE_BACK")
             expanded_return = _wait_for(
                 adb,
@@ -245,6 +251,7 @@ def run_journey(adb: str, cycles: int = 5, serial: str | None = None) -> dict:
                     and (_focused(expanded_return) or {}).get("text") == "Open Live Guide",
                 }
             )
+            phase = f"cycle_{cycle}_back_to_card"
             _press(adb, "KEYCODE_BACK")
             card = _wait_for(adb, lambda current: _has(current, "Game Day") and _player_focus(current))
             checks.append(
@@ -268,7 +275,11 @@ def run_journey(adb: str, cycles: int = 5, serial: str | None = None) -> dict:
             "ok": False,
             "cycles": cycles,
             "checks": checks,
-            "error": type(error).__name__ if not isinstance(error, JourneyError) else str(error),
+            "error": (
+                f"{phase}:{error}"
+                if isinstance(error, JourneyError)
+                else f"{phase}:{type(error).__name__}"
+            ),
             "redacted": True,
         }
 
