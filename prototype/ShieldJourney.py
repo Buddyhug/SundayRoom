@@ -13,6 +13,10 @@ from pathlib import Path
 PACKAGE = "com.sundayroom.app"
 REMOTE_XML = "/sdcard/sunday_room_journey.xml"
 DEVICE_SERIAL = None
+GUIDE_TRANSITION_TIMEOUT = 20.0
+LAUNCH_TIMEOUT = 60.0
+UI_DUMP_ATTEMPTS = 6
+UI_DUMP_RETRY_DELAY = 0.4
 
 
 class JourneyError(RuntimeError):
@@ -36,14 +40,14 @@ def _run(adb: str, args: list[str], timeout: int = 20) -> subprocess.CompletedPr
 def _nodes(adb: str) -> list[dict[str, str]]:
     read = None
     dump = None
-    for _ in range(3):
+    for _ in range(UI_DUMP_ATTEMPTS):
         _run(adb, ["shell", "rm", "-f", REMOTE_XML], timeout=10)
         dump = _run(adb, ["shell", "uiautomator", "dump", REMOTE_XML])
         candidate = _run(adb, ["shell", "cat", REMOTE_XML])
         if candidate.returncode == 0 and candidate.stdout.strip():
             read = candidate
             break
-        time.sleep(0.2)
+        time.sleep(UI_DUMP_RETRY_DELAY)
     if read is None:
         raise JourneyError("ui_dump_failed" if dump and dump.returncode != 0 else "ui_read_failed")
     try:
@@ -103,10 +107,14 @@ def _launch(adb: str) -> list[dict[str, str]]:
     if _run(adb, ["get-state"], timeout=10).stdout.strip() != "device":
         raise JourneyError("shield_not_ready")
     _run(adb, ["shell", "am", "force-stop", PACKAGE], timeout=10)
-    launched = _run(adb, ["shell", "monkey", "-p", PACKAGE, "1"], timeout=15)
+    launched = _run(adb, ["shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity"], timeout=15)
     if launched.returncode != 0:
         raise JourneyError("app_launch_failed")
-    return _wait_for(adb, lambda nodes: _has(nodes, "Game Day") and _has(nodes, "Saquon Dis"))
+    return _wait_for(
+        adb,
+        lambda nodes: _has(nodes, "Game Day") and _has(nodes, "Saquon Dis"),
+        timeout=LAUNCH_TIMEOUT,
+    )
 
 
 def _expand(adb: str) -> list[dict[str, str]]:
@@ -118,7 +126,7 @@ def _expand(adb: str) -> list[dict[str, str]]:
     return _wait_for(
         adb,
         lambda nodes: (_focused(nodes) or {}).get("text") == "Open Live Guide",
-        timeout=8,
+        timeout=GUIDE_TRANSITION_TIMEOUT,
     )
 
 
@@ -126,7 +134,11 @@ def _open_guide(adb: str) -> list[dict[str, str]]:
     current = _nodes(adb)
     if (_focused(current) or {}).get("text") == "Open Live Guide":
         _press(adb, "KEYCODE_ENTER")
-        return _wait_for(adb, lambda nodes: _has(nodes, "CHANNEL-BY-TIME"), timeout=8)
+        return _wait_for(
+            adb,
+            lambda nodes: _has(nodes, "CHANNEL-BY-TIME"),
+            timeout=GUIDE_TRANSITION_TIMEOUT,
+        )
     for _ in range(4):
         _press(adb, "KEYCODE_DPAD_DOWN")
         if (_focused(_nodes(adb)) or {}).get("text") != "Open Live Guide":
@@ -134,7 +146,11 @@ def _open_guide(adb: str) -> list[dict[str, str]]:
         for select_key in ("KEYCODE_DPAD_CENTER", "KEYCODE_ENTER"):
             _press(adb, select_key)
             try:
-                return _wait_for(adb, lambda nodes: _has(nodes, "CHANNEL-BY-TIME"), timeout=8)
+                return _wait_for(
+                    adb,
+                    lambda nodes: _has(nodes, "CHANNEL-BY-TIME"),
+                    timeout=GUIDE_TRANSITION_TIMEOUT,
+                )
             except JourneyError:
                 continue
         break
@@ -180,7 +196,11 @@ def _browse_and_select(adb: str) -> tuple[bool, bool]:
                 )
                 if provider_prompt:
                     _press(adb, "KEYCODE_BACK")
-                    _wait_for(adb, lambda current: _has(current, "CHANNEL-BY-TIME"), timeout=8)
+                    _wait_for(
+                        adb,
+                        lambda current: _has(current, "CHANNEL-BY-TIME"),
+                        timeout=GUIDE_TRANSITION_TIMEOUT,
+                    )
                 break
     return browse_seen, selected
 

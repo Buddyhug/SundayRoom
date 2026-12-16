@@ -2471,12 +2471,23 @@ class MainActivity : Activity() {
             }
             Screen.EXPANDED -> {
                 attachPlayer(expandedVideoSlot, expanded = true)
-                expandedFocusView?.post { expandedFocusView?.requestFocus() }
+                scheduleExpandedFocus()
             }
             Screen.MEDIA_PLAYER -> {
                 attachPlayer(mediaPlayerSlot, expanded = true)
                 mediaPlayerScreen.post { mediaPlayerScreen.requestFocus() }
             }
+        }
+    }
+
+    private fun scheduleExpandedFocus() {
+        val target = expandedFocusView ?: return
+        listOf(0L, 250L, 750L).forEach { delayMs ->
+            mainHandler.postDelayed({
+                if (screen == Screen.EXPANDED && target.isShown && !target.hasFocus()) {
+                    target.requestFocus()
+                }
+            }, delayMs)
         }
     }
 
