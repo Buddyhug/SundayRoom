@@ -13,7 +13,9 @@ from pathlib import Path
 PACKAGE = "com.sundayroom.app"
 REMOTE_XML = "/sdcard/sunday_room_journey.xml"
 DEVICE_SERIAL = None
-GUIDE_TRANSITION_TIMEOUT = 20.0
+# The guide can now initialize provider, subtitle, and playback metadata on
+# first entry. Keep the acceptance journey tolerant of that cold-start work.
+GUIDE_TRANSITION_TIMEOUT = 45.0
 LAUNCH_TIMEOUT = 60.0
 UI_DUMP_ATTEMPTS = 6
 UI_DUMP_RETRY_DELAY = 0.4
