@@ -2684,6 +2684,20 @@ class MainActivity : Activity() {
         }
         content.addView(label(recapExplanation, 13f, mutedColor, false))
         content.addView(space(12))
+        if (recap.playerAttributions.isNotEmpty()) {
+            content.addView(label("EXPLICIT PLAYER ATTRIBUTION", 10f, mutedColor, true))
+            recap.playerAttributions.take(6).forEach { attribution ->
+                content.addView(
+                    label(
+                        "${attribution.playerName} · ${scoreLabel(attribution.fantasyImpactPoints)} points across ${attribution.eventCount} event${if (attribution.eventCount == 1) "" else "s"}",
+                        13f,
+                        warmColor,
+                        true
+                    )
+                )
+            }
+            content.addView(space(12))
+        }
 
         content.addView(label("SPOILER MODE", 10f, mutedColor, true))
         content.addView(label(recapMode.description, 12f, mutedColor, false))

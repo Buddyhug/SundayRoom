@@ -84,8 +84,46 @@ data class FantasyRecap(
     val status: FantasyDataStatus,
     val sourceLabel: String,
     val updatedLabel: String,
-    val plays: List<FantasyPlayRecap>
+    val plays: List<FantasyPlayRecap>,
+    val playerAttributions: List<FantasyPlayerAttribution> = emptyList()
 )
+
+data class FantasyPlayerAttribution(
+    val playerId: String,
+    val playerName: String,
+    val eventCount: Int,
+    val fantasyImpactPoints: Double
+)
+
+object FantasyPlayEventAttribution {
+    /**
+     * Summarizes only explicit event records. Matchup totals are deliberately
+     * never used to infer a play or a player's event-level score.
+     */
+    fun summarize(events: List<FantasyEventRecord>): List<FantasyPlayerAttribution> {
+        val seenEventIds = mutableSetOf<String>()
+        return events
+            .asSequence()
+            .filter { event ->
+                val eventId = event.eventId
+                val playerId = event.playerId
+                eventId != null && eventId.isNotBlank() && seenEventIds.add(eventId) &&
+                    playerId != null && playerId.isNotBlank() &&
+                    event.fantasyImpactPoints?.isFinite() == true
+            }
+            .groupBy { event -> event.playerId!! }
+            .map { (playerId, playerEvents) ->
+                FantasyPlayerAttribution(
+                    playerId = playerId,
+                    playerName = playerEvents.first().playerName,
+                    eventCount = playerEvents.size,
+                    fantasyImpactPoints = playerEvents.sumOf { it.fantasyImpactPoints!! }
+                )
+            }
+            .sortedWith(compareByDescending<FantasyPlayerAttribution> { it.fantasyImpactPoints }.thenBy { it.playerName })
+            .toList()
+    }
+}
 
 interface FantasyRecapAdapter {
     fun adapt(
@@ -106,6 +144,7 @@ class PlayerLinkedFantasyRecapAdapter : FantasyRecapAdapter {
         status = status,
         sourceLabel = sourceLabel,
         updatedLabel = updatedLabel,
+        playerAttributions = FantasyPlayEventAttribution.summarize(events),
         plays = events.map { event ->
             FantasyPlayRecap(
                 periodLabel = event.periodLabel,
@@ -302,6 +341,8 @@ object FantasyFixtures {
         updatedLabel = "Fixture update · 12:14 PM",
         events = listOf(
             FantasyEventRecord(
+                eventId = "fixture-event-devonta-touchdown",
+                playerId = "fixture-devonta-smith",
                 periodLabel = "1st quarter",
                 clockLabel = "08:42",
                 headline = "DeVonta Smith catches an 18-yard touchdown",
@@ -309,9 +350,12 @@ object FantasyFixtures {
                 playerName = "DeVonta Smith",
                 team = FantasyRecapTeam.MY_TEAM,
                 fantasyImpactLabel = "+8.80 sample points",
-                state = FantasyPlayState.FINAL
+                state = FantasyPlayState.FINAL,
+                fantasyImpactPoints = 8.80
             ),
             FantasyEventRecord(
+                eventId = "fixture-event-saquon-run",
+                playerId = "fixture-saquon-barkley",
                 periodLabel = "2nd quarter",
                 clockLabel = "02:11",
                 headline = "Saquon Barkley breaks a 22-yard run",
@@ -319,9 +363,12 @@ object FantasyFixtures {
                 playerName = "Saquon Barkley",
                 team = FantasyRecapTeam.OPPONENT,
                 fantasyImpactLabel = "+2.20 sample points",
-                state = FantasyPlayState.FINAL
+                state = FantasyPlayState.FINAL,
+                fantasyImpactPoints = 2.20
             ),
             FantasyEventRecord(
+                eventId = "fixture-event-joe-interception",
+                playerId = "fixture-joe-burrow",
                 periodLabel = "3rd quarter",
                 clockLabel = "11:36",
                 headline = "Joe Burrow throws an interception",
@@ -329,9 +376,12 @@ object FantasyFixtures {
                 playerName = "Joe Burrow",
                 team = FantasyRecapTeam.MY_TEAM,
                 fantasyImpactLabel = "-2.00 sample points",
-                state = FantasyPlayState.FINAL
+                state = FantasyPlayState.FINAL,
+                fantasyImpactPoints = -2.00
             ),
             FantasyEventRecord(
+                eventId = "fixture-event-jalen-scramble",
+                playerId = "fixture-jalen-hurts",
                 periodLabel = "4th quarter",
                 clockLabel = "04:18",
                 headline = "Jalen Hurts scrambles for 9 yards",
@@ -339,7 +389,8 @@ object FantasyFixtures {
                 playerName = "Jalen Hurts",
                 team = FantasyRecapTeam.OPPONENT,
                 fantasyImpactLabel = "+0.90 sample points",
-                state = FantasyPlayState.ACTIVE
+                state = FantasyPlayState.ACTIVE,
+                fantasyImpactPoints = 0.90
             )
         )
     )

@@ -62,6 +62,64 @@ class FantasyTest {
     }
 
     @Test
+    fun attributionUsesOnlyExplicitUniquePlayerLinkedEvents() {
+        val events = listOf(
+            FantasyEventRecord(
+                periodLabel = "1st quarter",
+                clockLabel = "10:00",
+                headline = "Player One scores",
+                detail = "Explicit event.",
+                playerName = "Player One",
+                team = FantasyRecapTeam.MY_TEAM,
+                fantasyImpactLabel = "+6.00",
+                state = FantasyPlayState.FINAL,
+                eventId = "event-1",
+                playerId = "player-1",
+                fantasyImpactPoints = 6.0
+            ),
+            FantasyEventRecord(
+                periodLabel = "1st quarter",
+                clockLabel = "09:00",
+                headline = "Duplicate delivery",
+                detail = "Same event ID must not double count.",
+                playerName = "Player One",
+                team = FantasyRecapTeam.MY_TEAM,
+                fantasyImpactLabel = "+6.00",
+                state = FantasyPlayState.FINAL,
+                eventId = "event-1",
+                playerId = "player-1",
+                fantasyImpactPoints = 6.0
+            ),
+            FantasyEventRecord(
+                periodLabel = "1st quarter",
+                clockLabel = "08:00",
+                headline = "Unlinked total",
+                detail = "No player ID means no attribution.",
+                playerName = "Unknown",
+                team = FantasyRecapTeam.MY_TEAM,
+                fantasyImpactLabel = "+99.00",
+                state = FantasyPlayState.FINAL,
+                fantasyImpactPoints = 99.0
+            )
+        )
+
+        val attribution = FantasyPlayEventAttribution.summarize(events).single()
+
+        assertEquals("player-1", attribution.playerId)
+        assertEquals(1, attribution.eventCount)
+        assertEquals(6.0, attribution.fantasyImpactPoints, 0.0)
+    }
+
+    @Test
+    fun fixtureRecapExposesExplicitAttributionWithoutInferringTotals() {
+        val recap = FixtureFantasyDataSource().currentRecap()
+
+        assertEquals(4, recap.playerAttributions.size)
+        assertEquals("DeVonta Smith", recap.playerAttributions.first().playerName)
+        assertEquals(8.80, recap.playerAttributions.first().fantasyImpactPoints, 0.0)
+    }
+
+    @Test
     fun fallbackUsesSampleDataWhenPrimarySourceFails() {
         val fallback = FixtureFantasyDataSource()
         val primary = object : FantasyDataSource {
