@@ -1,6 +1,8 @@
 """Run redacted encrypted-backup fixture checks without contacting a cloud."""
 import argparse
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from Start_Sunday_Room import CompanionStore, COMPANION_API_VERSION
 
@@ -47,6 +49,21 @@ def run_suite():
         len(retained_store.list_backups('household-retention', now_ms=21)) == 20
         and retained_store.get_backup('household-retention', 'backup-1', now_ms=21) is None,
     ))
+
+    with TemporaryDirectory() as directory:
+        persisted = CompanionStore(Path(directory) / 'companion-state.json')
+        for household_id in ('household-a', 'household-b'):
+            for timestamp in range(1, 21):
+                persisted.put_backup(
+                    _artifact(f'{household_id}-{timestamp}', household_id, timestamp),
+                    now_ms=timestamp,
+                )
+        restarted = CompanionStore(Path(directory) / 'companion-state.json')
+        checks.append(_check(
+            'per_household_retention_survives_restart',
+            len(restarted.list_backups('household-a', now_ms=20)) == 20
+            and len(restarted.list_backups('household-b', now_ms=20)) == 20,
+        ))
 
     expiry_store = CompanionStore()
     expiry_store.put_backup(

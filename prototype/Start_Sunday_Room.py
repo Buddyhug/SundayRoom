@@ -46,6 +46,8 @@ EXPORT_PAIRS = {
 MAX_EXPORT_CONTENT_BYTES = 8 * 1024 * 1024
 MAX_EXPORT_BODY_BYTES = MAX_EXPORT_CONTENT_BYTES + 16 * 1024
 MAX_BACKUPS = 20
+MAX_BACKUP_HOUSEHOLDS = 32
+MAX_BACKUP_RECORDS = MAX_BACKUPS * MAX_BACKUP_HOUSEHOLDS
 MAX_BACKUP_ENVELOPE_BYTES = (512 * 1024 + 16) * 2
 MAX_BACKUP_BODY_BYTES = MAX_BACKUP_ENVELOPE_BYTES + 4 * 1024
 EXPORT_URL_KEYS = {
@@ -417,10 +419,11 @@ def validate_backup_envelope(envelope, scope):
 
 
 def validate_backups(items):
-    if not isinstance(items, list) or len(items) > MAX_BACKUPS:
+    if not isinstance(items, list) or len(items) > MAX_BACKUP_RECORDS:
         raise ValueError()
     normalized = []
     seen = set()
+    households = set()
     for item in items:
         if not isinstance(item, dict) or item.get('apiVersion') != COMPANION_API_VERSION:
             raise ValueError()
@@ -441,6 +444,9 @@ def validate_backups(items):
         if key in seen:
             raise ValueError()
         seen.add(key)
+        households.add(household_id)
+        if len(households) > MAX_BACKUP_HOUSEHOLDS:
+            raise ValueError()
         normalized.append({
             'apiVersion': COMPANION_API_VERSION,
             'artifactId': artifact_id,
