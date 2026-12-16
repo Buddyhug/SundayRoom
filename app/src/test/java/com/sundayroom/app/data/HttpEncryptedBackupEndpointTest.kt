@@ -101,6 +101,15 @@ class HttpEncryptedBackupEndpointTest {
         assertTrue(runCatching {
             endpoint.list("household://secret", "fixture-token".toCharArray())
         }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching {
+            endpoint.list("household?escape", "fixture-token".toCharArray())
+        }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching {
+            endpoint.get("household-1", "backup/escape", "fixture-token".toCharArray())
+        }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching {
+            endpoint.put(artifact().copy(artifactId = "backup/escape"), "fixture-token".toCharArray())
+        }.exceptionOrNull() is IllegalArgumentException)
     }
 
     private fun endpoint(

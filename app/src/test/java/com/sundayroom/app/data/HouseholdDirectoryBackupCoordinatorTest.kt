@@ -118,6 +118,7 @@ class HouseholdDirectoryBackupCoordinatorTest {
         val endpoint = UnsafeEndpoint(stored)
         val coordinator = HouseholdDirectoryBackupCoordinator(localStore, endpoint) { 30L }
 
+        assertTrue(coordinator.list("household-2", "fixture-token".toCharArray()).isEmpty())
         assertNull(coordinator.preview("household-2", "backup-1", "fixture-token".toCharArray()))
         assertNull(
             coordinator.restore(

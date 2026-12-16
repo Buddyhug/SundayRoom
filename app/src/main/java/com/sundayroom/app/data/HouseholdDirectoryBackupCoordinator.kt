@@ -11,7 +11,9 @@ class HouseholdDirectoryBackupCoordinator(
     private val nowMs: () -> Long = { System.currentTimeMillis() }
 ) {
     fun list(householdId: String, accessToken: CharArray): List<EncryptedBackupMetadata> =
-        endpoint.list(householdId, accessToken)
+        endpoint.list(householdId, accessToken).filter { metadata ->
+            metadata.householdId == householdId
+        }
 
     fun upload(
         artifactId: String,

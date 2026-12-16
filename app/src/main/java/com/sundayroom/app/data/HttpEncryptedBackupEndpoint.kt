@@ -57,15 +57,19 @@ class HttpEncryptedBackupEndpoint(
     override fun put(
         artifact: EncryptedBackupArtifact,
         accessToken: CharArray
-    ): EncryptedBackupMetadata = request(
-        method = "POST",
-        path = "/api/v1/backups",
-        accessToken = accessToken,
-        body = encodeArtifact(artifact),
-        acceptedStatuses = setOf(200)
-    ) { response ->
-        requireApiVersion(response)
-        decodeMetadata(response.getJSONObject("backup"))
+    ): EncryptedBackupMetadata {
+        requireSafeBackupEndpointIdentifier(artifact.householdId, "householdId")
+        requireSafeBackupEndpointIdentifier(artifact.artifactId, "artifactId")
+        return request(
+            method = "POST",
+            path = "/api/v1/backups",
+            accessToken = accessToken,
+            body = encodeArtifact(artifact),
+            acceptedStatuses = setOf(200)
+        ) { response ->
+            requireApiVersion(response)
+            decodeMetadata(response.getJSONObject("backup"))
+        }
     }
 
     override fun get(
@@ -232,11 +236,8 @@ class HttpEncryptedBackupEndpoint(
         }
 
         fun requireSafeBackupEndpointIdentifier(value: String, fieldName: String) {
-            require(value.isNotBlank() && value.length <= 160) {
-                "$fieldName must be non-blank and bounded"
-            }
-            require(!value.contains("://") && value.none(Char::isISOControl)) {
-                "$fieldName must not contain a URL or control characters"
+            require(value.matches(Regex("[A-Za-z0-9._-]{1,160}"))) {
+                "$fieldName must use only bounded URL-safe identifier characters"
             }
         }
 
