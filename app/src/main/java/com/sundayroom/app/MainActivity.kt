@@ -3161,6 +3161,7 @@ class MainActivity : Activity() {
             mainHandler.post {
                 if (activityDestroyed || requestId != subtitleRequestId) return@post
                 subtitleSearchLoading = false
+                updateGeminiSessionControls()
                 result.onSuccess { outcome ->
                     when (outcome) {
                         is com.sundayroom.app.data.SubtitleDownloadOutcome.Parsed -> {
@@ -3401,10 +3402,10 @@ class MainActivity : Activity() {
         if (updateControls) updateGeminiSessionControls()
     }
 
-    private fun geminiSessionStatusText(): String = if (hasGeminiSessionKey()) {
-        "Gemini key configured in memory · no key is persisted"
-    } else {
-        "No Gemini session key configured"
+    private fun geminiSessionStatusText(): String {
+        if (!hasGeminiSessionKey()) return "No Gemini session key configured"
+        val budget = geminiCaptionBudget.snapshot()
+        return "Gemini key configured in memory · ${budget.remainingRequests} requests / ${budget.remainingCharacters} characters remaining"
     }
 
     private fun geminiSessionButtonText(): String = if (hasGeminiSessionKey()) {
