@@ -5,6 +5,12 @@ private fun requireSafeUserStateContentId(contentId: StableContentId) {
     require(!contentId.value.contains("://")) { "content ID must not be a URL" }
 }
 
+private fun contentIdFromEntityId(entityId: String, prefix: String): StableContentId? {
+    val value = entityId.removePrefix("$prefix:")
+    if (value == entityId || value.isBlank() || value.contains("://")) return null
+    return StableContentId(value)
+}
+
 data class UserStateSyncSnapshot(
     val favorites: Set<StableContentId> = emptySet(),
     val watchlist: Set<StableContentId> = emptySet(),
@@ -42,7 +48,9 @@ object UserStateSyncPayloadCodec {
         state.positionMs.coerceAtLeast(0L),
         state.durationMs.coerceAtLeast(0L),
         state.watched
-    ).joinToString(FIELD_SEPARATOR)
+    ).joinToString(FIELD_SEPARATOR).also {
+        requireSafeUserStateContentId(contentId)
+    }
 
     fun encodeCustomization(customization: ChannelCustomization): String = listOf(
         VERSION,
@@ -55,13 +63,87 @@ object UserStateSyncPayloadCodec {
         customization.hidden,
         customization.favorite,
         customization.updatedAtMs.coerceAtLeast(0L)
-    ).joinToString(FIELD_SEPARATOR)
+    ).joinToString(FIELD_SEPARATOR).also {
+        requireSafeUserStateContentId(customization.contentId)
+    }
 
     fun encodePlaylistRules(rules: PlaylistRules): String = listOf(
         VERSION,
         "playlist-rules",
-        encodeText(PlaylistRulesCodec.encode(rules))
+        encodeStructuredText(PlaylistRulesCodec.encode(rules))
     ).joinToString(FIELD_SEPARATOR)
+
+    fun decode(entityType: SyncEntityType, encoded: String): UserStateSyncPayload? {
+        val fields = encoded.split(FIELD_SEPARATOR)
+        if (fields.firstOrNull() != VERSION) return null
+        return runCatching {
+            when (entityType) {
+                SyncEntityType.FAVORITE ->
+                    UserStateSyncPayload.Favorite.takeIf { fields == listOf(VERSION, "favorite") }
+                SyncEntityType.WATCHLIST ->
+                    UserStateSyncPayload.Watchlist.takeIf { fields == listOf(VERSION, "watchlist") }
+                SyncEntityType.WATCH_STATE -> if (fields.size == 6 && fields[1] == "watch-state") {
+                    val contentId = decodeContentId(fields[2]) ?: return@runCatching null
+                    val positionMs = fields[3].toLongOrNull()?.coerceAtLeast(0L) ?: return@runCatching null
+                    val durationMs = fields[4].toLongOrNull()?.coerceAtLeast(0L) ?: return@runCatching null
+                    val watched = fields[5].toBooleanStrictOrNull() ?: return@runCatching null
+                    UserStateSyncPayload.WatchState(
+                        contentId = contentId,
+                        state = MediaWatchState(positionMs, durationMs, watched)
+                    )
+                } else {
+                    null
+                }
+                SyncEntityType.CHANNEL_CUSTOMIZATION -> if (
+                    fields.size == 10 && fields[1] == "channel-customization"
+                ) {
+                    val contentId = decodeContentId(fields[2]) ?: return@runCatching null
+                    val updatedAtMs = fields[9].toLongOrNull()?.coerceAtLeast(0L)
+                        ?: return@runCatching null
+                    UserStateSyncPayload.ChannelCustomization(
+                        customization = ChannelCustomization(
+                            contentId = contentId,
+                            customName = decodeText(fields[3]),
+                            customGroup = decodeText(fields[4]),
+                            customLogoUrl = decodeText(fields[5]),
+                            guideChannelId = decodeText(fields[6]),
+                            hidden = fields[7].toBooleanStrictOrNull() ?: return@runCatching null,
+                            favorite = fields[8].toBooleanStrictOrNull() ?: return@runCatching null,
+                            updatedAtMs = updatedAtMs
+                        )
+                    )
+                } else {
+                    null
+                }
+                SyncEntityType.PLAYLIST_RULES -> if (
+                    fields.size == 3 && fields[1] == "playlist-rules"
+                ) {
+                    val rulesText = decodeText(fields[2]) ?: return@runCatching null
+                    val rules = PlaylistRulesCodec.decode(rulesText)
+                    if (PlaylistRulesCodec.encode(rules) != rulesText) return@runCatching null
+                    UserStateSyncPayload.PlaylistRules(rules)
+                } else {
+                    null
+                }
+                else -> null
+            }
+        }.getOrNull()
+    }
+
+    private fun decodeContentId(encoded: String): StableContentId? =
+        decodeText(encoded)?.let(::StableContentId)?.also(::requireSafeUserStateContentId)
+
+    private fun decodeText(encoded: String): String? {
+        if (encoded.isEmpty() || encoded.length % 2 != 0 || !encoded.matches(Regex("[0-9a-fA-F]+"))) {
+            return null
+        }
+        val bytes = ByteArray(encoded.length / 2)
+        encoded.chunked(2).forEachIndexed { index, pair ->
+            bytes[index] = pair.toInt(16).toByte()
+        }
+        val value = bytes.toString(Charsets.UTF_8)
+        return value.takeUnless { unsafeTextPattern.containsMatchIn(it) || it.contains("://") }
+    }
 
     private fun encodeText(value: String?): String = value.orEmpty()
         .takeUnless { unsafeTextPattern.containsMatchIn(it) }
@@ -70,6 +152,173 @@ object UserStateSyncPayloadCodec {
         .replace("\n", " ")
         .toByteArray(Charsets.UTF_8)
         .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+
+    private fun encodeStructuredText(value: String): String = value
+        .takeUnless { unsafeTextPattern.containsMatchIn(it) }
+        .orEmpty()
+        .toByteArray(Charsets.UTF_8)
+        .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+}
+
+sealed class UserStateSyncPayload {
+    data object Favorite : UserStateSyncPayload()
+
+    data object Watchlist : UserStateSyncPayload()
+
+    data class WatchState(
+        val contentId: StableContentId,
+        val state: MediaWatchState
+    ) : UserStateSyncPayload()
+
+    data class ChannelCustomization(
+        val customization: com.sundayroom.app.data.ChannelCustomization
+    ) : UserStateSyncPayload()
+
+    data class PlaylistRules(
+        val rules: com.sundayroom.app.data.PlaylistRules
+    ) : UserStateSyncPayload()
+}
+
+data class UserStateSyncLedger(
+    val profileId: String,
+    val entities: Map<SyncEntityKey, SyncEntity<String>> = emptyMap(),
+    val resets: Map<HistoryResetScope, HistoryReset> = emptyMap()
+) {
+    init {
+        require(profileId.isNotBlank()) { "profileId must not be blank" }
+        entities.forEach { (key, entity) ->
+            require(key.profileId == profileId) { "ledger entity belongs to another profile" }
+            require(entity.profileId == profileId) { "ledger entity belongs to another profile" }
+        }
+        resets.values.forEach { reset ->
+            require(reset.profileId == profileId) { "ledger reset belongs to another profile" }
+        }
+    }
+
+    companion object {
+        fun empty(profileId: String): UserStateSyncLedger = UserStateSyncLedger(profileId)
+    }
+}
+
+object UserStateSyncApplier {
+    fun applyRemote(
+        ledger: UserStateSyncLedger,
+        page: SyncPage<String>
+    ): UserStateSyncLedger {
+        require(page.apiVersion == SUNDAY_ROOM_API_V1) { "unsupported sync API version" }
+        val nextEntities = ledger.entities.toMutableMap()
+        val nextResets = ledger.resets.toMutableMap()
+
+        page.changes.forEach { change ->
+            if (!isValidChange(ledger.profileId, change)) return@forEach
+            val winner = SyncConflictResolver.merge(nextEntities[change.key()], change)
+            if (winner == change) nextEntities[change.key()] = change
+        }
+        page.resets.forEach { reset ->
+            if (reset.profileId != ledger.profileId) return@forEach
+            val current = nextResets[reset.scope]
+            if (current == null || compareResets(reset, current) > 0) {
+                nextResets[reset.scope] = reset
+            }
+        }
+        return UserStateSyncLedger(
+            profileId = ledger.profileId,
+            entities = nextEntities,
+            resets = nextResets
+        )
+    }
+
+    fun snapshot(ledger: UserStateSyncLedger): UserStateSyncSnapshot {
+        val favorites = mutableSetOf<StableContentId>()
+        val watchlist = mutableSetOf<StableContentId>()
+        val watchStates = mutableMapOf<StableContentId, MediaWatchState>()
+        val customizations = mutableMapOf<StableContentId, ChannelCustomization>()
+        var playlistRules = PlaylistRules()
+
+        ledger.entities.values
+            .sortedWith(compareBy<SyncEntity<String>> { it.entityType.name }.thenBy { it.entityId })
+            .forEach { entity ->
+                if (entity.isDeleted || isSuppressed(entity, ledger.resets)) return@forEach
+                when (val payload = entity.payload?.let {
+                    UserStateSyncPayloadCodec.decode(entity.entityType, it)
+                }) {
+                    UserStateSyncPayload.Favorite ->
+                        contentIdFromEntityId(entity.entityId, "favorite")?.let(favorites::add)
+                    UserStateSyncPayload.Watchlist ->
+                        contentIdFromEntityId(entity.entityId, "watchlist")?.let(watchlist::add)
+                    is UserStateSyncPayload.WatchState -> if (
+                        entityIdMatches(entity.entityId, "watch-state", payload.contentId)
+                    ) {
+                        watchStates[payload.contentId] = payload.state
+                    }
+                    is UserStateSyncPayload.ChannelCustomization -> {
+                        val customization = payload.customization
+                        if (entityIdMatches(entity.entityId, "channel-customization", customization.contentId)) {
+                            customizations[customization.contentId] = customization
+                        }
+                    }
+                    is UserStateSyncPayload.PlaylistRules -> playlistRules = payload.rules
+                    null -> Unit
+                }
+            }
+        return UserStateSyncSnapshot(
+            favorites = favorites,
+            watchlist = watchlist,
+            watchStates = watchStates,
+            channelCustomizations = customizations,
+            playlistRules = playlistRules
+        )
+    }
+
+    private fun isValidChange(profileId: String, change: SyncEntity<String>): Boolean {
+        if (change.apiVersion != SUNDAY_ROOM_API_V1 || change.profileId != profileId) return false
+        if (change.payload != null && runCatching { SyncPayloadSafety.requireSafe(change.payload) }.isFailure) {
+            return false
+        }
+        if (change.isDeleted) return validEntityId(change)
+        val payload = change.payload ?: return false
+        return when (val decoded = UserStateSyncPayloadCodec.decode(change.entityType, payload)) {
+            UserStateSyncPayload.Favorite -> validEntityId(change, "favorite")
+            UserStateSyncPayload.Watchlist -> validEntityId(change, "watchlist")
+            is UserStateSyncPayload.WatchState ->
+                entityIdMatches(change.entityId, "watch-state", decoded.contentId)
+            is UserStateSyncPayload.ChannelCustomization ->
+                entityIdMatches(change.entityId, "channel-customization", decoded.customization.contentId)
+            is UserStateSyncPayload.PlaylistRules -> change.entityId == "playlist-rules"
+            null -> false
+        }
+    }
+
+    private fun validEntityId(entity: SyncEntity<String>, prefix: String? = null): Boolean = when {
+        prefix == null -> entity.entityId.isNotBlank() && !entity.entityId.contains("://")
+        else -> contentIdFromEntityId(entity.entityId, prefix) != null
+    }
+
+    private fun entityIdMatches(entityId: String, prefix: String, contentId: StableContentId): Boolean =
+        contentIdFromEntityId(entityId, prefix) == contentId
+
+    private fun isSuppressed(
+        entity: SyncEntity<String>,
+        resets: Map<HistoryResetScope, HistoryReset>
+    ): Boolean {
+        val reset = when (entity.entityType) {
+            SyncEntityType.WATCH_STATE -> resets[HistoryResetScope.WATCH_PROGRESS]
+            SyncEntityType.WATCH_HISTORY -> resets[HistoryResetScope.WATCH_HISTORY]
+            else -> null
+        } ?: resets[HistoryResetScope.ALL_PROFILE_HISTORY]
+        return SyncConflictResolver.isSuppressedByReset(entity.version.changedAtMs, reset)
+    }
+
+    private fun compareResets(first: HistoryReset, second: HistoryReset): Int = compareValuesBy(
+        first,
+        second,
+        { it.resetAtMs },
+        { it.issuedAtMs },
+        { it.deviceId }
+    )
+
+    private fun <T> SyncEntity<T>.key(): SyncEntityKey =
+        SyncEntityKey(profileId, entityType, entityId)
 }
 
 object UserStateSyncMapper {

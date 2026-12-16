@@ -131,4 +131,165 @@ class UserStateSyncTest {
             ).isEmpty()
         )
     }
+
+    @Test
+    fun appliesAllUserStateTypesBackIntoAPlatformIndependentSnapshot() {
+        val current = UserStateSyncSnapshot(
+            favorites = setOf(channelId),
+            watchlist = setOf(StableContentId("sr1:movie:fixture:movie-1")),
+            watchStates = mapOf(channelId to MediaWatchState(12_000, 60_000, false)),
+            channelCustomizations = mapOf(
+                channelId to ChannelCustomization(
+                    contentId = channelId,
+                    customName = "Sunday Room News",
+                    customGroup = "Favorites",
+                    guideChannelId = "news.fixture",
+                    favorite = true,
+                    updatedAtMs = 10
+                )
+            ),
+            playlistRules = PlaylistRules(
+                languageMode = PlaylistLanguageMode.ENGLISH_OR_SUBTITLED_FOREIGN,
+                sort = PlaylistSort.NAME
+            )
+        )
+        val changes = UserStateSyncMapper.toChanges(
+            profileId = "profile-1",
+            deviceId = "shield-1",
+            revision = 1,
+            changedAtMs = 10,
+            previous = UserStateSyncSnapshot(),
+            current = current
+        )
+
+        val ledger = UserStateSyncApplier.applyRemote(
+            UserStateSyncLedger.empty("profile-1"),
+            SyncPage(cursor = "cursor-1", changes = changes)
+        )
+
+        assertEquals(current, UserStateSyncApplier.snapshot(ledger))
+    }
+
+    @Test
+    fun newerTombstoneWinsAndPreventsAStaleResurrection() {
+        val favorite = UserStateSyncMapper.toChanges(
+            profileId = "profile-1",
+            deviceId = "device-a",
+            revision = 2,
+            changedAtMs = 100,
+            previous = UserStateSyncSnapshot(),
+            current = UserStateSyncSnapshot(favorites = setOf(channelId))
+        ).single()
+        val ledger = UserStateSyncApplier.applyRemote(
+            UserStateSyncLedger.empty("profile-1"),
+            SyncPage(cursor = null, changes = listOf(favorite))
+        )
+        val staleUpdate = favorite.copy(version = SyncVersion(1, 200, "device-b"))
+        val deleted = favorite.copy(
+            version = SyncVersion(3, 300, "device-b"),
+            payload = null,
+            deletedAtMs = 300
+        )
+
+        val afterStale = UserStateSyncApplier.applyRemote(
+            ledger,
+            SyncPage(cursor = null, changes = listOf(staleUpdate))
+        )
+        assertEquals(setOf(channelId), UserStateSyncApplier.snapshot(afterStale).favorites)
+
+        val afterDelete = UserStateSyncApplier.applyRemote(
+            afterStale,
+            SyncPage(cursor = null, changes = listOf(deleted))
+        )
+        assertTrue(UserStateSyncApplier.snapshot(afterDelete).favorites.isEmpty())
+
+        val afterStaleResurrection = UserStateSyncApplier.applyRemote(
+            afterDelete,
+            SyncPage(cursor = null, changes = listOf(favorite.copy(version = SyncVersion(2, 400, "device-c"))))
+        )
+        assertTrue(UserStateSyncApplier.snapshot(afterStaleResurrection).favorites.isEmpty())
+    }
+
+    @Test
+    fun historyResetSuppressesOldProgressButAllowsNewerProgress() {
+        val initial = UserStateSyncMapper.toChanges(
+            profileId = "profile-1",
+            deviceId = "device-a",
+            revision = 1,
+            changedAtMs = 100,
+            previous = UserStateSyncSnapshot(),
+            current = UserStateSyncSnapshot(
+                watchStates = mapOf(channelId to MediaWatchState(10_000, 20_000, false))
+            )
+        ).single()
+        val withInitial = UserStateSyncApplier.applyRemote(
+            UserStateSyncLedger.empty("profile-1"),
+            SyncPage(cursor = null, changes = listOf(initial))
+        )
+        val reset = HistoryReset(
+            profileId = "profile-1",
+            scope = HistoryResetScope.WATCH_PROGRESS,
+            resetAtMs = 100,
+            issuedAtMs = 100,
+            deviceId = "device-b"
+        )
+        val afterReset = UserStateSyncApplier.applyRemote(
+            withInitial,
+            SyncPage(cursor = null, changes = emptyList(), resets = listOf(reset))
+        )
+
+        assertTrue(UserStateSyncApplier.snapshot(afterReset).watchStates.isEmpty())
+
+        val newer = UserStateSyncMapper.toChanges(
+            profileId = "profile-1",
+            deviceId = "device-c",
+            revision = 2,
+            changedAtMs = 101,
+            previous = UserStateSyncSnapshot(),
+            current = UserStateSyncSnapshot(
+                watchStates = mapOf(channelId to MediaWatchState(1_000, 20_000, false))
+            )
+        ).single()
+        val afterNewerProgress = UserStateSyncApplier.applyRemote(
+            afterReset,
+            SyncPage(cursor = null, changes = listOf(newer))
+        )
+
+        assertEquals(
+            MediaWatchState(1_000, 20_000, false),
+            UserStateSyncApplier.snapshot(afterNewerProgress).watchStates[channelId]
+        )
+    }
+
+    @Test
+    fun malformedRemotePayloadDoesNotReplaceValidState() {
+        val valid = UserStateSyncMapper.toChanges(
+            profileId = "profile-1",
+            deviceId = "device-a",
+            revision = 1,
+            changedAtMs = 100,
+            previous = UserStateSyncSnapshot(),
+            current = UserStateSyncSnapshot(
+                watchStates = mapOf(channelId to MediaWatchState(10_000, 20_000, false))
+            )
+        ).single()
+        val ledger = UserStateSyncApplier.applyRemote(
+            UserStateSyncLedger.empty("profile-1"),
+            SyncPage(cursor = null, changes = listOf(valid))
+        )
+        val malformed = valid.copy(
+            version = SyncVersion(9, 900, "remote"),
+            payload = "sundayroom-user-state-v1\twatch-state\tnot-hex"
+        )
+
+        val result = UserStateSyncApplier.applyRemote(
+            ledger,
+            SyncPage(cursor = "cursor-2", changes = listOf(malformed))
+        )
+
+        assertEquals(
+            MediaWatchState(10_000, 20_000, false),
+            UserStateSyncApplier.snapshot(result).watchStates[channelId]
+        )
+    }
 }
