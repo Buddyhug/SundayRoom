@@ -2510,7 +2510,7 @@ class MainActivity : Activity() {
 
     private fun scheduleExpandedFocus() {
         val target = expandedFocusView ?: return
-        listOf(0L, 250L, 750L).forEach { delayMs ->
+        listOf(0L, 250L, 750L, 1500L, 3000L, 5000L).forEach { delayMs ->
             mainHandler.postDelayed({
                 if (screen == Screen.EXPANDED && target.isShown && !target.hasFocus()) {
                     target.requestFocus()

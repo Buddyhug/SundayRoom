@@ -14,10 +14,34 @@ private class StaticBackupKeyProvider(private val key: SecretKey) : BackupKeyPro
 }
 
 object EncryptedBackupCodec {
-    private const val VERSION = "sundayroom-backup-v1"
+    const val VERSION = "sundayroom-backup-v1"
     private const val NONCE_BYTES = 12
     private const val TAG_BYTES = 16
     const val MAX_PAYLOAD_BYTES = 512 * 1024
+
+    fun requireEnvelopeShape(encoded: String): String {
+        require(encoded.toByteArray(Charsets.UTF_8).size <= MAX_PAYLOAD_BYTES * 2) {
+            "backup envelope is too large"
+        }
+        val fields = encoded.removeSuffix("\n").split('\n')
+        require(fields.size == 4 && fields[0] == VERSION) {
+            "unsupported backup envelope"
+        }
+        require(fields[2].length == NONCE_BYTES * 2 && fields[2].all { it in "0123456789abcdefABCDEF" }) {
+            "backup nonce is invalid"
+        }
+        require(
+            fields[3].length >= TAG_BYTES * 2 &&
+                fields[3].length % 2 == 0 &&
+                fields[3].all { it in "0123456789abcdefABCDEF" }
+        ) {
+            "backup ciphertext is invalid"
+        }
+        require(fields[3].length <= (MAX_PAYLOAD_BYTES + TAG_BYTES) * 2) {
+            "backup ciphertext is too large"
+        }
+        return encoded
+    }
 
     fun encrypt(
         payload: ByteArray,
@@ -26,7 +50,7 @@ object EncryptedBackupCodec {
         random: SecureRandom = SecureRandom()
     ): String {
         require(payload.size <= MAX_PAYLOAD_BYTES) { "backup payload is too large" }
-        val normalizedScope = requireSafeBackupScope(scope)
+        val normalizedScope = requireSafeScope(scope)
         val nonce = ByteArray(NONCE_BYTES).also(random::nextBytes)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BYTES * 8, nonce))
@@ -41,24 +65,14 @@ object EncryptedBackupCodec {
     }
 
     fun decrypt(encoded: String, key: SecretKey, expectedScope: String): ByteArray {
-        require(encoded.toByteArray(Charsets.UTF_8).size <= MAX_PAYLOAD_BYTES * 2) {
-            "backup envelope is too large"
-        }
-        val normalizedScope = requireSafeBackupScope(expectedScope)
+        requireEnvelopeShape(encoded)
+        val normalizedScope = requireSafeScope(expectedScope)
         val fields = encoded.removeSuffix("\n").split('\n')
-        require(fields.size == 4 && fields[0] == VERSION) {
-            "unsupported backup envelope"
-        }
         require(fields[1] == normalizedScope) { "backup scope does not match" }
         val nonce = fields[2].fromHex()
         val ciphertext = fields[3].fromHex()
-        require(nonce?.size == NONCE_BYTES) { "backup nonce is invalid" }
-        require(ciphertext != null && ciphertext.size >= TAG_BYTES) {
-            "backup ciphertext is invalid"
-        }
-        require(ciphertext.size <= MAX_PAYLOAD_BYTES + TAG_BYTES) {
-            "backup ciphertext is too large"
-        }
+        require(nonce?.size == NONCE_BYTES)
+        require(ciphertext != null && ciphertext.size >= TAG_BYTES)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BYTES * 8, nonce))
         cipher.updateAAD(aad(normalizedScope))
@@ -68,7 +82,7 @@ object EncryptedBackupCodec {
 
     private fun aad(scope: String): ByteArray = "$VERSION:$scope".toByteArray(Charsets.UTF_8)
 
-    private fun requireSafeBackupScope(scope: String): String {
+    fun requireSafeScope(scope: String): String {
         val normalized = scope.trim()
         require(normalized.isNotBlank() && normalized.length <= 80) {
             "backup scope is invalid"
