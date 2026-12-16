@@ -5,7 +5,10 @@ import os
 import shutil
 import subprocess
 import sys
+from dataclasses import asdict
 from pathlib import Path
+
+from RoadmapCheckpoint import read_checkpoint
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -114,6 +117,7 @@ def run_regression(adb: str | None = None, skip_android: bool = False, serial: s
                 timeout=360,
             )
         )
+    roadmap = asdict(read_checkpoint(ROOT / "docs" / "Backlog.md"))
     return {
         "ok": all(check["ok"] for check in checks),
         "checks": checks,
@@ -121,6 +125,7 @@ def run_regression(adb: str | None = None, skip_android: bool = False, serial: s
         "passed": sum(check["ok"] for check in checks),
         "failed": sum(not check["ok"] for check in checks),
         "redacted": True,
+        "roadmap": roadmap,
     }
 
 
