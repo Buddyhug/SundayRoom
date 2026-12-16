@@ -52,7 +52,7 @@ For network debugging, use `adb pair <shield-ip>:<pairing-port>` when the Shield
 - With an Xtream session active, select a non-default live channel, force-stop and relaunch Sunday Room, and confirm the same provider stream is selected by the matching provider account without exposing credentials in the saved state.
 - Search for a channel by name, switch to a group filter, clear the filter, and confirm remote focus remains usable.
 - In Settings, refresh provider channels during playback and confirm the current feed stays connected; retry with the provider offline and confirm the old catalog remains.
-- With multiple RedZone entries available, stop or overload the active feed and confirm Sunday Room tries untried RedZone candidates before showing Retry feed.
+- With multiple RedZone entries available, stop or overload the active feed and confirm Sunday Room tries untried RedZone candidates before showing **Try another feed** or **Retry feed**.
 - Open **Stream info** after a stall and verify it reports buffered time, stall checks, and failover feeds tried without exposing provider credentials.
 - In the expanded player, use **Audio & captions → Video size** to try Fit, Fill, and Zoom; restart the app and confirm the chosen mode persists.
 - In Settings, leave **Exclude adult categories from search and guide** enabled, refresh the provider, and confirm matching categories stay hidden; disable it only when intentionally reviewing the full catalog.

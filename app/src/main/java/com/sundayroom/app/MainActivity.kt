@@ -513,6 +513,7 @@ class MainActivity : Activity() {
                     if (currentMediaId != null && ::mediaPlayerRetryButton.isInitialized) {
                         mediaPlayerRetryButton.visibility = View.VISIBLE
                     } else {
+                        retryButton.text = retryActionLabel()
                         retryButton.visibility = View.VISIBLE
                     }
                 }
@@ -1008,7 +1009,7 @@ class MainActivity : Activity() {
         val sourceRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         gameStatus = label("Ready to play", 13f, mutedColor, false)
         sourceRow.addView(gameStatus, LinearLayout.LayoutParams(0, -2, 1f))
-        retryButton = button("Retry feed") { currentChannel?.let(::playChannel) }.apply { visibility = View.GONE }
+        retryButton = button("Retry feed") { retryCurrentOrNextFeed() }.apply { visibility = View.GONE }
         sourceRow.addView(retryButton, LinearLayout.LayoutParams(-2, dp(50)))
         broadcastColumn.addView(sourceRow)
         broadcastColumn.addView(space(6))
@@ -2790,6 +2791,7 @@ class MainActivity : Activity() {
         player.playWhenReady = true
         gameStatus.text = "Connecting to ${channel.name}…"
         guideStatus.takeIf { ::guideStatus.isInitialized }?.text = "Tuned to ${channel.name}. Select another guide cell to retune."
+        retryButton.text = "Retry feed"
         retryButton.visibility = View.GONE
         renderChannelList(focusUrl = channel.url.takeIf { restoreFocus })
     }
@@ -2885,7 +2887,38 @@ class MainActivity : Activity() {
         playbackTimeline.recordStall()
         if (tryAutomaticFailover("Feed stalled")) return
         setPlaybackStatus("Still buffering · provider feed may be overloaded")
+        retryButton.text = retryActionLabel()
         retryButton.visibility = View.VISIBLE
+    }
+
+    private fun retryCurrentOrNextFeed() {
+        val current = currentChannel ?: return
+        val next = playlistChannels.firstOrNull { candidate ->
+            current.name.contains("RedZone", ignoreCase = true) &&
+                candidate.name.contains("RedZone", ignoreCase = true) &&
+                candidate.url != current.url &&
+                candidate.url !in automaticFailoverUrls
+        }
+        if (next == null) {
+            automaticFailoverUrls.clear()
+            bufferingStallChecks = 0
+            playChannel(current)
+            return
+        }
+        automaticFailoverUrls.add(current.url)
+        setPlaybackStatus("Trying ${next.name}…")
+        playChannel(next)
+    }
+
+    private fun retryActionLabel(): String {
+        val current = currentChannel ?: return "Retry feed"
+        val hasNextRedZone = current.name.contains("RedZone", ignoreCase = true) &&
+            playlistChannels.any { candidate ->
+                candidate.name.contains("RedZone", ignoreCase = true) &&
+                    candidate.url != current.url &&
+                    candidate.url !in automaticFailoverUrls
+            }
+        return if (hasNextRedZone) "Try another feed" else "Retry feed"
     }
 
     private fun tryAutomaticFailover(reason: String): Boolean {
