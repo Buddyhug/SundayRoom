@@ -89,6 +89,8 @@ The backlog keeps the original Shield roadmap and adds Cloud and Playlist Studio
 - [ ] `CLI-04` Add an independent Android mobile client for phones and tablets with native Kotlin/Media3 playback, touch navigation, and mobile capability tests.
 - [ ] `CLI-05` Add an independent Apple mobile client for iPhone and iPad with native Swift/AVFoundation playback, accessibility, and mobile capability tests.
 - [ ] `CLI-06` Add an independent Apple TV/tvOS client with native Swift/AVFoundation playback, focus-engine navigation, and tvOS capability tests.
+
+`CLI-06` has a first native Game Day and playback slice in `apple-tv/`. It remains open until Xcode simulator and physical Apple TV checks, contract conformance, guide, profile, and signing work pass.
 - [ ] `ADV-01` Add advanced sports mapping, smart playlists, health monitoring, and authorized DVR storage after reliability gates pass.
 - [ ] `ADV-02` Evaluate Fire TV and macOS only after the shared contracts and platform capability matrix are stable.
 

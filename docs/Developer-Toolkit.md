@@ -1,5 +1,7 @@
 # SundayRoom developer toolkit
 
+The Apple TV source in `apple-tv/` uses XcodeGen to create a tvOS Xcode project. It needs full Xcode, the tvOS platform, and XcodeGen on the Mac. The Linux development workspace can parse the project specification and run shared fixtures, but cannot compile or launch the tvOS app.
+
 This toolkit improves diagnostics and regression coverage without becoming part of the playback runtime. It must use fixtures or explicitly authorized streams, redact credentials and playback URLs, and never relay television streams through a diagnostic service.
 
 ## Immediate tools
