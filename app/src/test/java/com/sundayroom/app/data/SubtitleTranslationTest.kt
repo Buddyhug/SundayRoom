@@ -7,6 +7,96 @@ import org.junit.Test
 
 class SubtitleTranslationTest {
     @Test
+    fun localEngineWinsWithoutCallingRemoteFallback() {
+        var remoteCalls = 0
+        val input = SubtitleTranslationInput(
+            stableContentId = "fixture:local-first",
+            sourceLanguage = SubtitleLanguage.SPANISH,
+            targetLanguage = SubtitleLanguage.ENGLISH,
+            live = true,
+            userOptedIn = true,
+            allowRemoteProcessing = true,
+            cues = listOf(CaptionCue(0, 500, "Hola"))
+        )
+        val coordinator = LocalFirstCaptionTranslationCoordinator(
+            local = LocalWhisperCaptionTranslator { _, _, _ -> listOf("Hello") },
+            remote = object : SubtitleTranslationEngine {
+                override fun translate(input: SubtitleTranslationInput): SubtitleTranslationOutcome {
+                    remoteCalls += 1
+                    return SubtitleTranslationOutcome.Unavailable("should not run", false)
+                }
+            }
+        )
+
+        assertTrue(coordinator.translate(input) is SubtitleTranslationOutcome.Translated)
+        assertEquals(0, remoteCalls)
+    }
+
+    @Test
+    fun remoteFallbackRequiresBothConsentFlags() {
+        var remoteCalls = 0
+        val remote = object : SubtitleTranslationEngine {
+            override fun translate(input: SubtitleTranslationInput): SubtitleTranslationOutcome {
+                remoteCalls += 1
+                assertEquals(SubtitleTranslationProvider.GEMINI, input.provider)
+                return SubtitleTranslationOutcome.Translated(
+                    SubtitleTranslationResult(
+                        stableContentId = input.stableContentId,
+                        sourceLanguage = input.sourceLanguage,
+                        targetLanguage = input.targetLanguage,
+                        provider = input.provider,
+                        cues = listOf(
+                            TranslatedCaptionCue(
+                                0,
+                                500,
+                                "Hello",
+                                input.sourceLanguage,
+                                input.targetLanguage,
+                                "gemini"
+                            )
+                        )
+                    )
+                )
+            }
+        }
+        val coordinator = LocalFirstCaptionTranslationCoordinator(
+            local = LocalWhisperCaptionTranslator { _, _, _ -> emptyList() },
+            remote = remote
+        )
+        val base = SubtitleTranslationInput(
+            stableContentId = "fixture:remote-fallback",
+            sourceLanguage = SubtitleLanguage.DUTCH,
+            targetLanguage = SubtitleLanguage.ENGLISH,
+            live = false,
+            userOptedIn = true,
+            cues = listOf(CaptionCue(0, 500, "Hallo"))
+        )
+
+        assertTrue(coordinator.translate(base) is SubtitleTranslationOutcome.Unavailable)
+        assertTrue(
+            coordinator.translate(base.copy(allowRemoteProcessing = true)) is SubtitleTranslationOutcome.Translated
+        )
+        assertEquals(1, remoteCalls)
+    }
+
+    @Test
+    fun missingEnginesReturnSafeRejection() {
+        val input = SubtitleTranslationInput(
+            stableContentId = "fixture:no-engine",
+            sourceLanguage = SubtitleLanguage.SPANISH,
+            targetLanguage = SubtitleLanguage.ENGLISH,
+            live = true,
+            userOptedIn = true,
+            allowRemoteProcessing = true,
+            cues = listOf(CaptionCue(0, 500, "Hola"))
+        )
+
+        val outcome = LocalFirstCaptionTranslationCoordinator(null, null).translate(input)
+
+        assertTrue(outcome is SubtitleTranslationOutcome.Rejected)
+    }
+
+    @Test
     fun translatesOptedInSpanishCuesWithoutChangingTiming() {
         val input = SubtitleTranslationInput(
             stableContentId = "movie:fixture-1",

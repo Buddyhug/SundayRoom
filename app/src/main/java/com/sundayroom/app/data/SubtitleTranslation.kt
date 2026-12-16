@@ -221,3 +221,33 @@ class LocalWhisperCaptionTranslator(
         )
     }
 }
+
+class LocalFirstCaptionTranslationCoordinator(
+    private val local: SubtitleTranslationEngine?,
+    private val remote: SubtitleTranslationEngine?,
+    private val remoteProvider: SubtitleTranslationProvider = SubtitleTranslationProvider.GEMINI
+) : SubtitleTranslationEngine {
+    init {
+        require(remoteProvider != SubtitleTranslationProvider.LOCAL_WHISPER) {
+            "remote provider must not be local whisper"
+        }
+    }
+
+    override fun translate(input: SubtitleTranslationInput): SubtitleTranslationOutcome {
+        val localOutcome = local?.translate(
+            input.copy(
+                allowRemoteProcessing = false,
+                provider = SubtitleTranslationProvider.LOCAL_WHISPER
+            )
+        )
+        if (localOutcome is SubtitleTranslationOutcome.Translated) {
+            return localOutcome
+        }
+        if (!input.userOptedIn || !input.allowRemoteProcessing || remote == null) {
+            return localOutcome ?: SubtitleTranslationOutcome.Rejected(
+                "no approved caption translation engine is available"
+            )
+        }
+        return remote.translate(input.copy(provider = remoteProvider))
+    }
+}
