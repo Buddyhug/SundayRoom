@@ -6,6 +6,7 @@ struct GuideChannel: Identifiable, Equatable {
     let now: String
     let next: String
     var streamURL: URL?
+    var guideID: String? = nil
 }
 
 enum GuideSelection: Equatable {
@@ -59,6 +60,13 @@ struct GuideState {
         selectedID = id
         playingID = id
         return id
+    }
+
+    mutating func appendImported(_ imported: [GuideChannel]) -> Int {
+        let available = max(0, 500 - channels.count)
+        let accepted = Array(imported.prefix(available))
+        channels.append(contentsOf: accepted)
+        return accepted.count
     }
 
     mutating func stop() {

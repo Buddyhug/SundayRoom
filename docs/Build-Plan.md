@@ -23,7 +23,7 @@ Each client is a separately buildable application with its own lifecycle, naviga
 | Android mobile | Kotlin, Media3, touch/back navigation, phone layouts, and optional PiP/background controls | Phase 4/5 after shared contracts stabilize | Local playback, caption/audio continuity, profile isolation, sync/offline recovery, and phone capability checks pass |
 | Apple TV | Swift/tvOS, AVFoundation, Siri/App Intents boundary, and focus-engine navigation | Phase 2 after Shield playback gates | Independent tvOS playback, Restart Series at 0:00, captions/audio, profile sync, and Apple TV capability checks pass |
 
-The `apple-tv/` directory now contains a native Game Day fixture, sample guide, session channel list, and single-player HTTPS playback slice. It does not complete the Apple TV phase or change the Shield release gate. Physical device validation requires full Xcode and the tvOS platform on a Mac.
+The `apple-tv/` directory now contains a native Game Day fixture, sample guide, bounded HTTPS M3U import, session channel list, and single-player HTTPS playback slice. It does not complete the Apple TV phase or change the Shield release gate. Physical device validation requires full Xcode and the tvOS platform on a Mac.
 | Apple mobile | Swift, iOS/iPadOS, AVFoundation, touch/accessibility, and optional Handoff/AirPlay | Phase 4/5 after Apple TV and cloud contracts | Local playback, caption/audio continuity, profile isolation, sync/offline recovery, and iPhone/iPad capability checks pass |
 - **Design references.** See `docs/Architecture.md` for boundaries and migration conflicts, and `docs/Backlog.md` for the ordered backlog and acceptance gates.
 

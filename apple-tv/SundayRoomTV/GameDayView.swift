@@ -21,6 +21,9 @@ struct GameDayView: View {
     @State private var guide = GuideState.sample
     @State private var streamAddress = ""
     @State private var newChannelName = ""
+    @State private var playlistAddress = ""
+    @State private var isImporting = false
+    @State private var statusMessage: String?
     @State private var showingPlayer = false
     @State private var errorMessage: String?
     @FocusState private var focusedChannelID: String?
@@ -88,6 +91,18 @@ struct GameDayView: View {
                     Button("Add channel and watch") {
                         addAndPlay()
                     }
+                }
+                HStack(spacing: 16) {
+                    TextField("HTTPS M3U playlist URL", text: $playlistAddress)
+                        .textContentType(.URL)
+                        .autocorrectionDisabled()
+                    Button(isImporting ? "Importing…" : "Import playlist") {
+                        importPlaylist()
+                    }
+                    .disabled(isImporting)
+                }
+                if let statusMessage {
+                    Text(statusMessage).foregroundStyle(.green)
                 }
                 if let errorMessage {
                     Text(errorMessage).foregroundStyle(.red)
@@ -201,5 +216,26 @@ struct GameDayView: View {
         newChannelName = ""
         focusedChannelID = id
         playback.play(url)
+    }
+
+    private func importPlaylist() {
+        guard let url = StreamAddress.url(from: playlistAddress) else {
+            errorMessage = "Enter a valid HTTPS playlist URL without credentials in the address."
+            return
+        }
+        isImporting = true
+        statusMessage = nil
+        errorMessage = nil
+        Task { @MainActor in
+            defer { isImporting = false }
+            do {
+                let channels = try await M3UPlaylistLoader.load(from: url)
+                let count = guide.appendImported(channels)
+                playlistAddress = ""
+                statusMessage = "Imported \(count) HTTPS channels for this session."
+            } catch {
+                errorMessage = "Playlist import failed. Check the HTTPS address and playlist format."
+            }
+        }
     }
 }

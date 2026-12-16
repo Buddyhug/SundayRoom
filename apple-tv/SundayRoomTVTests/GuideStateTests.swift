@@ -45,4 +45,15 @@ final class GuideStateTests: XCTestCase {
         XCTAssertNil(guide.playingID)
         XCTAssertEqual(guide.selectedID, id)
     }
+
+    func testImportedChannelsDoNotChangeSelectionOrPlayback() {
+        var guide = GuideState.sample
+        guide.assignSelected(firstURL)
+        let imported = GuideChannel(id: "imported", name: "Imported", now: "No guide data", next: "No guide data", streamURL: secondURL)
+
+        XCTAssertEqual(guide.appendImported([imported]), 1)
+        XCTAssertEqual(guide.selectedID, "sample.redzone")
+        XCTAssertEqual(guide.playingID, "sample.redzone")
+        XCTAssertEqual(guide.channels.last?.name, "Imported")
+    }
 }
