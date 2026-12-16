@@ -1,0 +1,228 @@
+import { spawn } from 'node:child_process';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const PYTHON = process.env.SUNDAY_ROOM_PYTHON || 'py';
+const CHROME_CANDIDATES = [
+  process.env.SUNDAY_ROOM_CHROME,
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+].filter(Boolean);
+const TEMP_PREFIX = `sundayroom-studio-${process.pid}`;
+const TEST_M3U = join(ROOT, 'app', 'src', 'main', 'assets', 'sample.m3u');
+const TEST_XMLTV = join(ROOT, 'app', 'src', 'main', 'assets', 'sample.xmltv');
+
+const sleep = milliseconds => new Promise(resolvePromise => setTimeout(resolvePromise, milliseconds));
+
+function chromePath() {
+  return CHROME_CANDIDATES.find(path => existsSync(path)) || null;
+}
+
+function spawnCompanion(stateFile) {
+  const child = spawn(
+    PYTHON,
+    [
+      'prototype/Start_Sunday_Room.py',
+      '--host',
+      '127.0.0.1',
+      '--port',
+      '0',
+      '--public-host',
+      '127.0.0.1',
+      '--state-file',
+      stateFile,
+    ],
+    { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true },
+  );
+  return new Promise((resolvePromise, reject) => {
+    let output = '';
+    const timer = setTimeout(() => reject(new Error('companion_start_timeout')), 15_000);
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', chunk => {
+      output += chunk;
+      const match = output.match(/Playlist Studio: (http:\/\/127\.0\.0\.1:\d+\/studio)/);
+      if (match) {
+        clearTimeout(timer);
+        resolvePromise({ child, url: match[1] });
+      }
+    });
+    child.once('error', error => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once('exit', code => {
+      if (code !== null && code !== 0) {
+        clearTimeout(timer);
+        reject(new Error('companion_exit'));
+      }
+    });
+  });
+}
+
+async function spawnChrome(executable, port, userData) {
+  const child = spawn(
+    executable,
+    [
+      '--headless=new',
+      '--disable-gpu',
+      '--no-first-run',
+      '--no-default-browser-check',
+      `--user-data-dir=${userData}`,
+      `--remote-debugging-port=${port}`,
+      'about:blank',
+    ],
+    { stdio: 'ignore', windowsHide: true },
+  );
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    try {
+      const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+      return { child, version };
+    } catch {
+      await sleep(250);
+    }
+  }
+  throw new Error('chrome_start_timeout');
+}
+
+class DevToolsPage {
+  constructor(url) {
+    this.socket = new WebSocket(url);
+    this.nextId = 1;
+    this.pending = new Map();
+    this.socket.addEventListener('message', event => {
+      const message = JSON.parse(event.data);
+      const resolvePending = this.pending.get(message.id);
+      if (!resolvePending) return;
+      this.pending.delete(message.id);
+      if (message.error) resolvePending.reject(new Error('devtools_command_failed'));
+      else resolvePending.resolve(message.result);
+    });
+  }
+
+  async connect() {
+    await new Promise((resolvePromise, reject) => {
+      this.socket.addEventListener('open', resolvePromise, { once: true });
+      this.socket.addEventListener('error', reject, { once: true });
+    });
+    await this.call('Page.enable');
+    await this.call('Runtime.enable');
+  }
+
+  call(method, params = {}) {
+    return new Promise((resolvePromise, reject) => {
+      const id = this.nextId++;
+      this.pending.set(id, { resolve: resolvePromise, reject });
+      this.socket.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  async evaluate(expression) {
+    const response = await this.call('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (response.exceptionDetails) throw new Error('browser_assertion_error');
+    return response.result?.value;
+  }
+
+  close() {
+    this.socket.close();
+  }
+}
+
+async function waitFor(page, expression, timeout = 10_000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (await page.evaluate(expression)) return;
+    await sleep(100);
+  }
+  throw new Error('browser_wait_timeout');
+}
+
+async function click(page, selector) {
+  await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+}
+
+async function setValue(page, selector, value, eventName = 'input') {
+  await page.evaluate(`(() => {
+    const element = document.querySelector(${JSON.stringify(selector)});
+    element.value = ${JSON.stringify(value)};
+    element.dispatchEvent(new Event(${JSON.stringify(eventName)}, { bubbles: true }));
+  })()`);
+}
+
+async function run() {
+  const executable = chromePath();
+  if (!executable) {
+    console.log(JSON.stringify({ ok: true, skipped: true, reason: 'chrome_not_found', redacted: true }));
+    return;
+  }
+
+  const stateFile = join(tmpdir(), `${TEMP_PREFIX}.json`);
+  const userData = join(tmpdir(), `${TEMP_PREFIX}-chrome`);
+  const port = 9300 + (process.pid % 500);
+  let companion;
+  let browser;
+  let page;
+  const checks = [];
+  const check = (name, condition) => {
+    checks.push({ name, ok: Boolean(condition) });
+    if (!condition) throw new Error(`browser_check_failed_${name}`);
+  };
+
+  try {
+    companion = await spawnCompanion(stateFile);
+    browser = await spawnChrome(executable, port, userData);
+    const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    const target = pages.find(item => item.type === 'page');
+    if (!target) throw new Error('chrome_page_missing');
+    page = new DevToolsPage(target.webSocketDebuggerUrl);
+    await page.connect();
+    await page.call('Page.navigate', { url: companion.url });
+    await waitFor(page, "document.readyState === 'complete'");
+    check('studio_loaded', await page.evaluate("document.title === 'Sunday Room Playlist Studio'"));
+
+    await click(page, '#loadFixtures');
+    await waitFor(page, "document.querySelectorAll('#rows tr[data-id]').length === 2");
+    check('sample_fixtures_loaded', await page.evaluate("document.querySelector('#status').textContent.includes('Sample fixtures loaded.')"));
+    check('xmltv_export_enabled', await page.evaluate("!document.querySelector('#exportXmltv').disabled"));
+
+    await setValue(page, '#rows tr[data-id] .name', 'Sunday Room RedZone', 'change');
+    await waitFor(page, "document.querySelector('#rows tr[data-id] .name').value === 'Sunday Room RedZone'");
+    await click(page, '#loadFixtures');
+    await waitFor(page, "document.querySelector('#rows tr[data-id] .name').value === 'Sunday Room RedZone'");
+    check('refresh_reapplies_name_overlay', await page.evaluate("document.querySelector('#rows tr[data-id] .name').value === 'Sunday Room RedZone'"));
+
+    await click(page, '#selectAll');
+    await setValue(page, '#bulkGroup', 'Sunday Sports');
+    await click(page, '#applyBulkGroup');
+    await waitFor(page, "[...document.querySelectorAll('#rows tr[data-id] .group-name')].every(input => input.value === 'Sunday Sports')");
+    check('bulk_group_applied', await page.evaluate("[...document.querySelectorAll('#rows tr[data-id] .group-name')].every(input => input.value === 'Sunday Sports')"));
+
+    await click(page, '#undo');
+    await waitFor(page, "[...document.querySelectorAll('#rows tr[data-id] .group-name')].some(input => input.value !== 'Sunday Sports')");
+    check('bulk_group_undo', await page.evaluate("[...document.querySelectorAll('#rows tr[data-id] .group-name')].some(input => input.value !== 'Sunday Sports')"));
+    await click(page, '#redo');
+    await waitFor(page, "[...document.querySelectorAll('#rows tr[data-id] .group-name')].every(input => input.value === 'Sunday Sports')");
+    check('bulk_group_redo', await page.evaluate("[...document.querySelectorAll('#rows tr[data-id] .group-name')].every(input => input.value === 'Sunday Sports')"));
+
+    const visibleText = await page.evaluate('document.body.innerText');
+    check('provider_urls_not_visible', !visibleText.includes('x36xhzz') && !visibleText.includes('stream.m3u8'));
+    console.log(JSON.stringify({ ok: true, checks, redacted: true }));
+  } catch (error) {
+    console.log(JSON.stringify({ ok: false, checks, error: error.message.startsWith('browser_check_failed_') ? error.message : 'browser_test_failed', redacted: true }));
+    process.exitCode = 1;
+  } finally {
+    page?.close();
+    browser?.child.kill();
+    companion?.child.kill();
+    rmSync(stateFile, { force: true });
+  }
+}
+
+await run();

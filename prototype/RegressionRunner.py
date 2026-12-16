@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -39,6 +40,17 @@ def _tool(name: str, script: str, args: list[str], timeout: int = 120) -> dict:
     return result
 
 
+def _browser_regression() -> dict:
+    node = shutil.which("node")
+    if not node:
+        return {"name": "playlist_studio_browser", "ok": True, "skipped": True, "reason": "node_not_found"}
+    return _run(
+        "playlist_studio_browser",
+        [node, str(ROOT / "prototype" / "PlaylistStudioBrowserTest.mjs")],
+        timeout=120,
+    )
+
+
 def _android_environment() -> dict[str, str]:
     environment = os.environ.copy()
     if environment.get("JAVA_HOME"):
@@ -66,6 +78,7 @@ def run_regression(adb: str | None = None, skip_android: bool = False, serial: s
         _tool("playback_quality_comparator", "PlaybackQualityComparator.py", ["--baseline", "prototype/playback_timeline_fixture.txt", "--candidate", "prototype/playback_timeline_candidate_fixture.txt", "--json"]),
         _tool("network_simulator", "NetworkSimulator.py", ["--fixture", "prototype/network_simulator_fixture.json", "--json"]),
         _tool("cloud_sync_tester", "CloudSyncTester.py", ["--fixture", "prototype/cloud_sync_tester_fixture.json", "--json"]),
+        _browser_regression(),
     ]
     if not skip_android:
         gradle = ROOT / "gradlew.bat"

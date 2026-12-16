@@ -43,6 +43,8 @@ Run `py prototype/Doctor.py playlist app/src/main/assets/sample.m3u --xmltv app/
 
 Start `py prototype/Start_Sunday_Room.py` and open its printed `/studio` URL. The browser editor keeps provider rows separate from custom names, groups, guide IDs, hidden flags, and favorites; refreshes with the same source label reapply those overlays. Export remains a local download. Cloud accounts, shared household state, private hosted exports, and automatic source refresh remain later gates.
 
+Run `node prototype/PlaylistStudioBrowserTest.mjs` for the dependency-free browser regression. It starts a loopback-only companion, loads the bundled M3U/XMLTV fixtures in headless Chrome, verifies the XMLTV export state, refresh-safe name overlays, bulk group undo/redo, and that playback URLs are not visible in the rendered Studio page. The report is redacted and the companion state is temporary.
+
 The same companion can run in Docker Desktop with `docker compose up --build -d`. Set `SUNDAYROOM_PUBLIC_HOST` to the Windows PC's private-LAN address so generated links work from the Shield. The container runs as a non-root user, persists only sanitized metadata in a named volume, keeps the one-time room-token handoff in temporary storage, and never relays live streams.
 
 ### Remote Control Simulator
@@ -79,7 +81,7 @@ The first local runner is implemented as `prototype/RegressionRunner.py`. Run `p
 
 The current Shield smoke seam is `py prototype/Doctor.py shield --adb path/to/adb.exe --serial SERIAL --json`; it checks device readiness, package visibility, and Game Day launch without dumping logcat or provider data. Pass `--serial` whenever USB and network ADB expose the same Shield at the same time.
 
-The physical remote journey is `py prototype/ShieldJourney.py --adb path/to/adb.exe --serial SERIAL --cycles 5 --json`. It launches the installed APK, expands the focused matchup player, opens the guide, browses without selecting, selects one different guide cell, presses Back, and verifies card focus and the Media3 surface return. Reports contain only pass/fail checks and redaction metadata. On the reference Shield run, all 30 cycle checks passed; allow an outer command timeout of at least five minutes because five hardware cycles take several minutes. This gate validates the UI/player continuity contract, not provider stream quality; use the separate playback timeline export with an authorized feed for buffering experiments.
+The physical remote journey is `py prototype/ShieldJourney.py --adb path/to/adb.exe --serial SERIAL --cycles 5 --json`. It launches the installed APK, expands the focused matchup player, opens the guide, browses without selecting, selects one different guide cell, presses Back, and verifies card focus and the Media3 surface return. Reports contain only pass/fail checks and redaction metadata. On the reference Shield run, all 35 cycle checks passed; allow an outer command timeout of at least five minutes because five hardware cycles take several minutes. This gate validates the UI/player continuity contract, not provider stream quality; use the separate playback timeline export with an authorized feed for buffering experiments.
 
 ## Recommended gates
 
