@@ -1,6 +1,7 @@
 package com.sundayroom.app.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class ExternalWatchAuthorityTest {
@@ -64,5 +65,50 @@ class ExternalWatchAuthorityTest {
                 reset = reset
             )
         )
+    }
+
+    @Test
+    fun selectionCodecAndStoreRoundTripWithoutUrls() {
+        val repository = InMemoryRepository()
+        val store = WatchAuthoritySelectionStore(repository)
+        val selection = WatchAuthoritySelection("home", WatchAuthority.SIMKL, 123L)
+
+        store.save(selection)
+
+        assertEquals(selection, store.load("home"))
+        assertEquals(selection, WatchAuthoritySelectionCodec.decode(WatchAuthoritySelectionCodec.encode(selection)))
+        assertEquals(WatchAuthority.LOCAL, store.loadOrDefault("guest").authority)
+        assertFalse(repository.payload.orEmpty().contains("://"))
+    }
+
+    @Test
+    fun malformedSelectionIsIgnored() {
+        assertEquals(
+            null,
+            WatchAuthoritySelectionCodec.decode(
+                "sundayroom-watch-authority-v1\nprofile\thome\nauthority\tTRAKT\nunknown\tvalue\n"
+            )
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun profileLineSeparatorsAreRejected() {
+        WatchAuthoritySelectionStore(InMemoryRepository()).save(
+            WatchAuthoritySelection("home\tguest", WatchAuthority.LOCAL)
+        )
+    }
+
+    private class InMemoryRepository : LocalFirstRepository<String> {
+        var payload: String? = null
+
+        override fun get(entityId: String): String? = payload
+
+        override fun put(entityId: String, value: String, changedAtMs: Long) {
+            payload = value
+        }
+
+        override fun delete(entityId: String, deletedAtMs: Long) {
+            payload = null
+        }
     }
 }

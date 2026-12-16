@@ -143,6 +143,9 @@ import com.sundayroom.app.data.SleeperFantasyDataSource
 import com.sundayroom.app.data.TvmazeMetadataProvider
 import com.sundayroom.app.data.TmdbMetadataProvider
 import com.sundayroom.app.data.HttpTmdbApiTransport
+import com.sundayroom.app.data.WatchAuthority
+import com.sundayroom.app.data.WatchAuthoritySelection
+import com.sundayroom.app.data.WatchAuthoritySelectionStore
 import java.io.File
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -158,6 +161,7 @@ class MainActivity : Activity() {
     private val localStateDatabase by lazy { LocalStateDatabase(this) }
     private val localWatchStateRepository by lazy { SqliteStringRepository(localStateDatabase, "watch_state") }
     private val localPreferenceRepository by lazy { SqliteStringRepository(localStateDatabase, "user_preferences") }
+    private val watchAuthorityStore by lazy { WatchAuthoritySelectionStore(localPreferenceRepository) }
     private val localProviderLibraryCacheRepository by lazy {
         SqliteStringRepository(localStateDatabase, "provider_library_cache")
     }
@@ -181,6 +185,8 @@ class MainActivity : Activity() {
     private var screen = Screen.GAME_DAY
     private var guideReturnScreen = Screen.GAME_DAY
     private var dooDooTheme = false
+    private var watchAuthority = WatchAuthority.LOCAL
+    private lateinit var watchAuthorityButton: Button
     private var playlistChannels = emptyList<PlaylistChannel>()
     private var guide = XmlTvGuide(emptyMap(), emptyList())
     private var guideMappings = emptyMap<String, String>()
@@ -387,6 +393,11 @@ class MainActivity : Activity() {
         window.statusBarColor = backgroundColor
         window.navigationBarColor = backgroundColor
         dooDooTheme = readLocalBoolean(LOCAL_THEME, KEY_THEME, false)
+        watchAuthority = runCatching {
+            watchAuthorityStore.load(DEFAULT_PROFILE_ID)?.authority
+        }.getOrNull() ?: runCatching {
+            WatchAuthority.valueOf(readLocalOptional(LOCAL_WATCH_AUTHORITY, KEY_WATCH_AUTHORITY).orEmpty())
+        }.getOrDefault(WatchAuthority.LOCAL)
         excludeAdultChannels = readLocalBoolean(LOCAL_EXCLUDE_ADULT, KEY_EXCLUDE_ADULT, true)
         subtitleConsent = SubtitleConsent(
             allowOpenSubtitles = readLocalBoolean(LOCAL_ALLOW_OPEN_SUBTITLES, KEY_ALLOW_OPEN_SUBTITLES, false),
@@ -1151,6 +1162,15 @@ class MainActivity : Activity() {
         themeButton = button(themeLabel()) { toggleTheme() }
         themePanel.addView(themeButton, LinearLayout.LayoutParams(-1, dp(54)))
         column.addView(themePanel)
+        column.addView(space(16))
+
+        val watchAuthorityPanel = panel()
+        watchAuthorityPanel.addView(label("WATCH HISTORY AUTHORITY", 11f, mutedColor, true))
+        watchAuthorityPanel.addView(label("Choose which service may become authoritative for this profile.", 20f, textColor, true))
+        watchAuthorityPanel.addView(label("Local is the default. Trakt and SIMKL are selection-only until their account connection is configured; changing this never starts a network request.", 14f, mutedColor, false))
+        watchAuthorityButton = button(watchAuthorityLabel()) { cycleWatchAuthority() }
+        watchAuthorityPanel.addView(watchAuthorityButton, LinearLayout.LayoutParams(-1, dp(54)))
+        column.addView(watchAuthorityPanel)
         column.addView(space(16))
 
         val inputPanel = panel()
@@ -4639,6 +4659,31 @@ class MainActivity : Activity() {
 
     private fun themeLabel(): String = if (dooDooTheme) "✓ Doo Doo & Chuckles enabled" else "Enable Doo Doo & Chuckles theme"
 
+    private fun watchAuthorityLabel(): String = when (watchAuthority) {
+        WatchAuthority.LOCAL -> "Authority: Local (default)"
+        WatchAuthority.TRAKT -> "Authority: Trakt (connection not configured)"
+        WatchAuthority.SIMKL -> "Authority: SIMKL (connection not configured)"
+    }
+
+    private fun cycleWatchAuthority() {
+        watchAuthority = when (watchAuthority) {
+            WatchAuthority.LOCAL -> WatchAuthority.TRAKT
+            WatchAuthority.TRAKT -> WatchAuthority.SIMKL
+            WatchAuthority.SIMKL -> WatchAuthority.LOCAL
+        }
+        val selection = WatchAuthoritySelection(
+            profileId = DEFAULT_PROFILE_ID,
+            authority = watchAuthority,
+            changedAtMs = System.currentTimeMillis().coerceAtLeast(0L)
+        )
+        val saved = runCatching { watchAuthorityStore.save(selection) }.isSuccess
+        if (!saved) {
+            saveLocalPreference(LOCAL_WATCH_AUTHORITY, KEY_WATCH_AUTHORITY, watchAuthority.name)
+        }
+        watchAuthorityButton.text = watchAuthorityLabel()
+        toast("${watchAuthority.name.lowercase().replaceFirstChar { it.uppercase() }} authority selected")
+    }
+
     private fun bufferProfileLabel(): String = "Buffer profile: ${bufferProfile.label} · applies on next launch"
 
     private fun cycleBufferProfile() {
@@ -4916,6 +4961,9 @@ class MainActivity : Activity() {
         private const val KEY_ALLOW_REMOTE_AI = "allow_remote_ai"
         private const val KEY_COMPANION_URL = "companion_url"
         private const val KEY_BUFFER_PROFILE = "buffer_profile"
+        private const val KEY_WATCH_AUTHORITY = "watch_authority"
+        private const val LOCAL_WATCH_AUTHORITY = "watch_authority"
+        private const val DEFAULT_PROFILE_ID = "home"
         private const val ACTION_SAVE_PLAYBACK_DIAGNOSTICS = "com.sundayroom.app.action.SAVE_PLAYBACK_DIAGNOSTICS"
         private const val PLAYBACK_TIMELINE_DEBUG_FILE = "sundayroom-playback-timeline.txt"
         private const val LOCAL_PREFERRED_AUDIO_LANGUAGE = "preferred_audio_language"
