@@ -109,6 +109,9 @@ def _launch(adb: str) -> list[dict[str, str]]:
     if _run(adb, ["get-state"], timeout=10).stdout.strip() != "device":
         raise JourneyError("shield_not_ready")
     _run(adb, ["shell", "am", "force-stop", PACKAGE], timeout=10)
+    # Let Android finish tearing down the previous activity before relaunching
+    # during repeated acceptance cycles.
+    time.sleep(1.0)
     launched = _run(adb, ["shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity"], timeout=15)
     if launched.returncode != 0:
         raise JourneyError("app_launch_failed")
