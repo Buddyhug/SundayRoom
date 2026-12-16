@@ -100,7 +100,15 @@ def _guide_action_focused(nodes: list[dict[str, str]]) -> bool:
 
 def _player_focus(nodes: list[dict[str, str]]) -> bool:
     node = _focused(nodes)
-    return bool(node and node["clickable"] == "true" and not node["text"] and not node["resource_id"])
+    return bool(
+        node
+        and node["clickable"] == "true"
+        and not node["text"]
+        and (
+            not node["resource_id"]
+            or node["resource_id"].endswith("shield_broadcast_surface")
+        )
+    )
 
 
 def _wait_for(adb: str, predicate, timeout: float = 45.0) -> list[dict[str, str]]:
