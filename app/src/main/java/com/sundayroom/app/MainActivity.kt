@@ -817,23 +817,29 @@ class MainActivity : Activity() {
             mainHandler.post {
                 if (activityDestroyed) return@post
                 result.onSuccess { restored ->
-                    mediaWatchStates = restored
-                    val encoded = WatchStateCodec.encode(restored)
-                    preferences.edit().putString(KEY_MEDIA_WATCH_STATE, encoded).apply()
-                    LocalStateAccess.write(
-                        canonical = {
-                            localWatchStateRepository.put(
-                                LOCAL_WATCH_STATE_ID,
-                                encoded,
-                                System.currentTimeMillis()
-                            )
-                        },
-                        fallback = {}
-                    )
-                    renderWatchNext()
-                    refreshLibraryScreens()
-                    settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text = "${restored.size} local watch states restored"
-                    toast("Imported local watch state backup")
+                    confirmLocalRestore(
+                        title = "Restore watch state?",
+                        message = "This will replace the current local watch progress with ${restored.size} saved record${if (restored.size == 1) "" else "s"}.",
+                        confirmLabel = "Restore"
+                    ) {
+                        mediaWatchStates = restored
+                        val encoded = WatchStateCodec.encode(restored)
+                        preferences.edit().putString(KEY_MEDIA_WATCH_STATE, encoded).apply()
+                        LocalStateAccess.write(
+                            canonical = {
+                                localWatchStateRepository.put(
+                                    LOCAL_WATCH_STATE_ID,
+                                    encoded,
+                                    System.currentTimeMillis()
+                                )
+                            },
+                            fallback = {}
+                        )
+                        renderWatchNext()
+                        refreshLibraryScreens()
+                        settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text = "${restored.size} local watch states restored"
+                        toast("Imported local watch state backup")
+                    }
                 }.onFailure { error ->
                     settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text = "Backup failed: ${error.message ?: "invalid file"}"
                     toast("Could not import that local watch state backup")
@@ -866,10 +872,16 @@ class MainActivity : Activity() {
             mainHandler.post {
                 if (activityDestroyed) return@post
                 result.onSuccess { records ->
-                    restoreLocalMetadata(records)
-                    settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text =
-                        "${records.size} safe local metadata records restored · restart to apply display preferences"
-                    toast("Imported safe local metadata backup")
+                    confirmLocalRestore(
+                        title = "Restore safe metadata?",
+                        message = "This will merge ${records.size} safe local metadata record${if (records.size == 1) "" else "s"}. Provider credentials, stream URLs, and playback state are excluded.",
+                        confirmLabel = "Restore"
+                    ) {
+                        restoreLocalMetadata(records)
+                        settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text =
+                            "${records.size} safe local metadata records restored · restart to apply display preferences"
+                        toast("Imported safe local metadata backup")
+                    }
                 }.onFailure { error ->
                     settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text =
                         "Metadata backup failed: ${error.message ?: "invalid file"}"
@@ -877,6 +889,20 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun confirmLocalRestore(
+        title: String,
+        message: String,
+        confirmLabel: String,
+        onConfirm: () -> Unit
+    ) {
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton(confirmLabel) { _, _ -> onConfirm() }
+            .show()
     }
 
     private fun restoreLocalMetadata(records: List<LocalMetadataBackupRecord>) {
