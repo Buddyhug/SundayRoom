@@ -40,7 +40,7 @@ class RegressionRunnerTests(unittest.TestCase):
         self.assertTrue(report["ok"])
         self.assertEqual(report["check_count"], report["passed"])
         self.assertTrue(report["redacted"])
-        self.assertEqual(report["roadmap"]["completed_items"], 27)
+        self.assertEqual(report["roadmap"]["completed_items"], 28)
         self.assertEqual(report["roadmap"]["total_items"], 54)
         self.assertNotIn("password", json.dumps(report).lower())
 
