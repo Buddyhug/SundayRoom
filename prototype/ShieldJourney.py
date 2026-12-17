@@ -11,6 +11,7 @@ from pathlib import Path
 
 
 PACKAGE = "com.sundayroom.app"
+ACTIVITY_CLASS = "com.sundayroom.app.MainActivity"
 REMOTE_XML = "/sdcard/sunday_room_journey.xml"
 DEVICE_SERIAL = None
 # The guide can now initialize provider, subtitle, and playback metadata on
@@ -135,7 +136,7 @@ def _launch(adb: str) -> list[dict[str, str]]:
     # Let Android finish tearing down the previous activity before relaunching
     # during repeated acceptance cycles.
     time.sleep(1.0)
-    launched = _run(adb, ["shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity"], timeout=15)
+    launched = _run(adb, ["shell", "am", "start", "-n", f"{PACKAGE}/{ACTIVITY_CLASS}"], timeout=15)
     if launched.returncode != 0:
         raise JourneyError("app_launch_failed")
     return _wait_for(
@@ -247,11 +248,17 @@ def _browse_and_select(adb: str) -> tuple[bool, bool]:
     return browse_seen, selected
 
 
-def run_journey(adb: str, cycles: int = 5, serial: str | None = None) -> dict:
+def run_journey(
+    adb: str,
+    cycles: int = 5,
+    serial: str | None = None,
+    package: str = "com.sundayroom.app",
+) -> dict:
     if cycles < 1:
         raise ValueError("cycles must be positive")
-    global DEVICE_SERIAL
+    global DEVICE_SERIAL, PACKAGE
     DEVICE_SERIAL = serial
+    PACKAGE = package
     checks = []
     phase = "launch"
     try:
@@ -330,9 +337,10 @@ def main() -> int:
     parser.add_argument("--adb", default="adb")
     parser.add_argument("--cycles", type=int, default=5)
     parser.add_argument("--serial", help="ADB serial when more than one device is connected.")
+    parser.add_argument("--package", default="com.sundayroom.app", help="Installed app package to launch.")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
-    report = run_journey(args.adb, args.cycles, args.serial)
+    report = run_journey(args.adb, args.cycles, args.serial, args.package)
     print(json.dumps(report, indent=None if args.json else 2, sort_keys=True))
     return 0 if report["ok"] else 1
 

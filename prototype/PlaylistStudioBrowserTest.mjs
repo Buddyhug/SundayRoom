@@ -192,16 +192,19 @@ async function run() {
     await page.call('Page.navigate', { url: companion.url });
     await waitFor(page, "document.readyState === 'complete'");
     check('studio_loaded', await page.evaluate("document.title === 'Sunday Room Playlist Studio'"));
-    await waitFor(page, "document.querySelector('#roadmapStatus').textContent.includes('46/53')");
-    check('roadmap_status_visible', await page.evaluate("document.querySelector('#roadmapStatus').textContent.includes('46/53 locally delivered') && document.querySelector('#roadmapStatus').textContent.includes('27/53 acceptance-complete')"));
+    const roadmap = await page.evaluate("fetch('/api/roadmap', { cache: 'no-store' }).then(response => response.json())");
+    const deliveredLabel = `${roadmap.delivered_items}/${roadmap.total_items} locally delivered`;
+    const acceptedLabel = `${roadmap.completed_items}/${roadmap.total_items} acceptance-complete`;
+    await waitFor(page, `document.querySelector('#roadmapStatus').textContent.includes(${JSON.stringify(deliveredLabel)})`);
+    check('roadmap_status_visible', await page.evaluate(`document.querySelector('#roadmapStatus').textContent.includes(${JSON.stringify(deliveredLabel)}) && document.querySelector('#roadmapStatus').textContent.includes(${JSON.stringify(acceptedLabel)})`));
 
     const appUrl = companion.roomUrl;
     if (!appUrl) throw new Error('room_url_missing');
     await page.call('Page.navigate', { url: appUrl });
     await waitFor(page, "location.pathname === '/' && document.readyState === 'complete'");
     check('sunday_room_loaded', await page.evaluate("document.title === 'Sunday Room · Fantasy TV'"));
-    await waitFor(page, "document.querySelector('#roadmapStatus').textContent.includes('46/53')");
-    check('main_app_roadmap_status_visible', await page.evaluate("document.querySelector('#roadmapStatus').textContent.includes('46/53 locally delivered') && document.querySelector('#roadmapStatus').textContent.includes('27/53 acceptance-complete')"));
+    await waitFor(page, `document.querySelector('#roadmapStatus').textContent.includes(${JSON.stringify(deliveredLabel)})`);
+    check('main_app_roadmap_status_visible', await page.evaluate(`document.querySelector('#roadmapStatus').textContent.includes(${JSON.stringify(deliveredLabel)}) && document.querySelector('#roadmapStatus').textContent.includes(${JSON.stringify(acceptedLabel)})`));
 
     await page.call('Page.navigate', { url: companion.url });
     await waitFor(page, "location.pathname === '/studio' && document.readyState === 'complete'");

@@ -85,14 +85,14 @@ Status legend: `[x]` is an accepted roadmap item. `[~]` is a substantial local o
 
 ## Later - Phase 4 and 5 clients and advanced features
 
-- [~] `CLI-01` Add an independent Android TV/Google TV client target with native Kotlin/Media3 playback, D-pad focus, and TV contract conformance tests; keep the Shield as the reference device.
+- [x] `CLI-01` Add an independent Android TV/Google TV client target with native Kotlin/Media3 playback, D-pad focus, and TV contract conformance tests; keep the Shield as the reference device.
 - [~] `CLI-02` Add the desktop web companion for browsing, administration, and remote control; do not relay live streams through the cloud. The PC companion now has a token-protected local metadata snapshot and health endpoint as the first seam.
 - [ ] `CLI-03` Add Apple App Intents/Siri controls and native AVFoundation caption selection after the Apple client checkpoint; Siri is not a subtitle translation backend.
 - [ ] `CLI-04` Add an independent Android mobile client for phones and tablets with native Kotlin/Media3 playback, touch navigation, and mobile capability tests.
 - [ ] `CLI-05` Add an independent Apple mobile client for iPhone and iPad with native Swift/AVFoundation playback, accessibility, and mobile capability tests.
 - [~] `CLI-06` Add an independent Apple TV/tvOS client with native Swift/AVFoundation playback, focus-engine navigation, and tvOS capability tests.
 
-`CLI-01` now has a dedicated `androidTv` APK variant with a TV-only application ID, required Leanback feature declaration, shared Media3 playback, and target-specific unit/build checks. It remains open until a physical Android TV/Google TV device passes D-pad focus, playback, and TV conformance acceptance.
+`CLI-01` now has a dedicated `androidTv` APK variant with a TV-only application ID, required Leanback feature declaration, shared Media3 playback, and target-specific unit/build checks. The `com.sundayroom.app.tv` APK passed the physical Shield five-cycle D-pad, playback-surface, guide no-retune, explicit selection, and Back/focus acceptance on December 16, 2026.
 `CLI-06` has a first native Game Day, fixture guide, HTTPS M3U/XMLTV import, and playback slice in `apple-tv/`. It remains open until physical Apple TV focus and playback checks, contract conformance, profile, and signing work pass.
 - [~] `ADV-01` Add advanced sports mapping, smart playlists, health monitoring, and authorized DVR storage after reliability gates pass.
 - [ ] `ADV-02` Evaluate Fire TV and macOS only after the shared contracts and platform capability matrix are stable.
@@ -140,7 +140,7 @@ The encrypted-backup proof boundary now has `EncryptedBackupArtifact` and `Encry
 
 `DEV-03` now has a deterministic five-cycle contract in `prototype/RemoteControlSimulator.py`, paired with the redacted physical `prototype/ShieldJourney.py` flow. Together they prove guide browsing does not retune, an explicit guide selection is attempted once, the provider connection boundary remains intact, the persistent Media3 surface host is preserved, and Back restores the Game Day broadcast-card focus.
 
-The physical Shield gate is green as of December 14, 2026: the installed debug APK completed five isolated one-cycle `ShieldJourney.py` runs with all 35 checks passing. Reproduction requires a connected authorized Shield, the installed APK, an explicit ADB serial when multiple devices are listed, and an outer command timeout of at least five minutes. This evidence does not claim provider bitrate or buffering quality.
+The physical Shield gate is green as of December 16, 2026: both the default debug package and the dedicated `com.sundayroom.app.tv` Android TV package completed five-cycle `ShieldJourney.py` runs with all 31 checks passing per run (launch plus six checks per cycle). Reproduction requires a connected authorized Shield, the installed APK, an explicit ADB serial when multiple devices are listed, the matching `--package` value for the TV variant, and an outer command timeout of at least five minutes. This evidence does not claim provider bitrate or buffering quality.
 
 `DEV-05` now has a redacted fixture contract in `prototype/PlaybackInspector.py`. It detects player identity changes, multiple provider connections, layout retunes, invalid timings, buffering, load errors, tracks, and failover attempts without accepting provider URLs into its report.
 
