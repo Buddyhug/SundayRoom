@@ -27,8 +27,16 @@ jobs:
           elif command -v xcodegen >/dev/null 2>&1; then
             echo "XcodeGen found at $(command -v xcodegen)"
           else
-            echo "XcodeGen is missing. Install Homebrew and run /opt/homebrew/bin/brew install xcodegen on this Apple Silicon runner." >&2
-            exit 1
+            version="2.49.1"
+            archive="$RUNNER_TEMP/xcodegen.zip"
+            install_dir="$RUNNER_TEMP/xcodegen"
+            curl --fail --location --silent --show-error \
+              --output "$archive" \
+              "https://github.com/yonaskolb/XcodeGen/releases/download/$version/xcodegen.zip"
+            echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $archive" | shasum -a 256 -c
+            mkdir -p "$install_dir"
+            unzip -q "$archive" -d "$install_dir"
+            echo "$install_dir/xcodegen/bin" >> "$GITHUB_PATH"
           fi
       - name: Generate Xcode project
         working-directory: apple-tv
