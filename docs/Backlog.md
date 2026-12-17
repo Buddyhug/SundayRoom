@@ -93,7 +93,7 @@ Status legend: `[x]` is an accepted roadmap item. `[~]` is a substantial local o
 - [~] `CLI-06` Add an independent Apple TV/tvOS client with native Swift/AVFoundation playback, focus-engine navigation, and tvOS capability tests.
 
 `CLI-06` has a first native Game Day, fixture guide, HTTPS M3U/XMLTV import, and playback slice in `apple-tv/`. It remains open until physical Apple TV focus and playback checks, contract conformance, profile, and signing work pass.
-- [ ] `ADV-01` Add advanced sports mapping, smart playlists, health monitoring, and authorized DVR storage after reliability gates pass.
+- [~] `ADV-01` Add advanced sports mapping, smart playlists, health monitoring, and authorized DVR storage after reliability gates pass.
 - [ ] `ADV-02` Evaluate Fire TV and macOS only after the shared contracts and platform capability matrix are stable.
 
 ## Release gates
@@ -144,6 +144,8 @@ The physical Shield gate is green as of December 14, 2026: the installed debug A
 `DEV-05` now has a redacted fixture contract in `prototype/PlaybackInspector.py`. It detects player identity changes, multiple provider connections, layout retunes, invalid timings, buffering, load errors, tracks, and failover attempts without accepting provider URLs into its report.
 
 `DEV-08` now records a bounded, redacted Android playback timeline around the existing Media3 player. The expanded Game Day sidebar exports a versioned report through the user-selected Android document provider, including Shield Downloads or an attached drive, and can save the same report for the debug-only ADB capture helper. Reports include relative event timing, first-ready and first-frame events, rebuffer recovery, buffer reserve, selected tracks, errors, failover events, and lifecycle counters for player prepares, media-item changes, and surface moves; `prototype/PlaybackTimelineInspector.py` summarizes exports without provider data. No provider URL or credential is accepted into the export.
+
+`ADV-01` now has a deterministic local playback-health summary in `app/src/main/java/com/sundayroom/app/data/PlaybackHealth.kt`. It classifies a redacted playback timeline as healthy, degraded, unhealthy, or not started using startup latency, stalls, recoveries, errors, and failovers; the Shield Stream info dialog shows the result without adding network work or exposing provider data. Advanced sports mapping, smart-playlist authoring, and authorized DVR storage remain open.
 
 `PLAY-08` completed on December 14, 2026 with paired redacted captures from the same saved live session, Shield, and network. `Balanced` recorded first-ready at 5,246 ms and first-frame at 3,725 ms; `Steady` recorded first-ready at 4,876 ms and first-frame at 3,972 ms. The comparator passed all gates: stable `media3-player-1`, zero added stalls/errors/failovers/prepares/media-item changes/surface moves, and startup deltas within limits. The rollback decision is to keep `Balanced` as the default; `Steady` remains an eligible candidate for a later, broader authorized-stream review.
 
