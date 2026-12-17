@@ -22,7 +22,9 @@ struct GameDayView: View {
     @State private var streamAddress = ""
     @State private var newChannelName = ""
     @State private var playlistAddress = ""
+    @State private var guideAddress = ""
     @State private var isImporting = false
+    @State private var isImportingGuide = false
     @State private var statusMessage: String?
     @State private var showingPlayer = false
     @State private var errorMessage: String?
@@ -100,6 +102,15 @@ struct GameDayView: View {
                         importPlaylist()
                     }
                     .disabled(isImporting)
+                }
+                HStack(spacing: 16) {
+                    TextField("HTTPS XMLTV guide URL", text: $guideAddress)
+                        .textContentType(.URL)
+                        .autocorrectionDisabled()
+                    Button(isImportingGuide ? "Importing…" : "Import guide") {
+                        importGuide()
+                    }
+                    .disabled(isImportingGuide)
                 }
                 if let statusMessage {
                     Text(statusMessage).foregroundStyle(.green)
@@ -235,6 +246,29 @@ struct GameDayView: View {
                 statusMessage = "Imported \(count) HTTPS channels for this session."
             } catch {
                 errorMessage = "Playlist import failed. Check the HTTPS address and playlist format."
+            }
+        }
+    }
+
+    private func importGuide() {
+        guard let url = StreamAddress.url(from: guideAddress) else {
+            errorMessage = "Enter a valid HTTPS guide URL without credentials in the address."
+            return
+        }
+        isImportingGuide = true
+        statusMessage = nil
+        errorMessage = nil
+        Task { @MainActor in
+            defer { isImportingGuide = false }
+            do {
+                let programmes = try await XMLTVGuideLoader.load(from: url)
+                let count = guide.applyGuide(programmes)
+                guideAddress = ""
+                statusMessage = count == 0
+                    ? "Guide imported, but no channel IDs matched the session playlist."
+                    : "Guide imported for \(count) session channels."
+            } catch {
+                errorMessage = "Guide import failed. Check the HTTPS address and XMLTV format."
             }
         }
     }
