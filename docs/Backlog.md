@@ -4,6 +4,8 @@ The backlog keeps the original Shield roadmap and adds Cloud and Playlist Studio
 
 ## Now - Phase 1 foundation
 
+Status legend: `[x]` is an accepted roadmap item. `[~]` is a substantial local or fixture slice that is delivered, but its external, hosted, hardware, provider, or production acceptance gate remains open. `[ ]` has not reached a deliverable slice yet.
+
 - [x] `ARC-01` Add versioned stable IDs for channels and media that do not contain playback URLs or credentials.
 - [x] `ARC-02` Model provider snapshots separately from channel customizations and expose a pure playlist rules engine.
 - [x] `ARC-03` Define local-first repository, sync transport, secure credential, tombstone, and history-reset interfaces.
@@ -19,7 +21,7 @@ The backlog keeps the original Shield roadmap and adds Cloud and Playlist Studio
 - [x] `FAN-02` Add recap spoiler modes, roster filters, refresh/freshness status, a normalized event adapter, and a sample fallback seam.
 - [x] `FAN-03` Add a background-loaded, read-only Sleeper matchup adapter with saved league/roster selection, live roster totals, and automatic sample fallback.
 - [x] `FAN-05` Restore the saved Sleeper matchup after relaunch without delaying the initial Game Day screen or replacing a newer manual sample/reconnect choice.
-- [ ] `FAN-04` Add an approved play-event adapter and per-player scoring attribution; do not infer live plays from matchup totals.
+- [~] `FAN-04` Add an approved play-event adapter and per-player scoring attribution; do not infer live plays from matchup totals.
 
 ### Phase 1 acceptance criteria
 
@@ -42,18 +44,18 @@ The backlog keeps the original Shield roadmap and adds Cloud and Playlist Studio
 
 - [x] `API-01` Add TMDB metadata with local caching, attribution, rate limiting, and a provider-independent catalog adapter.
 - [x] `API-02` Add TVmaze metadata with caching, attribution, and retry handling for its public rate limits.
-- [ ] `API-03` Add OpenSubtitles modern REST lookup/cache for embedded-track fallback; keep the runtime-only API key out of persistent storage, backups, and logs.
-- [ ] `API-04` Evaluate local/open-source Whisper-compatible captioning before remote AI; add optional Gemini and OpenAI adapters only behind user consent and budget controls.
+- [~] `API-03` Add OpenSubtitles modern REST lookup/cache for embedded-track fallback; keep the runtime-only API key out of persistent storage, backups, and logs.
+- [~] `API-04` Evaluate local/open-source Whisper-compatible captioning before remote AI; add optional Gemini and OpenAI adapters only behind user consent and budget controls.
 - [ ] `API-05` Add read-only Yahoo Fantasy only after access approval; map its events through the normalized adapter and retain labeled sample scores and player-linked recap fixtures as the default fallback. Yahoo OAuth remains outside the Shield default path.
 - [ ] `API-06` Evaluate SportsDataIO only after license/cost approval; do not use trial/scrambled feeds as a live-data acceptance test.
 
 ## Next - Phase 2 Cloud foundation
 
-- [ ] `CLD-01` Evaluate Supabase/PostgreSQL, Auth, Realtime, and Storage against the versioned contract; document the self-hosted equivalent.
-- [ ] `CLD-02` Add universal account, household profiles, profile switching, and device inventory.
-- [ ] `CLD-03` Add device pairing, revocation, token rotation, encrypted backup, restore preview, and selective restore.
-- [ ] `CLD-04` Add offline pull/push queues, cursors, deterministic conflict resolution, tombstone retention, and reset markers.
-- [ ] `CLD-05` Sync favorites, watchlists, watch progress, history, channel customizations, and playlist rules; keep provider secrets local.
+- [~] `CLD-01` Evaluate Supabase/PostgreSQL, Auth, Realtime, and Storage against the versioned contract; document the self-hosted equivalent.
+- [~] `CLD-02` Add universal account, household profiles, profile switching, and device inventory.
+- [~] `CLD-03` Add device pairing, revocation, token rotation, encrypted backup, restore preview, and selective restore.
+- [~] `CLD-04` Add offline pull/push queues, cursors, deterministic conflict resolution, tombstone retention, and reset markers.
+- [~] `CLD-05` Sync favorites, watchlists, watch progress, history, channel customizations, and playlist rules; keep provider secrets local.
 - [ ] `CLD-06` Evaluate Supabase Auth/PostgreSQL/Realtime/Storage and a self-hosted equivalent behind the `sundayroom.v1` interfaces.
 - [ ] `CLD-07` Add Trakt and SIMKL adapters for watch history, progress, and explicit reset semantics after cloud authority is defined.
 
@@ -66,12 +68,12 @@ The backlog keeps the original Shield roadmap and adds Cloud and Playlist Studio
 
 ## Later - Phase 3 Playlist Studio
 
-- [ ] `STU-01` Build a responsive web portal for M3U and Xtream source management.
-- [ ] `STU-02` Consolidate multiple sources with stable IDs, deduplication, filtering, sorting, and provider/source health.
-- [ ] `STU-03` Add English, Spanish, detectable English-subtitled foreign content, and adult-content rules.
-- [ ] `STU-04` Add custom groups, names, logos, EPG mappings, pinned/hide rules, and bulk editing.
-- [ ] `STU-05` Refresh source snapshots and reapply customizations without losing user changes.
-- [ ] `STU-06` Add smart playlists, observable source failover, and rule/version history with undo and restore.
+- [~] `STU-01` Build a responsive web portal for M3U and Xtream source management.
+- [~] `STU-02` Consolidate multiple sources with stable IDs, deduplication, filtering, sorting, and provider/source health.
+- [~] `STU-03` Add English, Spanish, detectable English-subtitled foreign content, and adult-content rules.
+- [~] `STU-04` Add custom groups, names, logos, EPG mappings, pinned/hide rules, and bulk editing.
+- [~] `STU-05` Refresh source snapshots and reapply customizations without losing user changes.
+- [~] `STU-06` Add smart playlists, observable source failover, and rule/version history with undo and restore.
 - [x] `STU-07` Add private, revocable M3U/XMLTV exports with expiration, scope, and download audit for the local companion alpha.
 
 ### Phase 3 acceptance criteria
@@ -84,11 +86,11 @@ The backlog keeps the original Shield roadmap and adds Cloud and Playlist Studio
 ## Later - Phase 4 and 5 clients and advanced features
 
 - [ ] `CLI-01` Add an independent Android TV/Google TV client target with native Kotlin/Media3 playback, D-pad focus, and TV contract conformance tests; keep the Shield as the reference device.
-- [ ] `CLI-02` Add the desktop web companion for browsing, administration, and remote control; do not relay live streams through the cloud. The PC companion now has a token-protected local metadata snapshot and health endpoint as the first seam.
+- [~] `CLI-02` Add the desktop web companion for browsing, administration, and remote control; do not relay live streams through the cloud. The PC companion now has a token-protected local metadata snapshot and health endpoint as the first seam.
 - [ ] `CLI-03` Add Apple App Intents/Siri controls and native AVFoundation caption selection after the Apple client checkpoint; Siri is not a subtitle translation backend.
 - [ ] `CLI-04` Add an independent Android mobile client for phones and tablets with native Kotlin/Media3 playback, touch navigation, and mobile capability tests.
 - [ ] `CLI-05` Add an independent Apple mobile client for iPhone and iPad with native Swift/AVFoundation playback, accessibility, and mobile capability tests.
-- [ ] `CLI-06` Add an independent Apple TV/tvOS client with native Swift/AVFoundation playback, focus-engine navigation, and tvOS capability tests.
+- [~] `CLI-06` Add an independent Apple TV/tvOS client with native Swift/AVFoundation playback, focus-engine navigation, and tvOS capability tests.
 
 `CLI-06` has a first native Game Day, fixture guide, HTTPS M3U/XMLTV import, and playback slice in `apple-tv/`. It remains open until physical Apple TV focus and playback checks, contract conformance, profile, and signing work pass.
 - [ ] `ADV-01` Add advanced sports mapping, smart playlists, health monitoring, and authorized DVR storage after reliability gates pass.
