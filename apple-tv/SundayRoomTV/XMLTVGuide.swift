@@ -68,8 +68,11 @@ enum XMLTVGuide {
             guard let value else { return nil }
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = value.contains(" ") ? "yyyyMMddHHmmss Z" : "yyyyMMddHHmmss"
-            return formatter.date(from: value)
+            for format in ["yyyyMMddHHmmss Z", "yyyyMMddHHmmssZ", "yyyyMMddHHmmss"] {
+                formatter.dateFormat = format
+                if let date = formatter.date(from: value) { return date }
+            }
+            return nil
         }
     }
 }

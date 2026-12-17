@@ -58,4 +58,14 @@ final class XMLTVGuideTests: XCTestCase {
         """
         XCTAssertTrue(XMLTVGuide.parse(Data(xml.utf8)).isEmpty)
     }
+
+    func testParsesCompactTimezoneTimestamp() {
+        let xml = """
+        <tv>
+          <programme start="20260101000000Z" stop="20260101010000Z" channel="sports.one"><title>UTC Football</title></programme>
+        </tv>
+        """
+        let programmes = XMLTVGuide.parse(Data(xml.utf8))
+        XCTAssertEqual(programmes.map(\.title), ["UTC Football"])
+    }
 }
