@@ -98,6 +98,7 @@ def run_acceptance(base_url: str, room_token: str, opener=None) -> dict:
     checks: list[dict] = []
     device_id = f"lan-acceptance-{secrets.token_hex(4)}"
     device_token: str | None = None
+    pair_created = False
 
     status, health = _request(opener, base_url, "/healthz")
     _check(checks, "health_status", status == 200 and isinstance(health, dict) and health.get("status") == "ok", status)
@@ -160,6 +161,7 @@ def run_acceptance(base_url: str, room_token: str, opener=None) -> dict:
             token=room_token,
             payload={"deviceId": device_id, "label": "LAN acceptance", "householdId": "default-household"},
         )
+        pair_created = status == 201
         device_token = paired.get("deviceToken") if isinstance(paired, dict) else None
         _check(
             checks,
@@ -193,7 +195,7 @@ def run_acceptance(base_url: str, room_token: str, opener=None) -> dict:
             status,
         )
     finally:
-        if device_token:
+        if pair_created:
             status, _ = _request(
                 opener,
                 base_url,
@@ -203,6 +205,7 @@ def run_acceptance(base_url: str, room_token: str, opener=None) -> dict:
                 payload={"deviceId": device_id},
             )
             _check(checks, "device_revocation", status == 200, status)
+        if device_token:
             status, _ = _request(
                 opener,
                 base_url,
