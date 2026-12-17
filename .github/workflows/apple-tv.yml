@@ -37,6 +37,11 @@ jobs:
             mkdir -p "$install_dir"
             unzip -q "$archive" -d "$install_dir"
             echo "$install_dir/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Verify Xcode and tvOS SDK
+        run: |
+          xcode-select -p
+          xcodebuild -version
+          xcrun --sdk appletvos --show-sdk-version
           fi
       - name: Generate Xcode project
         working-directory: apple-tv
