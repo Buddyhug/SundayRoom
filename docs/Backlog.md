@@ -57,7 +57,7 @@ Status legend: `[x]` is an accepted roadmap item. `[~]` is a substantial local o
 - [~] `CLD-04` Add offline pull/push queues, cursors, deterministic conflict resolution, tombstone retention, and reset markers.
 - [~] `CLD-05` Sync favorites, watchlists, watch progress, history, channel customizations, and playlist rules; keep provider secrets local.
 - [ ] `CLD-06` Evaluate Supabase Auth/PostgreSQL/Realtime/Storage and a self-hosted equivalent behind the `sundayroom.v1` interfaces.
-- [ ] `CLD-07` Add Trakt and SIMKL adapters for watch history, progress, and explicit reset semantics after cloud authority is defined.
+- [~] `CLD-07` Add Trakt and SIMKL adapters for watch history, progress, and explicit reset semantics after cloud authority is defined.
 
 ### Phase 2 acceptance criteria
 
