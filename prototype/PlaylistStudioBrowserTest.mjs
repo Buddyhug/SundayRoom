@@ -190,6 +190,8 @@ async function run() {
     await page.call('Page.navigate', { url: companion.url });
     await waitFor(page, "document.readyState === 'complete'");
     check('studio_loaded', await page.evaluate("document.title === 'Sunday Room Playlist Studio'"));
+    await waitFor(page, "document.querySelector('#roadmapStatus').textContent.includes('44/53')");
+    check('roadmap_status_visible', await page.evaluate("document.querySelector('#roadmapStatus').textContent.includes('44/53 locally delivered') && document.querySelector('#roadmapStatus').textContent.includes('27/53 acceptance-complete')"));
 
     await click(page, '#loadFixtures');
     await waitFor(page, "document.querySelectorAll('#rows tr[data-id]').length === 2");

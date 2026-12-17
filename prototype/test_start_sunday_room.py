@@ -55,6 +55,15 @@ class SundayRoomServerTest(unittest.TestCase):
         self.assertEqual('ok', body['status'])
         self.assertNotIn(app.TOKEN, json.dumps(body))
 
+    def test_roadmap_endpoint_exposes_redacted_progress(self):
+        status, body = self.request('GET', '/api/roadmap')
+        self.assertEqual(200, status)
+        self.assertEqual('sundayroom.roadmap.v1', body['apiVersion'])
+        self.assertEqual(27, body['completed_items'])
+        self.assertEqual(44, body['delivered_items'])
+        self.assertIn('CLD-07', body['partial_items'])
+        self.assertNotIn(app.TOKEN, json.dumps(body))
+
     def test_room_link_handoff_is_file_based(self):
         with tempfile.TemporaryDirectory() as directory:
             previous_temp = app.os.environ.get('TEMP')
