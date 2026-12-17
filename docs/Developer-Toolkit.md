@@ -87,6 +87,8 @@ The current Shield smoke seam is `py prototype/Doctor.py shield --adb path/to/ad
 
 The physical remote journey is `py prototype/ShieldJourney.py --adb path/to/adb.exe --serial SERIAL --cycles 5 --json`. It launches the installed APK, expands the focused matchup player, opens the guide, browses without selecting, selects one different guide cell, presses Back, and verifies card focus and the Media3 surface return. Reports contain only pass/fail checks and redaction metadata. On the reference Shield run, all 35 cycle checks passed; allow an outer command timeout of at least five minutes because five hardware cycles take several minutes. This gate validates the UI/player continuity contract, not provider stream quality; use the separate playback timeline export with an authorized feed for buffering experiments.
 
+`py prototype/AndroidTvContract.py --json` checks the source-level Android TV target without credentials. After assembly, pass `--apk app/build/outputs/apk/androidTv/app-androidTv.apk` to inspect the actual artifact with `aapt2`; it verifies the `.tv` package identity, version suffix, required Leanback feature, optional touchscreen feature, Leanback launcher, and banner. The check is included in both Android workflows and does not replace physical D-pad, playback, or device-matrix acceptance.
+
 ## Recommended gates
 
 1. Build Stream Doctor and Playlist Doctor before optimizing buffering or multi-provider refresh.

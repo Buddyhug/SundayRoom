@@ -71,6 +71,10 @@ jobs:
         shell: bash
         run: bash ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:testAndroidTvUnitTest :app:assembleAndroidTv --no-daemon --console=plain --stacktrace -Pkotlin.compiler.execution.strategy=in-process
 
+      - name: Verify Android TV artifact contract
+        shell: bash
+        run: python3 prototype/AndroidTvContract.py --apk app/build/outputs/apk/androidTv/app-androidTv.apk --json
+
       - name: Upload debug APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
