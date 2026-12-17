@@ -6,6 +6,46 @@ import org.junit.Test
 
 class RecordingTest {
     @Test
+    fun buildsARecentGuidePreviewWithoutUnknownChannelsOrExpiredPrograms() {
+        val now = 1_700_000_000_000L
+        val guide = XmlTvGuide(
+            channelNames = emptyMap(),
+            programs = listOf(
+                XmlTvProgram("sports", "Game A", "20231114221320 +0000", "20231114222320 +0000"),
+                XmlTvProgram("unknown", "Unknown", "20231114221320 +0000", "20231114222320 +0000"),
+                XmlTvProgram("sports", "Old Game", "20231114215320 +0000", "20231114220320 +0000")
+            )
+        )
+        val channels = listOf(PlaylistChannel("sports", "Sports", "https://example.test/live", group = "Sports"))
+
+        val preview = RecordingPlanner.fromGuide(guide, channels, nowMs = now, horizonMs = 60 * 60 * 1_000L)
+
+        assertEquals(listOf("Game A"), preview.map { it.title })
+        assertEquals("sports:20231114221320 +0000", preview.single().id)
+    }
+
+    @Test
+    fun guidePreviewKeepsSameGroupConflictsForTunerPlanning() {
+        val now = 1_700_000_000_000L
+        val guide = XmlTvGuide(
+            channelNames = emptyMap(),
+            programs = listOf(
+                XmlTvProgram("one", "Game A", "20231114221320 +0000", "20231114222320 +0000"),
+                XmlTvProgram("two", "Game B", "20231114221820 +0000", "20231114222820 +0000")
+            )
+        )
+        val channels = listOf(
+            PlaylistChannel("one", "One", "https://example.test/one", group = "Sports"),
+            PlaylistChannel("two", "Two", "https://example.test/two", group = "Sports")
+        )
+
+        val preview = RecordingPlanner.fromGuide(guide, channels, nowMs = now)
+
+        assertEquals(1, RecordingPlanner.conflicts(preview).size)
+        assertEquals(listOf("Game A"), RecordingPlanner.choose(preview, maxTuners = 1).map { it.title })
+    }
+
+    @Test
     fun findsOnlyOverlappingRequestsInTheSameSourceGroup() {
         val requests = listOf(
             RecordingRequest("a", "Game A", "tuner", 0L, 10_000L),

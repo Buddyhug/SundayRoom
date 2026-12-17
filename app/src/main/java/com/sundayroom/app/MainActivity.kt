@@ -106,6 +106,7 @@ import com.sundayroom.app.data.PlaybackTimelineEventType
 import com.sundayroom.app.data.PlaybackTimelineSessionKind
 import com.sundayroom.app.data.PlaybackHealthAnalyzer
 import com.sundayroom.app.data.PlaybackTrackPreferences
+import com.sundayroom.app.data.RecordingPlanner
 import com.sundayroom.app.data.MetadataLookup
 import com.sundayroom.app.data.MetadataQuery
 import com.sundayroom.app.data.RepositoryMetadataCache
@@ -1399,6 +1400,7 @@ class MainActivity : Activity() {
         inputPanel.addView(inputActions)
         inputPanel.addView(space(8))
         inputPanel.addView(button("Load M3U from URL") { promptForM3uUrl() }, LinearLayout.LayoutParams(-1, dp(54)))
+        inputPanel.addView(button("Preview local DVR plan") { showRecordingPlanner() }, LinearLayout.LayoutParams(-1, dp(54)))
         settingsStatus = label("${playlistChannels.size} playlist channels · ${guide.programs.size} guide programmes", 13f, mutedColor, false)
         inputPanel.addView(settingsStatus)
         inputPanel.addView(label("Audio default: ${preferredAudioLanguage ?: "Auto"} · Captions default: ${preferredCaptionLanguage ?: "Off"}", 13f, mutedColor, false))
@@ -1585,6 +1587,43 @@ class MainActivity : Activity() {
         samplePanel.addView(button("Reload sample fixtures") { reloadSampleFixtures() }, LinearLayout.LayoutParams(-1, dp(54)))
         column.addView(samplePanel)
         return scroll
+    }
+
+    private fun showRecordingPlanner() {
+        val requests = RecordingPlanner.fromGuide(guide, playlistChannels)
+        if (requests.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("No recording window")
+                .setMessage("Import a guide and playlist with programmes in the next 24 hours to preview a local DVR plan.")
+                .setPositiveButton("Close", null)
+                .show()
+            return
+        }
+        val conflicts = RecordingPlanner.conflicts(requests)
+        val selected = RecordingPlanner.choose(requests, maxTuners = 1)
+        val titlesById = requests.associateBy { it.id }
+        val selectedText = selected.take(8).joinToString("\n") { "• ${it.title} · ${it.sourceGroup}" }
+        val conflictText = conflicts.take(5).joinToString("\n") { conflict ->
+            val first = titlesById[conflict.requestId]?.title ?: conflict.requestId
+            val second = titlesById[conflict.conflictingRequestId]?.title ?: conflict.conflictingRequestId
+            "• $first ↔ $second"
+        }
+        val details = buildString {
+            append("${requests.size} guide windows in the next 24 hours.\n")
+            append("One-tuner preview selects ${selected.size} window(s) and finds ${conflicts.size} conflict(s).\n\n")
+            append("SELECTED\n")
+            append(selectedText)
+            if (conflicts.isNotEmpty()) {
+                append("\n\nCONFLICTS\n")
+                append(conflictText)
+            }
+            append("\n\nPreview only: no recording file, provider request, or playback change is created.")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Local DVR plan")
+            .setMessage(details)
+            .setPositiveButton("Close", null)
+            .show()
     }
 
     private fun buildLibraryScreen(kind: MediaKind): View {
