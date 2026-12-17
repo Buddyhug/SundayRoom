@@ -104,6 +104,7 @@ import com.sundayroom.app.data.PlaybackBufferProfile
 import com.sundayroom.app.data.PlaybackTimelineRecorder
 import com.sundayroom.app.data.PlaybackTimelineEventType
 import com.sundayroom.app.data.PlaybackTimelineSessionKind
+import com.sundayroom.app.data.PlaybackHealthAnalyzer
 import com.sundayroom.app.data.PlaybackTrackPreferences
 import com.sundayroom.app.data.MetadataLookup
 import com.sundayroom.app.data.MetadataQuery
@@ -3981,6 +3982,7 @@ class MainActivity : Activity() {
 
     private fun showStreamDiagnostics() {
         val timeline = playbackTimeline.snapshot()
+        val health = PlaybackHealthAnalyzer.analyze(timeline)
         val firstFrameCount = timeline.events.count { it.eventType == PlaybackTimelineEventType.FIRST_FRAME }
         val recoveryCount = timeline.events.count { it.eventType == PlaybackTimelineEventType.RECOVERED }
         val playbackState = when (player.playbackState) {
@@ -3999,6 +4001,7 @@ class MainActivity : Activity() {
         val details = listOf(
             "Channel: ${currentMediaTitle ?: currentChannel?.name ?: "None selected"}",
             "State: $playbackState",
+            "Health: ${health.statusLabel} · ${health.detail}",
             "Buffered ahead: ${bufferSeconds}s (${player.bufferedPercentage}%)",
             "Last buffering duration: ${bufferingSeconds}s",
             "Stall checks: $bufferingStallChecks",
