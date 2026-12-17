@@ -16,10 +16,10 @@ permissions:
 
 jobs:
   simulator-build:
-    runs-on: macos-latest
+    runs-on: [self-hosted, macOS, ARM64, tvos]
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate Xcode project
