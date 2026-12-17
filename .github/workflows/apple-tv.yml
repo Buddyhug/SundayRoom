@@ -20,8 +20,16 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Check XcodeGen
+        run: |
+          if [ -x /opt/homebrew/bin/xcodegen ]; then
+            echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          elif command -v xcodegen >/dev/null 2>&1; then
+            echo "XcodeGen found at $(command -v xcodegen)"
+          else
+            echo "XcodeGen is missing. Install Homebrew and run /opt/homebrew/bin/brew install xcodegen on this Apple Silicon runner." >&2
+            exit 1
+          fi
       - name: Generate Xcode project
         working-directory: apple-tv
         run: xcodegen generate
