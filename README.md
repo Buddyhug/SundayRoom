@@ -11,7 +11,7 @@ For two-device chat and a local companion service on home Wi-Fi, run `py prototy
 
 Validate the PC companion with `py -m unittest discover -s prototype -p "test_*.py"`.
 
-Print the current roadmap counter with `py prototype/RoadmapCheckpoint.py` or use `--json` for automation. It reports the active phase, completed backlog count, next acceptance group, open item IDs, and remaining milestones without reading provider credentials.
+Print the current roadmap counter with `py prototype/RoadmapCheckpoint.py` or use `--json` for automation. It reports the active phase, accepted backlog count, locally delivered slices, partial item IDs, next acceptance group, open item IDs, and remaining milestones without reading provider credentials. A `[~]` backlog marker means the local/fixture slice is delivered while an external, hosted, hardware, provider, or production gate remains open.
 
 The same PC service serves the local Playlist Studio at the printed `/studio` URL. It imports M3U/XMLTV in the browser, keeps overlays local to that tab, and exports locally; it is not cloud storage and does not upload provider data.
 

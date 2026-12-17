@@ -40,9 +40,14 @@ jobs:
       - name: Print roadmap checkpoint
         shell: bash
         run: |
+          python prototype/RoadmapCheckpoint.py
           checkpoint="$(python prototype/RoadmapCheckpoint.py --json)"
           printf '%s\n' "$checkpoint"
-          printf '## Roadmap checkpoint\n```json\n%s\n```\n' "$checkpoint" >> "$GITHUB_STEP_SUMMARY"
+          {
+            printf '## Roadmap checkpoint\n'
+            python prototype/RoadmapCheckpoint.py
+            printf '\n```json\n%s\n```\n' "$checkpoint"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run credential-safe prototype tests
         run: python -m unittest discover -s prototype -p "test_*.py"
