@@ -18,6 +18,13 @@ android {
     }
 
     buildTypes {
+        create("androidTv") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".tv"
+            versionNameSuffix = "-tv"
+            isDebuggable = true
+            matchingFallbacks += listOf("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

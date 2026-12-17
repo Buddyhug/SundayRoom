@@ -1,5 +1,6 @@
 package com.sundayroom.app.data
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -12,6 +13,14 @@ class PlatformCapabilitiesTest {
         assertTrue(SundayRoomCapability.LIVE_PLAYBACK in current)
         assertTrue(SundayRoomCapability.DVR_PLANNING in current)
         assertTrue(SundayRoomCapability.WATCH_ROOM_TIMELINE in current)
+    }
+
+    @Test
+    fun androidTvTargetSharesTheShieldContractUntilDeviceAcceptance() {
+        assertEquals(
+            PlatformCapabilityMatrix.current(SundayRoomPlatform.NVIDIA_SHIELD),
+            PlatformCapabilityMatrix.current(SundayRoomPlatform.ANDROID_TV)
+        )
     }
 
     @Test

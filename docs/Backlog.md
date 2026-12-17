@@ -85,13 +85,14 @@ Status legend: `[x]` is an accepted roadmap item. `[~]` is a substantial local o
 
 ## Later - Phase 4 and 5 clients and advanced features
 
-- [ ] `CLI-01` Add an independent Android TV/Google TV client target with native Kotlin/Media3 playback, D-pad focus, and TV contract conformance tests; keep the Shield as the reference device.
+- [~] `CLI-01` Add an independent Android TV/Google TV client target with native Kotlin/Media3 playback, D-pad focus, and TV contract conformance tests; keep the Shield as the reference device.
 - [~] `CLI-02` Add the desktop web companion for browsing, administration, and remote control; do not relay live streams through the cloud. The PC companion now has a token-protected local metadata snapshot and health endpoint as the first seam.
 - [ ] `CLI-03` Add Apple App Intents/Siri controls and native AVFoundation caption selection after the Apple client checkpoint; Siri is not a subtitle translation backend.
 - [ ] `CLI-04` Add an independent Android mobile client for phones and tablets with native Kotlin/Media3 playback, touch navigation, and mobile capability tests.
 - [ ] `CLI-05` Add an independent Apple mobile client for iPhone and iPad with native Swift/AVFoundation playback, accessibility, and mobile capability tests.
 - [~] `CLI-06` Add an independent Apple TV/tvOS client with native Swift/AVFoundation playback, focus-engine navigation, and tvOS capability tests.
 
+`CLI-01` now has a dedicated `androidTv` APK variant with a TV-only application ID, required Leanback feature declaration, shared Media3 playback, and target-specific unit/build checks. It remains open until a physical Android TV/Google TV device passes D-pad focus, playback, and TV conformance acceptance.
 `CLI-06` has a first native Game Day, fixture guide, HTTPS M3U/XMLTV import, and playback slice in `apple-tv/`. It remains open until physical Apple TV focus and playback checks, contract conformance, profile, and signing work pass.
 - [~] `ADV-01` Add advanced sports mapping, smart playlists, health monitoring, and authorized DVR storage after reliability gates pass.
 - [ ] `ADV-02` Evaluate Fire TV and macOS only after the shared contracts and platform capability matrix are stable.
