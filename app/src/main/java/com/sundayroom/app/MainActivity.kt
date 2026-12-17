@@ -130,6 +130,8 @@ import com.sundayroom.app.data.HouseholdProfile
 import com.sundayroom.app.data.HouseholdProfileKind
 import com.sundayroom.app.data.AndroidBackupKeyProvider
 import com.sundayroom.app.data.EncryptedHouseholdDirectoryStore
+import com.sundayroom.app.data.EncryptedBackupArtifact
+import com.sundayroom.app.data.HouseholdBackupFileCodec
 import com.sundayroom.app.data.LocalHouseholdDirectory
 import com.sundayroom.app.data.LocalHouseholdDirectoryStore
 import com.sundayroom.app.data.SundayRoomPlatform
@@ -380,7 +382,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private enum class ImportType { M3U, XMLTV, EXTERNAL_CAPTIONS, LOCAL_WATCH_STATE, LOCAL_METADATA }
+    private enum class ImportType { M3U, XMLTV, EXTERNAL_CAPTIONS, LOCAL_WATCH_STATE, LOCAL_METADATA, HOUSEHOLD_BACKUP }
 
     private data class PendingTextExport(
         val fileName: String,
@@ -817,6 +819,22 @@ class MainActivity : Activity() {
         )
     }
 
+    private fun exportHouseholdBackup() {
+        val createdAtMs = System.currentTimeMillis().coerceAtLeast(0L)
+        val artifact = runCatching {
+            localHouseholdStore.exportArtifact("local-$createdAtMs", createdAtMs)
+        }.getOrNull()
+        if (artifact == null) {
+            toast("The encrypted household backup is not available")
+            return
+        }
+        launchTextExport(
+            fileName = "sunday-room-household.backup",
+            text = HouseholdBackupFileCodec.encode(artifact),
+            successMessage = "Saved encrypted household backup"
+        )
+    }
+
     private fun launchTextExport(fileName: String, text: String, successMessage: String) {
         pendingTextExport = PendingTextExport(fileName, text, successMessage)
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
@@ -923,6 +941,109 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun importHouseholdBackup(uri: Uri) {
+        householdStatus.takeIf { ::householdStatus.isInitialized }?.text = "Reading encrypted household backup…"
+        executeNetwork {
+            val result = runCatching {
+                val text = contentResolver.openInputStream(uri)?.use { input ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(8 * 1024)
+                    var totalBytes = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        totalBytes += count
+                        if (totalBytes > MAX_LOCAL_BACKUP_BYTES) {
+                            throw IllegalArgumentException("backup is too large")
+                        }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray().toString(Charsets.UTF_8)
+                } ?: throw IllegalArgumentException("empty household backup")
+                val artifact = HouseholdBackupFileCodec.decode(text)
+                    ?: throw IllegalArgumentException("invalid encrypted household backup")
+                val preview = localHouseholdStore.previewArtifact(artifact)
+                    ?: throw IllegalArgumentException("backup could not be decrypted on this device")
+                artifact to preview
+            }
+            mainHandler.post {
+                if (activityDestroyed) return@post
+                result.onSuccess { (artifact, preview) ->
+                    showHouseholdRestoreDialog(artifact, preview)
+                }.onFailure { error ->
+                    renderHouseholdPanel()
+                    toast("Could not import that household backup: ${error.message ?: "invalid file"}")
+                }
+            }
+        }
+    }
+
+    private fun showHouseholdRestoreDialog(
+        artifact: EncryptedBackupArtifact,
+        preview: com.sundayroom.app.data.HouseholdDirectoryRestorePreview
+    ) {
+        if (preview.householdId != householdDirectory.snapshot().householdId) {
+            toast("That backup belongs to a different household")
+            return
+        }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(4), dp(22), 0)
+        }
+        form.addView(label("Choose what to merge. Existing local playback and provider data are not touched.", 13f, mutedColor, false))
+        form.addView(space(8))
+        val profileChecks = preview.profileIds.map { profileId ->
+            CheckBox(this).apply {
+                text = "Profile: $profileId"
+                setTextColor(textColor)
+                setTextSize(14f)
+                isChecked = true
+            }.also { check -> form.addView(check, LinearLayout.LayoutParams(-1, dp(48))) }
+        }
+        val deviceChecks = preview.deviceIds.map { deviceId ->
+            CheckBox(this).apply {
+                text = "Device: $deviceId"
+                setTextColor(textColor)
+                setTextSize(14f)
+                isChecked = true
+            }.also { check -> form.addView(check, LinearLayout.LayoutParams(-1, dp(48))) }
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Restore household backup")
+            .setMessage("Encrypted backup · ${preview.profileIds.size} profiles · ${preview.deviceIds.size} devices")
+            .setView(form)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Restore selected") { _, _ ->
+                val selection = com.sundayroom.app.data.HouseholdDirectoryRestoreSelection(
+                    profileIds = profileChecks.filter { it.isChecked }.map { it.text.toString().removePrefix("Profile: ") }.toSet(),
+                    deviceIds = deviceChecks.filter { it.isChecked }.map { it.text.toString().removePrefix("Device: ") }.toSet()
+                )
+                val restored = runCatching {
+                    localHouseholdStore.restoreArtifact(
+                        artifact = artifact,
+                        current = householdDirectory.snapshot(),
+                        selection = selection,
+                        changedAtMs = System.currentTimeMillis().coerceAtLeast(0L)
+                    )
+                }
+                restored.onSuccess { snapshot ->
+                    if (snapshot == null) {
+                        toast("The household backup is no longer available")
+                    } else {
+                        householdDirectory = LocalHouseholdDirectory(snapshot)
+                        watchAuthority = runCatching { watchAuthorityStore.load(activeHouseholdProfileId())?.authority }
+                            .getOrNull() ?: WatchAuthority.LOCAL
+                        if (::watchAuthorityButton.isInitialized) watchAuthorityButton.text = watchAuthorityLabel()
+                        renderHouseholdPanel()
+                        toast("Household backup restored")
+                    }
+                }.onFailure { error ->
+                    toast("Could not restore household backup: ${error.message ?: "invalid file"}")
+                }
+            }
+            .show()
     }
 
     private fun confirmLocalRestore(
@@ -1258,6 +1379,10 @@ class MainActivity : Activity() {
         householdPanel.addView(householdDeviceList)
         householdPanel.addView(space(4))
         householdPanel.addView(label("Revoked devices remain visible and cannot sync until an explicit re-pairing flow is added.", 12f, mutedColor, false))
+        householdPanel.addView(space(10))
+        householdPanel.addView(button("Export encrypted household backup") { exportHouseholdBackup() }, LinearLayout.LayoutParams(-1, dp(54)))
+        householdPanel.addView(space(6))
+        householdPanel.addView(button("Restore encrypted household backup") { launchImport(ImportType.HOUSEHOLD_BACKUP) }, LinearLayout.LayoutParams(-1, dp(54)))
         column.addView(householdPanel)
         renderHouseholdPanel()
         column.addView(space(16))
@@ -4124,7 +4249,10 @@ class MainActivity : Activity() {
         pendingImport = type
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            this.type = if (type == ImportType.LOCAL_WATCH_STATE || type == ImportType.LOCAL_METADATA) "*/*" else "text/*"
+            this.type = if (type == ImportType.LOCAL_WATCH_STATE ||
+                type == ImportType.LOCAL_METADATA ||
+                type == ImportType.HOUSEHOLD_BACKUP
+            ) "*/*" else "text/*"
         }
         startActivityForResult(intent, REQUEST_IMPORT)
     }
@@ -4490,6 +4618,7 @@ class MainActivity : Activity() {
             ImportType.EXTERNAL_CAPTIONS -> importExternalCaptions(uri)
             ImportType.LOCAL_WATCH_STATE -> importLocalWatchState(uri)
             ImportType.LOCAL_METADATA -> importLocalMetadata(uri)
+            ImportType.HOUSEHOLD_BACKUP -> importHouseholdBackup(uri)
             null -> Unit
         }
     }
