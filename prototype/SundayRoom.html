@@ -1882,4 +1882,6 @@ function configureRedZone(){
 }
 $('rzPlay').onclick=()=>{if(rzCard.classList.contains('rzActive'))stopRedZone();else if(redZoneURL)startRedZone(redZoneURL);else configureRedZone()};
 $('rzSource').onclick=configureRedZone;
-</script></body></html>
+const roadmapStatus=document.createElement('span');roadmapStatus.id='roadmapStatus';roadmapStatus.className='roadmap-status';roadmapStatus.setAttribute('role','status');roadmapStatus.textContent='Reading local roadmap…';document.querySelector('footer')?.append(' · ',roadmapStatus);
+fetch('/api/roadmap',{cache:'no-store'}).then(response=>{if(!response.ok)throw new Error('roadmap_unavailable');return response.json()}).then(roadmap=>{const total=Number(roadmap.total_items);const delivered=Number(roadmap.delivered_items);const complete=Number(roadmap.completed_items);if([total,delivered,complete].every(Number.isFinite))roadmapStatus.textContent=`${delivered}/${total} locally delivered · ${complete}/${total} acceptance-complete`}).catch(()=>{roadmapStatus.textContent='Roadmap status is available from the local companion.'});
+</script><style id="roadmap-status-style">.roadmap-status{display:inline-flex;align-items:center;padding:4px 9px;border:1px solid #405247;border-radius:999px;background:#18201b;color:#c5d0c4;font:700 10px/1.4 'IBM Plex Mono',monospace;letter-spacing:.04em;text-transform:uppercase}.roadmap-status::before{content:'↗';color:#c3f26a;margin-right:6px}@media(max-width:600px){.roadmap-status{margin-top:8px}}</style></body></html>
