@@ -77,6 +77,22 @@ The December 14, 2026 Shield comparison passed with `Balanced` versus `Steady` o
 
 Implemented as local-only contract testers in `prototype/CloudSyncTester.py` and `prototype/CloudBackupTester.py`. Run `py prototype/CloudSyncTester.py --fixture prototype/cloud_sync_tester_fixture.json --json` for offline conflicts, equal-version tombstones, history resets, device revocation, and credential-boundary checks against `sundayroom.v1`; run `py prototype/CloudBackupTester.py --json` for idempotent encrypted-envelope upload, metadata-only listing, household isolation, bounded retention, expiry, and plaintext rejection. Neither tester prints ciphertext or contacts a cloud. The Android `HttpSyncEndpoint` and `HttpEncryptedBackupEndpoint` add separately tested transport boundaries, and no Supabase or hosted cloud service is selected or contacted.
 
+### Companion LAN acceptance
+
+`prototype/CompanionLanAcceptance.py` is the redacted acceptance command for the local PC companion. It verifies the room-token boundary, roadmap checkpoint response, metadata-only catalog, paired Shield read/write, and device revocation without printing the room or device token. The deterministic regression runner uses its temporary in-process companion fixture:
+
+```powershell
+py prototype/CompanionLanAcceptance.py --self-test --json
+```
+
+For a real home-LAN handoff, start `py prototype/Run_Companion.py`, then pass the root URL from the temporary `sundayroom-room-link.txt` file. The command reports only the companion host and check names:
+
+```powershell
+py prototype/CompanionLanAcceptance.py --room-link-file "$env:TEMP\sundayroom-room-link.txt" --json
+```
+
+This validates the PC-side LAN contract before entering the same link in Shield Settings. It does not relay streams or replace the physical Shield playback journey.
+
 ### Automated Regression Tester
 
 The first local runner is implemented as `prototype/RegressionRunner.py`. Run `py prototype/RegressionRunner.py --skip-android --json` for the deterministic tools, add `--adb path/to/adb.exe` for the redacted Shield smoke and five-cycle physical journey, and omit `--skip-android` for Android unit tests. When `JAVA_HOME` is unset, the runner uses the bundled JDK under `work/android-toolchain/jdk` when present. It reports exit status only, never raw command output or provider data. The repository workflow at `.github/workflows/regression.yml` runs the fixture suite and Android build on GitHub-hosted Windows runners; physical ADB coverage remains a local release gate because hosted runners cannot reach the Shield.

@@ -111,6 +111,7 @@ def run_regression(
         _tool("network_simulator", "NetworkSimulator.py", ["--fixture", "prototype/network_simulator_fixture.json", "--json"]),
         _tool("cloud_sync_tester", "CloudSyncTester.py", ["--fixture", "prototype/cloud_sync_tester_fixture.json", "--json"]),
         _tool("cloud_backup_tester", "CloudBackupTester.py", ["--json"]),
+        _tool("companion_lan_acceptance", "CompanionLanAcceptance.py", ["--self-test", "--json"]),
         _tool(
             "open_subtitles_acceptance",
             "OpenSubtitlesTester.py",

@@ -107,6 +107,8 @@ import com.sundayroom.app.data.PlaybackTimelineSessionKind
 import com.sundayroom.app.data.PlaybackHealthAnalyzer
 import com.sundayroom.app.data.PlaybackTrackPreferences
 import com.sundayroom.app.data.RecordingPlanner
+import com.sundayroom.app.data.RecordingPlan
+import com.sundayroom.app.data.RecordingPlanStore
 import com.sundayroom.app.data.MetadataLookup
 import com.sundayroom.app.data.MetadataQuery
 import com.sundayroom.app.data.RepositoryMetadataCache
@@ -187,6 +189,7 @@ class MainActivity : Activity() {
     private val localGuideRepository by lazy {
         SqliteStringRepository(localStateDatabase, "guide_cache")
     }
+    private val recordingPlanStore by lazy { RecordingPlanStore(localPreferenceRepository) }
     private val localCatalogMetadataRepository by lazy {
         SqliteStringRepository(localStateDatabase, "catalog_metadata")
     }
@@ -1400,7 +1403,7 @@ class MainActivity : Activity() {
         inputPanel.addView(inputActions)
         inputPanel.addView(space(8))
         inputPanel.addView(button("Load M3U from URL") { promptForM3uUrl() }, LinearLayout.LayoutParams(-1, dp(54)))
-        inputPanel.addView(button("Preview local DVR plan") { showRecordingPlanner() }, LinearLayout.LayoutParams(-1, dp(54)))
+        inputPanel.addView(button("Preview / save local DVR plan") { showRecordingPlanner() }, LinearLayout.LayoutParams(-1, dp(54)))
         settingsStatus = label("${playlistChannels.size} playlist channels · ${guide.programs.size} guide programmes", 13f, mutedColor, false)
         inputPanel.addView(settingsStatus)
         inputPanel.addView(label("Audio default: ${preferredAudioLanguage ?: "Auto"} · Captions default: ${preferredCaptionLanguage ?: "Off"}", 13f, mutedColor, false))
@@ -1611,18 +1614,26 @@ class MainActivity : Activity() {
         val details = buildString {
             append("${requests.size} guide windows in the next 24 hours.\n")
             append("One-tuner preview selects ${selected.size} window(s) and finds ${conflicts.size} conflict(s).\n\n")
+            recordingPlanStore.load()?.let { saved ->
+                append("SAVED PLAN\n")
+                append("${saved.requests.size} window(s) saved locally on this Shield.\n\n")
+            }
             append("SELECTED\n")
             append(selectedText)
             if (conflicts.isNotEmpty()) {
                 append("\n\nCONFLICTS\n")
                 append(conflictText)
             }
-            append("\n\nPreview only: no recording file, provider request, or playback change is created.")
+            append("\n\nSave plan stores guide metadata locally. It does not create a recording file, provider request, or playback change.")
         }
         AlertDialog.Builder(this)
             .setTitle("Local DVR plan")
             .setMessage(details)
-            .setPositiveButton("Close", null)
+            .setNegativeButton("Close", null)
+            .setPositiveButton("Save plan") { _, _ ->
+                recordingPlanStore.save(RecordingPlan(selected, System.currentTimeMillis()))
+                toast("Saved ${selected.size} DVR window(s) locally")
+            }
             .show()
     }
 

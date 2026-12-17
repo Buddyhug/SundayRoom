@@ -21,6 +21,100 @@ data class RecordingRequest(
     val status: RecordingStatus = RecordingStatus.SCHEDULED
 )
 
+data class RecordingPlan(
+    val requests: List<RecordingRequest>,
+    val savedAtMs: Long
+) {
+    init {
+        require(requests.size <= MAX_REQUESTS) { "recording plan is too large" }
+        require(requests.map { it.id }.toSet().size == requests.size) {
+            "recording plan contains duplicate request IDs"
+        }
+        require(savedAtMs >= 0L) { "savedAtMs must not be negative" }
+    }
+
+    private companion object {
+        const val MAX_REQUESTS = 128
+    }
+}
+
+class RecordingPlanStore(
+    private val repository: LocalFirstRepository<String>,
+    private val entityId: String = "recording_plan"
+) {
+    init {
+        require(entityId.isNotBlank()) { "entityId must not be blank" }
+    }
+
+    fun load(): RecordingPlan? = repository.get(entityId)?.let(RecordingPlanCodec::decode)
+
+    fun save(plan: RecordingPlan) {
+        repository.put(entityId, RecordingPlanCodec.encode(plan), plan.savedAtMs)
+    }
+
+    fun clear(deletedAtMs: Long) {
+        require(deletedAtMs >= 0L) { "deletedAtMs must not be negative" }
+        repository.delete(entityId, deletedAtMs)
+    }
+}
+
+object RecordingPlanCodec {
+    private const val VERSION = "sundayroom-recording-plan-v1"
+    private const val MAX_REQUESTS = 128
+
+    fun encode(plan: RecordingPlan): String = buildString {
+        appendLine(VERSION)
+        append("savedAtMs\t").append(plan.savedAtMs).appendLine()
+        plan.requests.sortedBy { it.id }.forEach { request ->
+            append("request\t")
+                .append(request.id.encodeField()).append('\t')
+                .append(request.title.encodeField()).append('\t')
+                .append(request.sourceGroup.encodeField()).append('\t')
+                .append(request.startAtMs).append('\t')
+                .append(request.endAtMs).append('\t')
+                .append(request.priority).append('\t')
+                .append(request.status.name).appendLine()
+        }
+    }
+
+    fun decode(text: String): RecordingPlan? {
+        return try {
+            val lines = text.lineSequence().filter { it.isNotBlank() }.toList()
+            if (lines.firstOrNull() != VERSION || lines.size < 2) return null
+            val savedFields = lines[1].split('\t')
+            if (savedFields.size != 2 || savedFields[0] != "savedAtMs") return null
+            val savedAtMs = savedFields[1].toLongOrNull() ?: return null
+            val requests = lines.drop(2).map { line ->
+                val fields = line.split('\t')
+                require(fields.size == 8 && fields[0] == "request")
+                RecordingRequest(
+                    id = fields[1].decodeField(),
+                    title = fields[2].decodeField(),
+                    sourceGroup = fields[3].decodeField(),
+                    startAtMs = fields[4].toLong(),
+                    endAtMs = fields[5].toLong(),
+                    priority = fields[6].toInt(),
+                    status = RecordingStatus.valueOf(fields[7])
+                )
+            }
+            require(requests.size <= MAX_REQUESTS)
+            RecordingPlan(requests, savedAtMs)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    private fun String.encodeField(): String = toByteArray(Charsets.UTF_8)
+        .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+
+    private fun String.decodeField(): String {
+        require(isNotEmpty() && length % 2 == 0 && all { it in "0123456789abcdefABCDEF" })
+        return ByteArray(length / 2) { index ->
+            substring(index * 2, index * 2 + 2).toInt(16).toByte()
+        }.toString(Charsets.UTF_8).also { require(it.isNotBlank()) }
+    }
+}
+
 data class RecordingConflict(
     val requestId: String,
     val conflictingRequestId: String

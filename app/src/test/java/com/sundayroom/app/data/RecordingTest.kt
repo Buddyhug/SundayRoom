@@ -1,6 +1,7 @@
 package com.sundayroom.app.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -75,5 +76,50 @@ class RecordingTest {
 
         assertEquals(10_000L, RecordingPlanner.extendEnd(request, 5_000L).endAtMs)
         assertTrue(RecordingPlanner.extendEnd(request, 15_000L).endAtMs > request.endAtMs)
+    }
+
+    @Test
+    fun recordingPlanCodecRoundTripsMetadataWithoutProviderFields() {
+        val plan = RecordingPlan(
+            requests = listOf(
+                RecordingRequest(
+                    id = "sports:game-1",
+                    title = "Sunday RedZone",
+                    sourceGroup = "Sports",
+                    startAtMs = 1_000L,
+                    endAtMs = 2_000L,
+                    priority = 10
+                )
+            ),
+            savedAtMs = 3_000L
+        )
+
+        val encoded = RecordingPlanCodec.encode(plan)
+        val decoded = RecordingPlanCodec.decode(encoded)
+
+        assertEquals(plan, decoded)
+        assertTrue(encoded.contains("sundayroom-recording-plan-v1"))
+        assertTrue(encoded.contains("Sunday RedZone".toByteArray().joinToString("") { "%02x".format(it.toInt() and 0xff) }))
+        assertTrue(!encoded.contains("https://"))
+    }
+
+    @Test
+    fun recordingPlanStoreRestoresAndRejectsMalformedPlans() {
+        val repository = mutableMapOf<String, String>()
+        val fakeRepository = object : LocalFirstRepository<String> {
+            override fun get(entityId: String): String? = repository[entityId]
+            override fun put(entityId: String, value: String, changedAtMs: Long) { repository[entityId] = value }
+            override fun delete(entityId: String, deletedAtMs: Long) { repository.remove(entityId) }
+        }
+        val store = RecordingPlanStore(fakeRepository)
+        val plan = RecordingPlan(
+            listOf(RecordingRequest("game", "Game", "Sports", 1L, 2L)),
+            savedAtMs = 4L
+        )
+
+        store.save(plan)
+        assertEquals(plan, RecordingPlanStore(fakeRepository).load())
+        repository["recording_plan"] = "sundayroom-recording-plan-v1\nsavedAtMs\tbad"
+        assertNull(store.load())
     }
 }
