@@ -66,6 +66,20 @@ def _browser_regression() -> dict:
 
 def _android_environment() -> dict[str, str]:
     environment = os.environ.copy()
+    sdk_candidates = [
+        Path(environment['ANDROID_HOME']) if environment.get('ANDROID_HOME') else None,
+        Path(environment['ANDROID_SDK_ROOT']) if environment.get('ANDROID_SDK_ROOT') else None,
+        Path(environment['SUNDAY_ROOM_ANDROID_SDK']) if environment.get('SUNDAY_ROOM_ANDROID_SDK') else None,
+        ROOT / 'work' / 'android-toolchain' / 'android-sdk',
+        Path.home() / 'AppData' / 'Local' / 'Android' / 'Sdk',
+        Path.home() / 'Android' / 'Sdk',
+        Path('/opt/android-sdk'),
+        Path('/usr/local/lib/android/sdk'),
+    ]
+    sdk = next((candidate for candidate in sdk_candidates if candidate and candidate.is_dir()), None)
+    if sdk:
+        environment['ANDROID_HOME'] = str(sdk)
+        environment['ANDROID_SDK_ROOT'] = str(sdk)
     if environment.get("JAVA_HOME"):
         return environment
     toolchain_root = ROOT / "work" / "android-toolchain" / "jdk"

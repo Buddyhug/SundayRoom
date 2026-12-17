@@ -1,0 +1,9 @@
+{
+  "name": "sunday-room",
+  "private": true,
+  "description": "Credential-safe roadmap and regression commands for Sunday Room",
+  "scripts": {
+    "roadmap:checkpoint": "node prototype/roadmap-checkpoint.mjs",
+    "verify": "node prototype/verify.mjs"
+  }
+}
