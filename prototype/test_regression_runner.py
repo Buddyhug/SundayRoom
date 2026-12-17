@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from RegressionRunner import _android_environment, _run, run_regression
+from RoadmapCheckpoint import read_checkpoint
 
 
 class RegressionRunnerTests(unittest.TestCase):
@@ -40,8 +41,9 @@ class RegressionRunnerTests(unittest.TestCase):
         self.assertTrue(report["ok"])
         self.assertEqual(report["check_count"], report["passed"])
         self.assertTrue(report["redacted"])
-        self.assertEqual(report["roadmap"]["completed_items"], 27)
-        self.assertEqual(report["roadmap"]["total_items"], 53)
+        checkpoint = read_checkpoint(Path(__file__).resolve().parents[1] / "docs" / "Backlog.md")
+        self.assertEqual(report["roadmap"]["completed_items"], checkpoint.completed_items)
+        self.assertEqual(report["roadmap"]["total_items"], checkpoint.total_items)
         self.assertNotIn("password", json.dumps(report).lower())
 
     def test_shield_serial_is_forwarded_to_diagnostics_and_journey(self):
@@ -63,6 +65,31 @@ class RegressionRunnerTests(unittest.TestCase):
         )
         self.assertEqual(doctor_args[-2:], ["--serial", "shield-serial"])
         self.assertEqual(journey_args[-2:], ["--serial", "shield-serial"])
+
+    def test_tv_package_is_forwarded_to_diagnostics_and_journey(self):
+        with patch(
+            "RegressionRunner._run",
+            return_value={"name": "check", "ok": True, "exit_code": 0},
+        ), patch(
+            "RegressionRunner._tool",
+            return_value={"name": "tool", "ok": True, "exit_code": 0},
+        ) as tool:
+            report = run_regression(
+                adb="adb.exe",
+                skip_android=True,
+                serial="shield-serial",
+                package="com.sundayroom.app.tv",
+            )
+
+        self.assertTrue(report["ok"])
+        doctor_args = next(
+            call.args[2] for call in tool.call_args_list if call.args[1] == "Doctor.py"
+        )
+        journey_args = next(
+            call.args[2] for call in tool.call_args_list if call.args[1] == "ShieldJourney.py"
+        )
+        self.assertEqual(doctor_args[-2:], ["--package", "com.sundayroom.app.tv"])
+        self.assertEqual(journey_args[-2:], ["--package", "com.sundayroom.app.tv"])
 
 
 if __name__ == "__main__":

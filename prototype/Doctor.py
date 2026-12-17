@@ -132,14 +132,18 @@ def stream_report(target: str, ffprobe: str = "ffprobe") -> tuple[int, dict]:
     }
 
 
-def shield_report(adb: str, serial: str | None = None) -> tuple[int, dict]:
+def shield_report(
+    adb: str,
+    serial: str | None = None,
+    package: str = "com.sundayroom.app",
+) -> tuple[int, dict]:
     adb_prefix = [adb, "-s", serial] if serial else [adb]
     try:
         state = subprocess.run([*adb_prefix, "get-state"], capture_output=True, text=True, timeout=10, check=False)
         if state.returncode != 0 or state.stdout.strip() != "device":
             return 2, {"ok": False, "error": "shield_not_ready", "state": state.stdout.strip() or "offline"}
-        subprocess.run([*adb_prefix, "shell", "am", "force-stop", "com.sundayroom.app"], check=False, timeout=10)
-        subprocess.run([*adb_prefix, "shell", "monkey", "-p", "com.sundayroom.app", "1"], capture_output=True, timeout=15, check=False)
+        subprocess.run([*adb_prefix, "shell", "am", "force-stop", package], check=False, timeout=10)
+        subprocess.run([*adb_prefix, "shell", "monkey", "-p", package, "1"], capture_output=True, timeout=15, check=False)
         dump = None
         ui = None
         for _ in range(5):
@@ -157,15 +161,15 @@ def shield_report(adb: str, serial: str | None = None) -> tuple[int, dict]:
                 timeout=15,
                 check=False,
             )
-            if "com.sundayroom.app" in ui.stdout and "Game Day" in ui.stdout:
+            if package in ui.stdout and "Game Day" in ui.stdout:
                 break
     except (OSError, subprocess.TimeoutExpired) as error:
         return 2, {"ok": False, "error": type(error).__name__}
     xml = ui.stdout if ui is not None else ""
-    ok = dump is not None and dump.returncode == 0 and "com.sundayroom.app" in xml and "Game Day" in xml
+    ok = dump is not None and dump.returncode == 0 and package in xml and "Game Day" in xml
     return (0 if ok else 1), {
         "ok": ok,
-        "package_visible": "com.sundayroom.app" in xml,
+        "package_visible": package in xml,
         "game_day_visible": "Game Day" in xml,
     }
 
@@ -185,6 +189,7 @@ def main(argv: list[str] | None = None) -> int:
     shield = subparsers.add_parser("shield")
     shield.add_argument("--adb", default="adb")
     shield.add_argument("--serial", help="ADB serial when more than one device is connected.")
+    shield.add_argument("--package", default="com.sundayroom.app", help="Installed app package to launch.")
     shield.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
@@ -199,7 +204,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("stream target is empty")
         code, report = stream_report(target, args.ffprobe)
     else:
-        code, report = shield_report(args.adb, args.serial)
+        code, report = shield_report(args.adb, args.serial, args.package)
 
     if args.json or args.command != "shield":
         print(json.dumps(report, indent=2, sort_keys=True))

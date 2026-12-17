@@ -7,6 +7,7 @@ from http.client import HTTPConnection
 from urllib.parse import urlencode
 
 import Start_Sunday_Room as app
+from RoadmapCheckpoint import read_checkpoint
 
 
 class SundayRoomServerTest(unittest.TestCase):
@@ -59,8 +60,9 @@ class SundayRoomServerTest(unittest.TestCase):
         status, body = self.request('GET', '/api/roadmap')
         self.assertEqual(200, status)
         self.assertEqual('sundayroom.roadmap.v1', body['apiVersion'])
-        self.assertEqual(27, body['completed_items'])
-        self.assertEqual(46, body['delivered_items'])
+        checkpoint = read_checkpoint(app.ROADMAP_CHECKPOINT_PATH)
+        self.assertEqual(checkpoint.completed_items, body['completed_items'])
+        self.assertEqual(checkpoint.delivered_items, body['delivered_items'])
         self.assertIn('CLD-07', body['partial_items'])
         self.assertNotIn(app.TOKEN, json.dumps(body))
 

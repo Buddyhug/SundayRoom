@@ -94,7 +94,12 @@ def _android_environment() -> dict[str, str]:
     return environment
 
 
-def run_regression(adb: str | None = None, skip_android: bool = False, serial: str | None = None) -> dict:
+def run_regression(
+    adb: str | None = None,
+    skip_android: bool = False,
+    serial: str | None = None,
+    package: str = "com.sundayroom.app",
+) -> dict:
     test_environment = os.environ.copy()
     test_environment["SUNDAY_ROOM_REGRESSION"] = "1"
     checks = [
@@ -138,10 +143,14 @@ def run_regression(adb: str | None = None, skip_android: bool = False, serial: s
         shield_args = ["shield", "--adb", adb, "--json"]
         if serial:
             shield_args.extend(["--serial", serial])
+        if package != "com.sundayroom.app":
+            shield_args.extend(["--package", package])
         checks.append(_tool("shield_smoke", "Doctor.py", shield_args))
         journey_args = ["--adb", adb, "--cycles", "5", "--json"]
         if serial:
             journey_args.extend(["--serial", serial])
+        if package != "com.sundayroom.app":
+            journey_args.extend(["--package", package])
         checks.append(
             _tool(
                 "shield_journey",
@@ -166,10 +175,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--adb", help="Optional ADB executable for the redacted Shield smoke.")
     parser.add_argument("--serial", help="ADB serial when more than one device is connected.")
+    parser.add_argument("--package", default="com.sundayroom.app", help="Installed app package to validate.")
     parser.add_argument("--skip-android", action="store_true", help="Skip the Gradle unit-test check.")
     parser.add_argument("--json", action="store_true", help="Print compact machine-readable output.")
     args = parser.parse_args()
-    report = run_regression(args.adb, args.skip_android, args.serial)
+    report = run_regression(args.adb, args.skip_android, args.serial, args.package)
     print(json.dumps(report, separators=(",", ":") if args.json else None, sort_keys=True))
     return 0 if report["ok"] else 1
 
