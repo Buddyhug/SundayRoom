@@ -16,12 +16,22 @@ permissions:
 
 jobs:
   simulator-build:
-    runs-on: macos-latest
+    runs-on: [self-hosted, macOS, ARM64, tvos]
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: |
+          set -euo pipefail
+          xcodegen_version=2.49.1
+          install_dir="$PWD/.xcodegen"
+          mkdir -p "$install_dir"
+          archive="$install_dir/xcodegen.zip"
+          curl --fail --location --silent --show-error "https://github.com/yonaskolb/XcodeGen/releases/download/${xcodegen_version}/xcodegen.zip" --output "$archive"
+          ditto -x -k "$archive" "$install_dir"
+          chmod +x "$install_dir/xcodegen/bin/xcodegen"
+          echo "$install_dir/xcodegen/bin" >> "$GITHUB_PATH"
+          "$install_dir/xcodegen/bin/xcodegen" --version
       - name: Generate Xcode project
         working-directory: apple-tv
         run: xcodegen generate

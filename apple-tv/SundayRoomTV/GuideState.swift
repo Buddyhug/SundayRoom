@@ -3,8 +3,8 @@ import Foundation
 struct GuideChannel: Identifiable, Equatable {
     let id: String
     let name: String
-    let now: String
-    let next: String
+    var now: String
+    var next: String
     var streamURL: URL?
     var guideID: String? = nil
 }
@@ -67,6 +67,23 @@ struct GuideState {
         let accepted = Array(imported.prefix(available))
         channels.append(contentsOf: accepted)
         return accepted.count
+    }
+
+    mutating func applyGuide(_ programmes: [GuideProgramme], at date: Date = Date()) -> Int {
+        var updated = 0
+        for index in channels.indices {
+            guard let guideID = channels[index].guideID else { continue }
+            let matching = programmes
+                .filter { $0.channelID == guideID }
+                .sorted { $0.start < $1.start }
+            guard !matching.isEmpty else { continue }
+            let current = matching.first { $0.start <= date && date < $0.stop }
+            let upcoming = matching.first { $0.start > date }
+            channels[index].now = current?.title ?? "No programme now"
+            channels[index].next = upcoming?.title ?? "No upcoming programme"
+            updated += 1
+        }
+        return updated
     }
 
     mutating func stop() {
