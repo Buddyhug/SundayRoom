@@ -128,6 +128,8 @@ import com.sundayroom.app.data.HouseholdDeviceStatus
 import com.sundayroom.app.data.HouseholdDirectorySnapshot
 import com.sundayroom.app.data.HouseholdProfile
 import com.sundayroom.app.data.HouseholdProfileKind
+import com.sundayroom.app.data.AndroidBackupKeyProvider
+import com.sundayroom.app.data.EncryptedHouseholdDirectoryStore
 import com.sundayroom.app.data.LocalHouseholdDirectory
 import com.sundayroom.app.data.LocalHouseholdDirectoryStore
 import com.sundayroom.app.data.SundayRoomPlatform
@@ -190,8 +192,11 @@ class MainActivity : Activity() {
     private val localHouseholdRepository by lazy {
         SqliteStringRepository(localStateDatabase, "household_directory")
     }
-    private val localHouseholdStore by lazy {
+    private val legacyLocalHouseholdStore by lazy {
         LocalHouseholdDirectoryStore(localHouseholdRepository)
+    }
+    private val localHouseholdStore by lazy {
+        EncryptedHouseholdDirectoryStore(localHouseholdRepository, AndroidBackupKeyProvider())
     }
     private val catalogMetadataProvider by lazy {
         CachedCatalogMetadataProvider(
@@ -419,8 +424,12 @@ class MainActivity : Activity() {
         window.statusBarColor = backgroundColor
         window.navigationBarColor = backgroundColor
         dooDooTheme = readLocalBoolean(LOCAL_THEME, KEY_THEME, false)
+        val encryptedHouseholdSnapshot = runCatching { localHouseholdStore.load() }.getOrNull()
+        val legacyHouseholdSnapshot = encryptedHouseholdSnapshot ?: runCatching {
+            legacyLocalHouseholdStore.load()
+        }.getOrNull()
         householdDirectory = LocalHouseholdDirectory(
-            runCatching { localHouseholdStore.load() }.getOrNull() ?: defaultHouseholdSnapshot()
+            legacyHouseholdSnapshot ?: defaultHouseholdSnapshot()
         )
         ensureCurrentHouseholdDevice()
         persistHouseholdDirectory()
@@ -1234,7 +1243,7 @@ class MainActivity : Activity() {
         val householdPanel = panel()
         householdPanel.addView(label("ROOM PROFILES & DEVICES", 11f, mutedColor, true))
         householdPanel.addView(label("Make Sunday Room feel like your room", 22f, textColor, true))
-        householdPanel.addView(label("Profiles and device selections stay on this device. Cloud accounts, hosted pairing, and cross-device sync remain optional future gates.", 14f, mutedColor, false))
+        householdPanel.addView(label("Profiles and device selections stay on this device in an Android Keystore-backed encrypted record. Cloud accounts, hosted pairing, and cross-device sync remain optional future gates.", 14f, mutedColor, false))
         householdStatus = label("", 13f, accentColor, true)
         householdPanel.addView(householdStatus)
         householdPanel.addView(space(8))
