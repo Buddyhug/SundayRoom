@@ -1513,6 +1513,8 @@ class MainActivity : Activity() {
         companionPanel.addView(button("Test PC companion") { testCompanionConnection() }, LinearLayout.LayoutParams(-1, dp(54)))
         companionPanel.addView(space(6))
         companionPanel.addView(button("Pair this Shield") { pairCompanionDevice() }, LinearLayout.LayoutParams(-1, dp(54)))
+        companionPanel.addView(space(6))
+        companionPanel.addView(button("Preview companion catalog") { previewCompanionCatalog() }, LinearLayout.LayoutParams(-1, dp(54)))
         companionStatus = label(
             if (companionEndpoint == null) "Not connected" else "Saved PC companion link",
             13f,
@@ -4953,6 +4955,38 @@ class MainActivity : Activity() {
                 }.onFailure {
                     companionStatus.text = "Shield pairing unavailable"
                     toast("Could not pair this Shield with the PC companion")
+                }
+            }
+        }
+    }
+
+    private fun previewCompanionCatalog() {
+        val rawUrl = fieldValue(companionUrlInput, "http://192.168.1.20:57095/?room=…")
+        val endpoint = CompanionEndpointParser.parse(rawUrl)
+        if (endpoint == null) {
+            companionStatus.text = "Invalid room link"
+            toast("Paste the room link from sundayroom-room-link.txt")
+            return
+        }
+        companionEndpoint = endpoint
+        saveLocalPreference(LOCAL_COMPANION_URL, KEY_COMPANION_URL, rawUrl)
+        companionStatus.text = "Reading companion catalog…"
+        val requestToken = companionRequestGate.begin()
+        executeNetwork {
+            val result = runCatching {
+                companionDeviceGrant?.let { grant ->
+                    CompanionClient(endpoint).readCatalog(grant)
+                } ?: CompanionClient(endpoint).readCatalog()
+            }
+            mainHandler.post {
+                if (!companionRequestGate.isCurrent(requestToken)) return@post
+                result.onSuccess { snapshot ->
+                    companionStatus.text =
+                        "Catalog v${snapshot.revision} · ${snapshot.channels.size} metadata rows · playback stays local"
+                    toast("Companion catalog preview loaded")
+                }.onFailure {
+                    companionStatus.text = "Companion catalog unavailable"
+                    toast("Could not read the companion catalog")
                 }
             }
         }

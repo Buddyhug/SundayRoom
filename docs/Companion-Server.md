@@ -63,6 +63,7 @@ Use the link from the last command in the Shield or browser. Keep the service on
 - `/api/state?room=<room-token>` reads the metadata snapshot.
 - `POST /api/state?room=<room-token>` updates playback metadata after strict validation. The paired Shield can send the same update with its one-time device grant in `X-SundayRoom-Device`; the Android client keeps that grant only in memory and clears it when the activity ends.
 - `/api/catalog?room=<room-token>` reads the current catalog snapshot. Active paired devices may read it with the `X-SundayRoom-Device` header.
+- A paired Sunday Room Shield can use **Preview companion catalog** in Settings to read this snapshot as bounded metadata. It shows the revision and row count locally; playback URLs are rejected and never enter the player.
 - `POST /api/catalog?room=<room-token>` replaces the catalog and increments its local revision. Include `expectedRevision` to reject a stale publish with HTTP `409` instead of overwriting a newer catalog.
 - `POST /manifest` accepts a StreamForge `2026-01` manifest with `Authorization: Bearer <room-token>`, projects its channel metadata into the catalog, and returns an acknowledgement. Program playback URLs are never persisted.
 - `/api/catalog/history?room=<room-token>` returns bounded revision summaries without channel URLs or credential material; paired device tokens cannot read this admin-only endpoint.

@@ -66,6 +66,27 @@ data class CompanionStatus(
     val playback: CompanionPlaybackState
 )
 
+data class CompanionCatalogSnapshot(
+    val revision: Long,
+    val sourceRevision: String,
+    val fetchedAtMs: Long,
+    val channels: List<ProviderChannelRecord>
+) {
+    init {
+        require(revision >= 0L) { "revision must not be negative" }
+        require(sourceRevision.length <= 240 && !sourceRevision.contains("://")) {
+            "sourceRevision must be bounded metadata"
+        }
+        require(fetchedAtMs >= 0L) { "fetchedAtMs must not be negative" }
+        require(channels.size <= MAX_COMPANION_CATALOG_CHANNELS) {
+            "companion catalog is too large"
+        }
+        require(channels.map { it.contentId }.distinct().size == channels.size) {
+            "companion catalog contains duplicate channels"
+        }
+    }
+}
+
 class CompanionDeviceGrant private constructor(
     val deviceId: String,
     val householdId: String,
@@ -145,6 +166,19 @@ class CompanionClient(
     ): CompanionStatus = grant.withToken { token ->
         updatePlayback(state, deviceToken = token)
     }
+
+    fun readCatalog(): CompanionCatalogSnapshot = readCatalog(deviceToken = null)
+
+    fun readCatalog(grant: CompanionDeviceGrant): CompanionCatalogSnapshot = grant.withToken { token ->
+        readCatalog(deviceToken = token)
+    }
+
+    private fun readCatalog(deviceToken: CharArray?): CompanionCatalogSnapshot =
+        request(
+            method = "GET",
+            requestUrl = endpoint.url("/api/catalog"),
+            deviceToken = deviceToken
+        ).toCatalogSnapshot()
 
     private fun updatePlayback(
         state: CompanionPlaybackState,
@@ -227,6 +261,94 @@ class CompanionClient(
         isPlaying = optBoolean("isPlaying", false),
         positionMs = optLong("positionMs", 0L).coerceAtLeast(0L)
     )
+
+    private fun JSONObject.toCatalogSnapshot(): CompanionCatalogSnapshot {
+        requireKeys(CATALOG_KEYS)
+        require(optString("apiVersion") == SUNDAY_ROOM_API_V1) {
+            "unsupported companion catalog API version"
+        }
+        val channelsJson = optJSONArray("channels") ?: throw IOException("Companion returned no catalog")
+        require(channelsJson.length() <= MAX_COMPANION_CATALOG_CHANNELS) {
+            "companion catalog is too large"
+        }
+        val channels = buildList(channelsJson.length()) {
+            for (index in 0 until channelsJson.length()) {
+                val channel = channelsJson.optJSONObject(index)
+                    ?: throw IOException("Companion returned an invalid catalog channel")
+                add(channel.toCatalogChannel())
+            }
+        }
+        return CompanionCatalogSnapshot(
+            revision = getLong("revision"),
+            sourceRevision = optString("sourceRevision").trim(),
+            fetchedAtMs = getLong("fetchedAtMs"),
+            channels = channels
+        )
+    }
+
+    private fun JSONObject.toCatalogChannel(): ProviderChannelRecord {
+        requireKeys(CATALOG_CHANNEL_KEYS)
+        val providerId = getString("providerId").trim()
+        val sourceId = getString("sourceId").trim()
+        val name = getString("name").trim()
+        val group = optString("group", "Other").trim()
+        val contentId = getString("contentId")
+        require(contentId == StableContentIds.channel(providerId, sourceId).value) {
+            "Companion returned a mismatched channel identity"
+        }
+        val language = runCatching {
+            PlaylistLanguage.valueOf(optString("language", PlaylistLanguage.UNKNOWN.name))
+        }.getOrElse { throw IOException("Companion returned an unknown channel language") }
+        val logoUrl = optNullableString("logoUrl")?.also(::requireSafeCompanionMetadataUrl)
+        val guideChannelId = optNullableString("guideChannelId")
+        requireBoundedMetadata(providerId, "providerId", 120)
+        requireBoundedMetadata(sourceId, "sourceId", 240)
+        requireBoundedMetadata(name, "name", 240)
+        requireBoundedMetadata(group, "group", 120)
+        require(guideChannelId == null || guideChannelId.length <= 240) {
+            "guideChannelId is too long"
+        }
+        return ProviderChannelRecord(
+            providerId = providerId,
+            sourceId = sourceId,
+            name = name,
+            group = group,
+            logoUrl = logoUrl,
+            guideChannelId = guideChannelId,
+            language = language,
+            hasEnglishSubtitles = optBoolean("hasEnglishSubtitles", false),
+            isAdult = optBoolean("isAdult", false)
+        )
+    }
+
+    private fun JSONObject.optNullableString(key: String): String? =
+        if (!has(key) || isNull(key)) null else getString(key).trim().ifBlank { null }
+
+    private fun JSONObject.requireKeys(allowed: Set<String>) {
+        keys().forEach { key -> require(key in allowed) { "unsupported companion field: $key" } }
+    }
+}
+
+private const val MAX_COMPANION_CATALOG_CHANNELS = 5_000
+private val CATALOG_KEYS = setOf("apiVersion", "revision", "sourceRevision", "fetchedAtMs", "channels")
+private val CATALOG_CHANNEL_KEYS = setOf(
+    "contentId", "providerId", "sourceId", "name", "group", "logoUrl",
+    "guideChannelId", "language", "hasEnglishSubtitles", "isAdult"
+)
+
+private fun requireBoundedMetadata(value: String, fieldName: String, maxLength: Int) {
+    require(value.isNotBlank() && value.length <= maxLength && !value.contains("://")) {
+        "$fieldName must be bounded metadata"
+    }
+}
+
+private fun requireSafeCompanionMetadataUrl(value: String) {
+    val uri = runCatching { URI(value) }.getOrNull()
+    require(
+        uri != null && uri.scheme?.lowercase() in setOf("http", "https") &&
+            uri.host != null && uri.userInfo == null &&
+            value.length <= 2_048
+    ) { "logoUrl must be a safe metadata URL" }
 }
 
 private fun requireCompanionIdentifier(value: String, fieldName: String, maxLength: Int) {

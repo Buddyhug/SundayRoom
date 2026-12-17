@@ -170,6 +170,93 @@ class CompanionTest {
         grant.clear()
     }
 
+    @Test
+    fun pairedCatalogReadReturnsMetadataOnlyRowsAndUsesDeviceHeader() {
+        lateinit var connection: RecordingConnection
+        val client = CompanionClient(
+            endpoint = CompanionEndpoint("http://companion.test", "room-token"),
+            connectionFactory = { url ->
+                RecordingConnection(
+                    url,
+                    response = """
+                        {
+                          "apiVersion":"$SUNDAY_ROOM_API_V1",
+                          "revision":3,
+                          "sourceRevision":"m3u-7",
+                          "fetchedAtMs":100,
+                          "channels":[{
+                            "contentId":"sr1:channel:streamforge:espn",
+                            "providerId":"streamforge",
+                            "sourceId":"espn",
+                            "name":"ESPN",
+                            "group":"Sports",
+                            "logoUrl":"https://cdn.example/espn.png",
+                            "guideChannelId":"espn.us",
+                            "language":"ENGLISH",
+                            "hasEnglishSubtitles":true,
+                            "isAdult":false
+                          }]
+                        }
+                    """.trimIndent()
+                ).also { connection = it }
+            }
+        )
+        val grant = CompanionDeviceGrant.fromResponse(
+            JSONObject()
+                .put("apiVersion", SUNDAY_ROOM_API_V1)
+                .put("deviceId", "shield-1")
+                .put("householdId", "household-1")
+                .put("deviceToken", "runtime-token")
+                .put("createdAtMs", 100L)
+        )
+
+        val snapshot = client.readCatalog(grant)
+
+        assertEquals(3L, snapshot.revision)
+        assertEquals("m3u-7", snapshot.sourceRevision)
+        assertEquals(1, snapshot.channels.size)
+        assertEquals("sr1:channel:streamforge:espn", snapshot.channels.single().contentId.value)
+        assertEquals("ESPN", snapshot.channels.single().name)
+        assertEquals("runtime-token", connection.requestProperty("X-SundayRoom-Device"))
+        grant.clear()
+    }
+
+    @Test
+    fun catalogReadRejectsPlaybackUrlsAndMismatchedStableIds() {
+        val client = CompanionClient(
+            endpoint = CompanionEndpoint("http://companion.test", "room-token"),
+            connectionFactory = { url ->
+                RecordingConnection(
+                    url,
+                    response = """
+                        {
+                          "apiVersion":"$SUNDAY_ROOM_API_V1",
+                          "revision":1,
+                          "sourceRevision":"fixture",
+                          "fetchedAtMs":100,
+                          "channels":[{
+                            "contentId":"wrong-id",
+                            "providerId":"streamforge",
+                            "sourceId":"espn",
+                            "name":"ESPN",
+                            "group":"Sports",
+                            "playbackUrl":"https://provider.example/live/espn"
+                          }]
+                        }
+                    """.trimIndent()
+                )
+            }
+        )
+
+        var failed = false
+        try {
+            client.readCatalog()
+        } catch (_: IllegalArgumentException) {
+            failed = true
+        }
+        assertTrue(failed)
+    }
+
     private class RecordingConnection(
         url: URL,
         response: String
