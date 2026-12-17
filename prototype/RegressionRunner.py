@@ -112,6 +112,7 @@ def run_regression(adb: str | None = None, skip_android: bool = False, serial: s
             ["--fixture", "prototype/opensubtitles_fixture.json", "--language", "en", "--json"],
         ),
         _tool("android_tv_contract", "AndroidTvContract.py", ["--json"]),
+        _tool("apple_tv_contract", "AppleTvContract.py", ["--json"]),
         _browser_regression(),
     ]
     if not skip_android:
