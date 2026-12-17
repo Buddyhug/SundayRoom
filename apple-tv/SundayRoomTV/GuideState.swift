@@ -69,6 +69,11 @@ struct GuideState {
         return accepted.count
     }
 
+    mutating func applyGuide(_ updated: [GuideChannel]) {
+        let updates = Dictionary(uniqueKeysWithValues: updated.map { ($0.id, $0) })
+        channels = channels.map { updates[$0.id] ?? $0 }
+    }
+
     mutating func stop() {
         playingID = nil
     }

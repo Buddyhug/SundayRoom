@@ -22,6 +22,7 @@ struct GameDayView: View {
     @State private var streamAddress = ""
     @State private var newChannelName = ""
     @State private var playlistAddress = ""
+    @State private var guideAddress = ""
     @State private var isImporting = false
     @State private var statusMessage: String?
     @State private var showingPlayer = false
@@ -98,6 +99,15 @@ struct GameDayView: View {
                         .autocorrectionDisabled()
                     Button(isImporting ? "Importing…" : "Import playlist") {
                         importPlaylist()
+                    }
+                    .disabled(isImporting)
+                }
+                HStack(spacing: 16) {
+                    TextField("HTTPS XMLTV guide URL", text: $guideAddress)
+                        .textContentType(.URL)
+                        .autocorrectionDisabled()
+                    Button("Import guide") {
+                        importGuide()
                     }
                     .disabled(isImporting)
                 }
@@ -235,6 +245,27 @@ struct GameDayView: View {
                 statusMessage = "Imported \(count) HTTPS channels for this session."
             } catch {
                 errorMessage = "Playlist import failed. Check the HTTPS address and playlist format."
+            }
+        }
+    }
+
+    private func importGuide() {
+        guard let url = StreamAddress.url(from: guideAddress) else {
+            errorMessage = "Enter a valid HTTPS guide URL without credentials in the address."
+            return
+        }
+        isImporting = true
+        statusMessage = nil
+        errorMessage = nil
+        Task { @MainActor in
+            defer { isImporting = false }
+            do {
+                let updated = try await XMLTVGuideLoader.load(from: url, applyingTo: guide.channels)
+                guide.applyGuide(updated)
+                guideAddress = ""
+                statusMessage = "Imported guide data for \(updated.filter { $0.now != "No guide data" }.count) channels."
+            } catch {
+                errorMessage = "Guide import failed. Check the HTTPS address and XMLTV format."
             }
         }
     }

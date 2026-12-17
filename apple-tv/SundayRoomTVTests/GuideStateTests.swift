@@ -56,4 +56,23 @@ final class GuideStateTests: XCTestCase {
         XCTAssertEqual(guide.playingID, "sample.redzone")
         XCTAssertEqual(guide.channels.last?.name, "Imported")
     }
+
+    func testXMLTVUpdatesGuideWithoutChangingPlayback() {
+        var guide = GuideState.sample
+        guide.assignSelected(firstURL)
+        let xml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <tv>
+          <channel id="sample.redzone"><display-name>RedZone</display-name></channel>
+          <programme channel="sample.redzone"><title>Live football</title></programme>
+          <programme channel="sample.redzone"><title>Postgame</title></programme>
+        </tv>
+        """
+
+        guide.applyGuide(XMLTVGuideParser.apply(xml, to: guide.channels))
+
+        XCTAssertEqual(guide.playingID, "sample.redzone")
+        XCTAssertEqual(guide.selectedChannel?.now, "Live football")
+        XCTAssertEqual(guide.selectedChannel?.next, "Postgame")
+    }
 }
