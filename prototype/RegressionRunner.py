@@ -121,7 +121,15 @@ def run_regression(adb: str | None = None, skip_android: bool = False, serial: s
         )
         result = _run(
             "android_unit_tests",
-            [*gradle_command, "testDebugUnitTest", "--no-daemon", "--console=plain"],
+            [
+                *gradle_command,
+                "testDebugUnitTest",
+                "testAndroidTvUnitTest",
+                "assembleDebug",
+                "assembleAndroidTv",
+                "--no-daemon",
+                "--console=plain",
+            ],
             timeout=300,
             environment=_android_environment(),
         )

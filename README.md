@@ -24,6 +24,8 @@ When the PC companion prints a room-scoped `/studio?room=...` link, Playlist Stu
 Cloud planning is documented in `docs/Cloud-Evaluation.md`; no cloud account or paid service is required for local playback.
 Open this directory in Codex and give it the task in CODEX-HANDOFF.md. The initial Git commit contains the runnable web prototype. The native Android TV application is the first implementation milestone. The roadmap is in docs/Build-Plan.md.
 
+The Android build also produces a dedicated `androidTv` variant (`assembleAndroidTv`) with a TV-only application ID and required Leanback feature declaration. It shares the tested Media3 and data contracts with the Shield build; physical Android TV/Google TV D-pad, playback, and device acceptance remain separate gates.
+
 The approved Cloud and Playlist Studio foundation is documented in docs/Architecture.md, with ordered work and acceptance gates in docs/Backlog.md. Cloud remains optional for ordinary local playback.
 
 Developer tools, installation status, diagnostic boundaries, and integration gates are documented in docs/Developer-Toolkit.md.
