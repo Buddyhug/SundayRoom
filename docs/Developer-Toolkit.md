@@ -1,5 +1,7 @@
 # SundayRoom developer toolkit
 
+The Apple TV source in `apple-tv/` uses XcodeGen to create a tvOS Xcode project. It needs full Xcode, the tvOS platform, and XcodeGen on the Mac. GitHub's macOS workflow compiles the target and runs its URL, M3U, and guide-state tests in an Apple TV simulator. Physical remote-focus and playback checks still need a paired Apple TV and an authorized stream.
+
 This toolkit improves diagnostics and regression coverage without becoming part of the playback runtime. It must use fixtures or explicitly authorized streams, redact credentials and playback URLs, and never relay television streams through a diagnostic service.
 
 ## Immediate tools
