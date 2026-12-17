@@ -74,6 +74,8 @@ import com.sundayroom.app.data.M3uParser
 import com.sundayroom.app.data.ChannelFilter
 import com.sundayroom.app.data.ChannelOrdering
 import com.sundayroom.app.data.CompanionClient
+import com.sundayroom.app.data.CompanionCatalogSnapshot
+import com.sundayroom.app.data.CompanionCatalogStore
 import com.sundayroom.app.data.CompanionDeviceGrant
 import com.sundayroom.app.data.CompanionEndpoint
 import com.sundayroom.app.data.CompanionEndpointParser
@@ -190,6 +192,7 @@ class MainActivity : Activity() {
         SqliteStringRepository(localStateDatabase, "guide_cache")
     }
     private val recordingPlanStore by lazy { RecordingPlanStore(localPreferenceRepository) }
+    private val companionCatalogStore by lazy { CompanionCatalogStore(localPreferenceRepository) }
     private val localCatalogMetadataRepository by lazy {
         SqliteStringRepository(localStateDatabase, "catalog_metadata")
     }
@@ -4978,18 +4981,47 @@ class MainActivity : Activity() {
                     CompanionClient(endpoint).readCatalog(grant)
                 } ?: CompanionClient(endpoint).readCatalog()
             }
+            result.onSuccess { snapshot ->
+                runCatching { companionCatalogStore.save(snapshot) }
+            }
+            val cached = if (result.isFailure) runCatching { companionCatalogStore.load() }.getOrNull() else null
             mainHandler.post {
                 if (!companionRequestGate.isCurrent(requestToken)) return@post
                 result.onSuccess { snapshot ->
                     companionStatus.text =
                         "Catalog v${snapshot.revision} · ${snapshot.channels.size} metadata rows · playback stays local"
+                    showCompanionCatalog(snapshot, cached = false)
                     toast("Companion catalog preview loaded")
                 }.onFailure {
-                    companionStatus.text = "Companion catalog unavailable"
-                    toast("Could not read the companion catalog")
+                    if (cached != null) {
+                        companionStatus.text =
+                            "Companion unavailable · cached catalog v${cached.revision} · playback stays local"
+                        showCompanionCatalog(cached, cached = true)
+                        toast("Showing the last local companion catalog")
+                    } else {
+                        companionStatus.text = "Companion catalog unavailable"
+                        toast("Could not read the companion catalog")
+                    }
                 }
             }
         }
+    }
+
+    private fun showCompanionCatalog(snapshot: CompanionCatalogSnapshot, cached: Boolean) {
+        val rows = snapshot.channels.take(24).joinToString("\n") { channel ->
+            "• ${channel.name} · ${channel.group} · ${channel.language.name.lowercase()}"
+        }
+        val suffix = if (snapshot.channels.size > 24) "\n…and ${snapshot.channels.size - 24} more" else ""
+        AlertDialog.Builder(this)
+            .setTitle(if (cached) "Cached companion catalog" else "Companion catalog")
+            .setMessage(
+                "Revision ${snapshot.revision} · ${snapshot.channels.size} metadata row(s)\n" +
+                    "${if (cached) "Last local snapshot; companion is currently unavailable.\n\n" else ""}" +
+                    rows + suffix +
+                    "\n\nPlayback URLs remain local to this Shield."
+            )
+            .setPositiveButton("Close", null)
+            .show()
     }
 
     private fun defaultHouseholdSnapshot(): HouseholdDirectorySnapshot {

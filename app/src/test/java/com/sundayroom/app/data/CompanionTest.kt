@@ -257,6 +257,60 @@ class CompanionTest {
         assertTrue(failed)
     }
 
+    @Test
+    fun companionCatalogCodecRoundTripsMetadataWithoutPlaybackFields() {
+        val snapshot = CompanionCatalogSnapshot(
+            revision = 4L,
+            sourceRevision = "streamforge-2026-01",
+            fetchedAtMs = 5_000L,
+            channels = listOf(
+                ProviderChannelRecord(
+                    providerId = "streamforge",
+                    sourceId = "redzone",
+                    name = "NFL RedZone",
+                    group = "Sports",
+                    logoUrl = "https://cdn.example/redzone.png",
+                    guideChannelId = "redzone.us",
+                    language = PlaylistLanguage.ENGLISH,
+                    hasEnglishSubtitles = true
+                )
+            )
+        )
+
+        val encoded = CompanionCatalogCodec.encode(snapshot)
+
+        assertEquals(snapshot, CompanionCatalogCodec.decode(encoded))
+        assertTrue(encoded.contains("sundayroom-companion-catalog-v1"))
+        assertTrue(!encoded.contains("https://"))
+        assertTrue(!encoded.contains("playback"))
+    }
+
+    @Test
+    fun companionCatalogStoreRestoresAndRejectsMalformedSnapshots() {
+        val repository = mutableMapOf<String, String>()
+        val fakeRepository = object : LocalFirstRepository<String> {
+            override fun get(entityId: String): String? = repository[entityId]
+            override fun put(entityId: String, value: String, changedAtMs: Long) {
+                repository[entityId] = value
+            }
+            override fun delete(entityId: String, deletedAtMs: Long) {
+                repository.remove(entityId)
+            }
+        }
+        val store = CompanionCatalogStore(fakeRepository)
+        val snapshot = CompanionCatalogSnapshot(
+            revision = 1L,
+            sourceRevision = "fixture",
+            fetchedAtMs = 2L,
+            channels = emptyList()
+        )
+
+        store.save(snapshot)
+        assertEquals(snapshot, CompanionCatalogStore(fakeRepository).load())
+        repository["companion_catalog"] = "sundayroom-companion-catalog-v1\nrevision\tbad"
+        assertNull(store.load())
+    }
+
     private class RecordingConnection(
         url: URL,
         response: String

@@ -87,6 +87,102 @@ data class CompanionCatalogSnapshot(
     }
 }
 
+class CompanionCatalogStore(
+    private val repository: LocalFirstRepository<String>,
+    private val entityId: String = "companion_catalog"
+) {
+    init {
+        require(entityId.isNotBlank()) { "entityId must not be blank" }
+    }
+
+    fun load(): CompanionCatalogSnapshot? = repository.get(entityId)?.let(CompanionCatalogCodec::decode)
+
+    fun save(snapshot: CompanionCatalogSnapshot) {
+        repository.put(entityId, CompanionCatalogCodec.encode(snapshot), snapshot.fetchedAtMs)
+    }
+
+    fun clear(deletedAtMs: Long) {
+        require(deletedAtMs >= 0L) { "deletedAtMs must not be negative" }
+        repository.delete(entityId, deletedAtMs)
+    }
+}
+
+object CompanionCatalogCodec {
+    private const val VERSION = "sundayroom-companion-catalog-v1"
+    private const val MAX_ENCODED_LENGTH = 512 * 1024
+
+    fun encode(snapshot: CompanionCatalogSnapshot): String = buildString {
+        appendLine(VERSION)
+        append("revision\t").append(snapshot.revision).appendLine()
+        append("sourceRevision\t").append(snapshot.sourceRevision.encodeField()).appendLine()
+        append("fetchedAtMs\t").append(snapshot.fetchedAtMs).appendLine()
+        snapshot.channels.sortedBy { it.contentId.value }.forEach { channel ->
+            append("channel\t")
+                .append(channel.providerId.encodeField()).append('\t')
+                .append(channel.sourceId.encodeField()).append('\t')
+                .append(channel.name.encodeField()).append('\t')
+                .append(channel.group.encodeField()).append('\t')
+                .append(channel.logoUrl.orEmpty().encodeField()).append('\t')
+                .append(channel.guideChannelId.orEmpty().encodeField()).append('\t')
+                .append(channel.language.name).append('\t')
+                .append(channel.hasEnglishSubtitles).append('\t')
+                .append(channel.isAdult).appendLine()
+        }
+    }.also { require(it.length <= MAX_ENCODED_LENGTH) { "companion catalog is too large" } }
+
+    fun decode(text: String): CompanionCatalogSnapshot? {
+        if (text.length > MAX_ENCODED_LENGTH) return null
+        return try {
+            val lines = text.lineSequence().filter { it.isNotBlank() }.toList()
+            if (lines.firstOrNull() != VERSION || lines.size < 4) return null
+            val headers = lines.drop(1).take(3).map { line ->
+                line.split('\t', limit = 2).takeIf { it.size == 2 }
+                    ?: throw IllegalArgumentException("invalid companion catalog header")
+            }.associate { it[0] to it[1] }
+            require(headers.keys == setOf("revision", "sourceRevision", "fetchedAtMs"))
+            val channels = lines.drop(4).map { line ->
+                val fields = line.split('\t')
+                require(fields.size == 10 && fields[0] == "channel")
+                ProviderChannelRecord(
+                    providerId = fields[1].decodeRequiredField(),
+                    sourceId = fields[2].decodeRequiredField(),
+                    name = fields[3].decodeRequiredField(),
+                    group = fields[4].decodeRequiredField(),
+                    logoUrl = fields[5].decodeOptionalField(),
+                    guideChannelId = fields[6].decodeOptionalField(),
+                    language = PlaylistLanguage.valueOf(fields[7]),
+                    hasEnglishSubtitles = fields[8].toBooleanStrict(),
+                    isAdult = fields[9].toBooleanStrict()
+                )
+            }
+            CompanionCatalogSnapshot(
+                revision = headers.getValue("revision").toLong(),
+                sourceRevision = headers.getValue("sourceRevision").decodeField(),
+                fetchedAtMs = headers.getValue("fetchedAtMs").toLong(),
+                channels = channels
+            )
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    private fun String.encodeField(): String = toByteArray(Charsets.UTF_8)
+        .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+
+    private fun String.decodeField(): String {
+        require(isNotEmpty() && length % 2 == 0 && all { it in "0123456789abcdefABCDEF" })
+        return ByteArray(length / 2) { index ->
+            substring(index * 2, index * 2 + 2).toInt(16).toByte()
+        }.toString(Charsets.UTF_8)
+    }
+
+    private fun String.decodeRequiredField(): String = decodeField().also {
+        require(it.isNotBlank()) { "required companion catalog field is blank" }
+    }
+
+    private fun String.decodeOptionalField(): String? = decodeField().ifBlank { null }
+}
+
 class CompanionDeviceGrant private constructor(
     val deviceId: String,
     val householdId: String,
