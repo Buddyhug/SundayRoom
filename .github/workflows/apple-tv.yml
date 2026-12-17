@@ -22,6 +22,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Verify Apple TV source contract
         run: python3 prototype/AppleTvContract.py --json
+      - name: Verify cloud remains optional for Apple TV
+        run: python3 prototype/CloudProviderEvaluation.py --json
       - name: Check TestFlight preflight script syntax
         run: bash -n apple-tv/testflight-preflight.sh
       - name: Install XcodeGen
