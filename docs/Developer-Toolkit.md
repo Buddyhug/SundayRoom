@@ -12,7 +12,7 @@ This toolkit improves diagnostics and regression coverage without becoming part 
 | ADB | Working from the bundled SDK | The project already has Platform Tools and uses the connected Shield. Keep the bundled path or add it to the developer PATH; do not add a second SDK until needed. |
 | FFmpeg/FFprobe | Installed, `9.1` | Gyan Windows build used for stream and media diagnostics only. It is a third-party binary distribution, not an Android runtime dependency. |
 | Docker Desktop | Working, `29.10.1` | WSL 2-backed, non-root container for the metadata-only PC companion and future local cloud fixtures. It does not relay television streams or hold provider credentials. |
-| GitHub Actions | Available through repository workflows | Add CI after focused local tests are stable. Requires a GitHub repository and permission to configure Actions; no provider credentials belong in workflow logs. |
+| GitHub Actions | Windows hosted workflow plus a WSL2 Linux fallback | The primary workflow remains `.github/workflows/regression.yml` on a hosted Windows runner. `.github/workflows/regression-linux.yml` is a credential-safe fallback for the labeled private WSL runner; it does not replace the Windows release gate or run fork pull requests. No provider credentials belong in workflow logs. |
 | GitHub MCP, Context7 MCP | Not configured in this Codex environment | Connect only when the user or organization authorizes the relevant app/MCP. Prefer official documentation and pin versions in automation. |
 | Playwright MCP | Not configured as a dedicated MCP | Browser automation can use the available browser tooling when needed. Keep end-to-end web tests separate from the Shield APK. |
 | Figma MCP | Not configured | Useful only when a maintained design file is supplied; do not add it as a build dependency. |
@@ -80,6 +80,8 @@ Implemented as local-only contract testers in `prototype/CloudSyncTester.py` and
 ### Automated Regression Tester
 
 The first local runner is implemented as `prototype/RegressionRunner.py`. Run `py prototype/RegressionRunner.py --skip-android --json` for the deterministic tools, add `--adb path/to/adb.exe` for the redacted Shield smoke and five-cycle physical journey, and omit `--skip-android` for Android unit tests. When `JAVA_HOME` is unset, the runner uses the bundled JDK under `work/android-toolchain/jdk` when present. It reports exit status only, never raw command output or provider data. The repository workflow at `.github/workflows/regression.yml` runs the fixture suite and Android build on GitHub-hosted Windows runners; physical ADB coverage remains a local release gate because hosted runners cannot reach the Shield.
+
+The Windows PC's Device Guard policy blocks the official self-hosted Windows runner binary, so it must not be bypassed or disabled. WSL2 has a separate native Linux toolchain and the opt-in `.github/workflows/regression-linux.yml` fallback uses only the `sundayroom-wsl` runner label. The fallback writes an ignored Linux `local.properties`, runs the same fixture and Android checks, and uploads a separate debug artifact. Keep the WSL runner restricted to this private repository and trusted branches; fork pull requests are intentionally skipped.
 
 The current Shield smoke seam is `py prototype/Doctor.py shield --adb path/to/adb.exe --serial SERIAL --json`; it checks device readiness, package visibility, and Game Day launch without dumping logcat or provider data. Pass `--serial` whenever USB and network ADB expose the same Shield at the same time.
 

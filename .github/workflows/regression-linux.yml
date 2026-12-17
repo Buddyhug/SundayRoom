@@ -1,0 +1,79 @@
+name: SundayRoom Linux fallback regression
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - app/**
+      - prototype/**
+      - docs/**
+      - gradle/**
+      - .github/workflows/regression-linux.yml
+      - '*.gradle*'
+      - gradlew
+  pull_request:
+    paths:
+      - app/**
+      - prototype/**
+      - docs/**
+      - gradle/**
+      - .github/workflows/regression-linux.yml
+      - '*.gradle*'
+      - gradlew
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sundayroom-linux-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64, sundayroom-wsl]
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Print toolchain
+        shell: bash
+        run: |
+          python3 --version
+          node --version
+          java -version
+          /opt/android-sdk/platform-tools/adb version
+
+      - name: Print roadmap checkpoint
+        shell: bash
+        run: |
+          checkpoint="$(python3 prototype/RoadmapCheckpoint.py --json)"
+          printf '%s\n' '## Roadmap checkpoint' '```json' "$checkpoint" '```' >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' "$checkpoint"
+
+      - name: Run credential-safe prototype tests
+        shell: bash
+        run: python3 -m unittest discover -s prototype -p 'test_*.py'
+
+      - name: Run local regression runner
+        shell: bash
+        run: python3 prototype/RegressionRunner.py --skip-android --json
+
+      - name: Select Linux Android SDK
+        shell: bash
+        run: printf '%s\n' 'sdk.dir=/opt/android-sdk' > local.properties
+
+      - name: Run Android unit tests and build
+        timeout-minutes: 30
+        shell: bash
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --console=plain --stacktrace -Pkotlin.compiler.execution.strategy=in-process
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sundayroom-debug-apk-linux
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
