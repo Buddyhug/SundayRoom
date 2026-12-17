@@ -123,6 +123,18 @@ import com.sundayroom.app.data.LocalWatchStateBackupCodec
 import com.sundayroom.app.data.LocalStateRecovery
 import com.sundayroom.app.data.LocalStateSource
 import com.sundayroom.app.data.SqliteStringRepository
+import com.sundayroom.app.data.HouseholdDevice
+import com.sundayroom.app.data.HouseholdDeviceStatus
+import com.sundayroom.app.data.HouseholdDirectorySnapshot
+import com.sundayroom.app.data.HouseholdProfile
+import com.sundayroom.app.data.HouseholdProfileKind
+import com.sundayroom.app.data.AndroidBackupKeyProvider
+import com.sundayroom.app.data.EncryptedHouseholdDirectoryStore
+import com.sundayroom.app.data.EncryptedBackupArtifact
+import com.sundayroom.app.data.HouseholdBackupFileCodec
+import com.sundayroom.app.data.LocalHouseholdDirectory
+import com.sundayroom.app.data.LocalHouseholdDirectoryStore
+import com.sundayroom.app.data.SundayRoomPlatform
 import com.sundayroom.app.data.WatchStateCodec
 import com.sundayroom.app.data.WatchNextItem
 import com.sundayroom.app.data.WatchNextSelector
@@ -179,6 +191,15 @@ class MainActivity : Activity() {
     private val localSubtitleCacheRepository by lazy {
         SqliteStringRepository(localStateDatabase, "subtitle_cache")
     }
+    private val localHouseholdRepository by lazy {
+        SqliteStringRepository(localStateDatabase, "household_directory")
+    }
+    private val legacyLocalHouseholdStore by lazy {
+        LocalHouseholdDirectoryStore(localHouseholdRepository)
+    }
+    private val localHouseholdStore by lazy {
+        EncryptedHouseholdDirectoryStore(localHouseholdRepository, AndroidBackupKeyProvider())
+    }
     private val catalogMetadataProvider by lazy {
         CachedCatalogMetadataProvider(
             upstream = TvmazeMetadataProvider(HttpTvmazeApiTransport()),
@@ -191,6 +212,7 @@ class MainActivity : Activity() {
     private var guideReturnScreen = Screen.GAME_DAY
     private var dooDooTheme = false
     private var watchAuthority = WatchAuthority.LOCAL
+    private lateinit var householdDirectory: LocalHouseholdDirectory
     private lateinit var watchAuthorityButton: Button
     private var playlistChannels = emptyList<PlaylistChannel>()
     private var guide = XmlTvGuide(emptyMap(), emptyList())
@@ -298,6 +320,9 @@ class MainActivity : Activity() {
     private lateinit var guideRows: LinearLayout
     private lateinit var retryButton: Button
     private lateinit var themeButton: Button
+    private lateinit var householdStatus: TextView
+    private lateinit var householdProfileList: LinearLayout
+    private lateinit var householdDeviceList: LinearLayout
     private lateinit var bufferProfileButton: Button
     private lateinit var companionUrlInput: EditText
     private lateinit var companionStatus: TextView
@@ -357,7 +382,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private enum class ImportType { M3U, XMLTV, EXTERNAL_CAPTIONS, LOCAL_WATCH_STATE, LOCAL_METADATA }
+    private enum class ImportType { M3U, XMLTV, EXTERNAL_CAPTIONS, LOCAL_WATCH_STATE, LOCAL_METADATA, HOUSEHOLD_BACKUP }
 
     private data class PendingTextExport(
         val fileName: String,
@@ -401,8 +426,17 @@ class MainActivity : Activity() {
         window.statusBarColor = backgroundColor
         window.navigationBarColor = backgroundColor
         dooDooTheme = readLocalBoolean(LOCAL_THEME, KEY_THEME, false)
+        val encryptedHouseholdSnapshot = runCatching { localHouseholdStore.load() }.getOrNull()
+        val legacyHouseholdSnapshot = encryptedHouseholdSnapshot ?: runCatching {
+            legacyLocalHouseholdStore.load()
+        }.getOrNull()
+        householdDirectory = LocalHouseholdDirectory(
+            legacyHouseholdSnapshot ?: defaultHouseholdSnapshot()
+        )
+        ensureCurrentHouseholdDevice()
+        persistHouseholdDirectory()
         watchAuthority = runCatching {
-            watchAuthorityStore.load(DEFAULT_PROFILE_ID)?.authority
+            watchAuthorityStore.load(activeHouseholdProfileId())?.authority
         }.getOrNull() ?: runCatching {
             WatchAuthority.valueOf(readLocalOptional(LOCAL_WATCH_AUTHORITY, KEY_WATCH_AUTHORITY).orEmpty())
         }.getOrDefault(WatchAuthority.LOCAL)
@@ -785,6 +819,22 @@ class MainActivity : Activity() {
         )
     }
 
+    private fun exportHouseholdBackup() {
+        val createdAtMs = System.currentTimeMillis().coerceAtLeast(0L)
+        val artifact = runCatching {
+            localHouseholdStore.exportArtifact("local-$createdAtMs", createdAtMs)
+        }.getOrNull()
+        if (artifact == null) {
+            toast("The encrypted household backup is not available")
+            return
+        }
+        launchTextExport(
+            fileName = "sunday-room-household.backup",
+            text = HouseholdBackupFileCodec.encode(artifact),
+            successMessage = "Saved encrypted household backup"
+        )
+    }
+
     private fun launchTextExport(fileName: String, text: String, successMessage: String) {
         pendingTextExport = PendingTextExport(fileName, text, successMessage)
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
@@ -891,6 +941,109 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun importHouseholdBackup(uri: Uri) {
+        householdStatus.takeIf { ::householdStatus.isInitialized }?.text = "Reading encrypted household backup…"
+        executeNetwork {
+            val result = runCatching {
+                val text = contentResolver.openInputStream(uri)?.use { input ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(8 * 1024)
+                    var totalBytes = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        totalBytes += count
+                        if (totalBytes > MAX_LOCAL_BACKUP_BYTES) {
+                            throw IllegalArgumentException("backup is too large")
+                        }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray().toString(Charsets.UTF_8)
+                } ?: throw IllegalArgumentException("empty household backup")
+                val artifact = HouseholdBackupFileCodec.decode(text)
+                    ?: throw IllegalArgumentException("invalid encrypted household backup")
+                val preview = localHouseholdStore.previewArtifact(artifact)
+                    ?: throw IllegalArgumentException("backup could not be decrypted on this device")
+                artifact to preview
+            }
+            mainHandler.post {
+                if (activityDestroyed) return@post
+                result.onSuccess { (artifact, preview) ->
+                    showHouseholdRestoreDialog(artifact, preview)
+                }.onFailure { error ->
+                    renderHouseholdPanel()
+                    toast("Could not import that household backup: ${error.message ?: "invalid file"}")
+                }
+            }
+        }
+    }
+
+    private fun showHouseholdRestoreDialog(
+        artifact: EncryptedBackupArtifact,
+        preview: com.sundayroom.app.data.HouseholdDirectoryRestorePreview
+    ) {
+        if (preview.householdId != householdDirectory.snapshot().householdId) {
+            toast("That backup belongs to a different household")
+            return
+        }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(4), dp(22), 0)
+        }
+        form.addView(label("Choose what to merge. Existing local playback and provider data are not touched.", 13f, mutedColor, false))
+        form.addView(space(8))
+        val profileChecks = preview.profileIds.map { profileId ->
+            CheckBox(this).apply {
+                text = "Profile: $profileId"
+                setTextColor(textColor)
+                setTextSize(14f)
+                isChecked = true
+            }.also { check -> form.addView(check, LinearLayout.LayoutParams(-1, dp(48))) }
+        }
+        val deviceChecks = preview.deviceIds.map { deviceId ->
+            CheckBox(this).apply {
+                text = "Device: $deviceId"
+                setTextColor(textColor)
+                setTextSize(14f)
+                isChecked = true
+            }.also { check -> form.addView(check, LinearLayout.LayoutParams(-1, dp(48))) }
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Restore household backup")
+            .setMessage("Encrypted backup · ${preview.profileIds.size} profiles · ${preview.deviceIds.size} devices")
+            .setView(form)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Restore selected") { _, _ ->
+                val selection = com.sundayroom.app.data.HouseholdDirectoryRestoreSelection(
+                    profileIds = profileChecks.filter { it.isChecked }.map { it.text.toString().removePrefix("Profile: ") }.toSet(),
+                    deviceIds = deviceChecks.filter { it.isChecked }.map { it.text.toString().removePrefix("Device: ") }.toSet()
+                )
+                val restored = runCatching {
+                    localHouseholdStore.restoreArtifact(
+                        artifact = artifact,
+                        current = householdDirectory.snapshot(),
+                        selection = selection,
+                        changedAtMs = System.currentTimeMillis().coerceAtLeast(0L)
+                    )
+                }
+                restored.onSuccess { snapshot ->
+                    if (snapshot == null) {
+                        toast("The household backup is no longer available")
+                    } else {
+                        householdDirectory = LocalHouseholdDirectory(snapshot)
+                        watchAuthority = runCatching { watchAuthorityStore.load(activeHouseholdProfileId())?.authority }
+                            .getOrNull() ?: WatchAuthority.LOCAL
+                        if (::watchAuthorityButton.isInitialized) watchAuthorityButton.text = watchAuthorityLabel()
+                        renderHouseholdPanel()
+                        toast("Household backup restored")
+                    }
+                }.onFailure { error ->
+                    toast("Could not restore household backup: ${error.message ?: "invalid file"}")
+                }
+            }
+            .show()
     }
 
     private fun confirmLocalRestore(
@@ -1206,6 +1359,32 @@ class MainActivity : Activity() {
         watchAuthorityButton = button(watchAuthorityLabel()) { cycleWatchAuthority() }
         watchAuthorityPanel.addView(watchAuthorityButton, LinearLayout.LayoutParams(-1, dp(54)))
         column.addView(watchAuthorityPanel)
+        column.addView(space(16))
+
+        val householdPanel = panel()
+        householdPanel.addView(label("ROOM PROFILES & DEVICES", 11f, mutedColor, true))
+        householdPanel.addView(label("Make Sunday Room feel like your room", 22f, textColor, true))
+        householdPanel.addView(label("Profiles and device selections stay on this device in an Android Keystore-backed encrypted record. Cloud accounts, hosted pairing, and cross-device sync remain optional future gates.", 14f, mutedColor, false))
+        householdStatus = label("", 13f, accentColor, true)
+        householdPanel.addView(householdStatus)
+        householdPanel.addView(space(8))
+        householdPanel.addView(label("PROFILES", 10f, mutedColor, true))
+        householdProfileList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        householdPanel.addView(householdProfileList)
+        householdPanel.addView(space(8))
+        householdPanel.addView(button("Add profile") { showAddHouseholdProfileDialog() }, LinearLayout.LayoutParams(-1, dp(54)))
+        householdPanel.addView(space(10))
+        householdPanel.addView(label("DEVICE INVENTORY", 10f, mutedColor, true))
+        householdDeviceList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        householdPanel.addView(householdDeviceList)
+        householdPanel.addView(space(4))
+        householdPanel.addView(label("Revoked devices remain visible and cannot sync until an explicit re-pairing flow is added.", 12f, mutedColor, false))
+        householdPanel.addView(space(10))
+        householdPanel.addView(button("Export encrypted household backup") { exportHouseholdBackup() }, LinearLayout.LayoutParams(-1, dp(54)))
+        householdPanel.addView(space(6))
+        householdPanel.addView(button("Restore encrypted household backup") { launchImport(ImportType.HOUSEHOLD_BACKUP) }, LinearLayout.LayoutParams(-1, dp(54)))
+        column.addView(householdPanel)
+        renderHouseholdPanel()
         column.addView(space(16))
 
         val inputPanel = panel()
@@ -4070,7 +4249,10 @@ class MainActivity : Activity() {
         pendingImport = type
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            this.type = if (type == ImportType.LOCAL_WATCH_STATE || type == ImportType.LOCAL_METADATA) "*/*" else "text/*"
+            this.type = if (type == ImportType.LOCAL_WATCH_STATE ||
+                type == ImportType.LOCAL_METADATA ||
+                type == ImportType.HOUSEHOLD_BACKUP
+            ) "*/*" else "text/*"
         }
         startActivityForResult(intent, REQUEST_IMPORT)
     }
@@ -4436,6 +4618,7 @@ class MainActivity : Activity() {
             ImportType.EXTERNAL_CAPTIONS -> importExternalCaptions(uri)
             ImportType.LOCAL_WATCH_STATE -> importLocalWatchState(uri)
             ImportType.LOCAL_METADATA -> importLocalMetadata(uri)
+            ImportType.HOUSEHOLD_BACKUP -> importHouseholdBackup(uri)
             null -> Unit
         }
     }
@@ -4722,6 +4905,250 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun defaultHouseholdSnapshot(): HouseholdDirectorySnapshot {
+        val profile = HouseholdProfile(DEFAULT_PROFILE_ID, "Home")
+        return HouseholdDirectorySnapshot(
+            householdId = "home-household",
+            profiles = listOf(profile),
+            devices = listOf(
+                HouseholdDevice(
+                    deviceId = currentHouseholdDeviceId(),
+                    displayName = Build.MODEL.trim().ifBlank { "Sunday Room Shield" }.take(80),
+                    platform = currentHouseholdPlatform(),
+                    selectedProfileId = profile.profileId
+                )
+            )
+        )
+    }
+
+    private fun currentHouseholdDeviceId(): String = "device-" + Build.MODEL
+        .lowercase()
+        .replace(Regex("[^a-z0-9._-]"), "-")
+        .trim('-')
+        .take(64)
+        .ifBlank { "sunday-room-device" }
+
+    private fun currentHouseholdPlatform(): SundayRoomPlatform = when {
+        Build.MANUFACTURER.contains("nvidia", ignoreCase = true) -> SundayRoomPlatform.NVIDIA_SHIELD
+        Build.MODEL.contains("shield", ignoreCase = true) -> SundayRoomPlatform.NVIDIA_SHIELD
+        else -> SundayRoomPlatform.ANDROID_TV
+    }
+
+    private fun ensureCurrentHouseholdDevice() {
+        val deviceId = currentHouseholdDeviceId()
+        if (householdDirectory.snapshot().devices.any { it.deviceId == deviceId }) return
+        val profileId = householdDirectory.snapshot().profiles.first().profileId
+        runCatching {
+            householdDirectory.upsertDevice(
+                HouseholdDevice(
+                    deviceId = deviceId,
+                    displayName = Build.MODEL.trim().ifBlank { "Sunday Room device" }.take(80),
+                    platform = currentHouseholdPlatform(),
+                    selectedProfileId = profileId
+                )
+            )
+            check(persistHouseholdDirectory()) { "Could not save room profiles on this device" }
+        }
+    }
+
+    private fun persistHouseholdDirectory(): Boolean {
+        return runCatching {
+            localHouseholdStore.save(householdDirectory.snapshot(), System.currentTimeMillis().coerceAtLeast(0L))
+            true
+        }.onFailure {
+            toast("Could not save room profiles on this device")
+        }.getOrDefault(false)
+    }
+
+    private fun activeHouseholdProfileId(): String {
+        val snapshot = householdDirectory.snapshot()
+        val currentDevice = snapshot.devices.firstOrNull { it.deviceId == currentHouseholdDeviceId() }
+        return currentDevice?.selectedProfileId?.takeIf { id -> snapshot.profiles.any { it.profileId == id } }
+            ?: snapshot.profiles.first().profileId
+    }
+
+    private fun renderHouseholdPanel() {
+        if (!::householdStatus.isInitialized) return
+        val snapshot = householdDirectory.snapshot()
+        val currentDevice = snapshot.devices.firstOrNull { it.deviceId == currentHouseholdDeviceId() }
+        val activeProfile = snapshot.profiles.firstOrNull { it.profileId == activeHouseholdProfileId() }
+        val deviceState = when (currentDevice?.status) {
+            HouseholdDeviceStatus.REVOKED -> " · this device is revoked"
+            else -> ""
+        }
+        householdStatus.text = "${activeProfile?.displayName ?: "Home"} is active on this device · ${snapshot.profiles.size} profiles · ${snapshot.activeDevices().size} active devices$deviceState"
+
+        householdProfileList.removeAllViews()
+        snapshot.profiles.forEach { profile ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val selected = profile.profileId == activeHouseholdProfileId()
+            val profileButton = button(
+                "${if (selected) "✓  " else ""}${profile.displayName}  ·  ${profile.kind.name.lowercase().replaceFirstChar { it.uppercase() }}"
+            ) { selectHouseholdProfile(profile.profileId) }
+            profileButton.contentDescription = "Use ${profile.displayName} profile on this device"
+            row.addView(profileButton, LinearLayout.LayoutParams(0, dp(52), 1f))
+            if (snapshot.profiles.size > 1) {
+                row.addView(space(8))
+                row.addView(button("Remove") { confirmRemoveHouseholdProfile(profile) }, LinearLayout.LayoutParams(dp(106), dp(52)))
+            }
+            householdProfileList.addView(row)
+            householdProfileList.addView(space(6))
+        }
+
+        householdDeviceList.removeAllViews()
+        if (snapshot.devices.isEmpty()) {
+            householdDeviceList.addView(label("No devices registered yet.", 13f, mutedColor, false))
+        } else {
+            snapshot.devices.forEach { device ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val assignedProfile = snapshot.profiles.firstOrNull { it.profileId == device.selectedProfileId }?.displayName
+                    ?: "No profile selected"
+                val isCurrent = device.deviceId == currentHouseholdDeviceId()
+                val currentLabel = if (isCurrent) " · This device" else ""
+                val statusLabel = if (device.status == HouseholdDeviceStatus.ACTIVE) "Active" else "Revoked"
+                row.addView(
+                    label("${device.displayName}$currentLabel\n${platformLabel(device.platform)} · $statusLabel · $assignedProfile", 13f, textColor, false),
+                    LinearLayout.LayoutParams(0, dp(60), 1f)
+                )
+                if (!isCurrent && device.status == HouseholdDeviceStatus.ACTIVE) {
+                    row.addView(button("Revoke") { revokeHouseholdDevice(device) }, LinearLayout.LayoutParams(dp(106), dp(52)))
+                }
+                householdDeviceList.addView(row)
+                householdDeviceList.addView(space(4))
+            }
+        }
+    }
+
+    private fun platformLabel(platform: SundayRoomPlatform): String = platform.name
+        .lowercase()
+        .replace('_', ' ')
+        .replaceFirstChar { it.uppercase() }
+
+    private fun selectHouseholdProfile(profileId: String) {
+        val result = runCatching {
+            householdDirectory.selectProfile(currentHouseholdDeviceId(), profileId)
+            check(persistHouseholdDirectory()) { "Could not save room profiles on this device" }
+        }
+        result.onSuccess {
+            watchAuthority = runCatching { watchAuthorityStore.load(profileId)?.authority }
+                .getOrNull() ?: WatchAuthority.LOCAL
+            if (::watchAuthorityButton.isInitialized) watchAuthorityButton.text = watchAuthorityLabel()
+            renderHouseholdPanel()
+            toast("${householdDirectory.snapshot().profiles.first { it.profileId == profileId }.displayName} profile selected")
+        }.onFailure {
+            toast("This device cannot switch profiles while revoked")
+        }
+    }
+
+    private fun showAddHouseholdProfileDialog() {
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(4), dp(22), 0)
+        }
+        val nameInput = inputField("Profile name").apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        }
+        form.addView(nameInput, LinearLayout.LayoutParams(-1, dp(56)))
+        form.addView(space(10))
+        var selectedKind = HouseholdProfileKind.ADULT
+        lateinit var kindButton: Button
+        kindButton = button("Type: Adult") {
+            selectedKind = when (selectedKind) {
+                HouseholdProfileKind.ADULT -> HouseholdProfileKind.CHILD
+                HouseholdProfileKind.CHILD -> HouseholdProfileKind.GUEST
+                HouseholdProfileKind.GUEST -> HouseholdProfileKind.ADULT
+            }
+            kindButton.text = "Type: ${selectedKind.name.lowercase().replaceFirstChar { it.uppercase() }}"
+        }
+        form.addView(kindButton, LinearLayout.LayoutParams(-1, dp(52)))
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Add room profile")
+            .setMessage("Profiles are stored locally and can be selected independently on this device.")
+            .setView(form)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Add", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val displayName = nameInput.text.toString().trim()
+                if (displayName.isBlank()) {
+                    nameInput.error = "Enter a profile name"
+                    return@setOnClickListener
+                }
+                val profileId = householdProfileId(displayName)
+                val added = runCatching {
+                    householdDirectory.upsertProfile(HouseholdProfile(profileId, displayName, selectedKind))
+                    check(persistHouseholdDirectory()) { "Could not save room profiles on this device" }
+                }
+                added.onSuccess {
+                    renderHouseholdPanel()
+                    dialog.dismiss()
+                    toast("$displayName profile added")
+                }.onFailure {
+                    nameInput.error = it.message ?: "Profile name is not valid"
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun householdProfileId(displayName: String): String {
+        val base = displayName.lowercase()
+            .replace(Regex("[^a-z0-9]+"), "-")
+            .trim('-')
+            .take(48)
+            .ifBlank { "profile" }
+        val existing = householdDirectory.snapshot().profiles.map { it.profileId }.toSet()
+        var candidate = base
+        var suffix = 2
+        while (candidate in existing) {
+            candidate = "$base-$suffix"
+            suffix += 1
+        }
+        return candidate
+    }
+
+    private fun confirmRemoveHouseholdProfile(profile: HouseholdProfile) {
+        AlertDialog.Builder(this)
+            .setTitle("Remove ${profile.displayName}?")
+            .setMessage("Device selections for this profile will be cleared. This does not delete playback history outside the household directory.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Remove") { _, _ ->
+                val wasActive = activeHouseholdProfileId() == profile.profileId
+                runCatching {
+                    householdDirectory.removeProfile(profile.profileId)
+                    check(persistHouseholdDirectory()) { "Could not save room profiles on this device" }
+                    if (wasActive) {
+                        watchAuthority = WatchAuthority.LOCAL
+                    }
+                    renderHouseholdPanel()
+                    if (::watchAuthorityButton.isInitialized) watchAuthorityButton.text = watchAuthorityLabel()
+                }.onFailure { toast(it.message ?: "Profile could not be removed") }
+            }
+            .show()
+    }
+
+    private fun revokeHouseholdDevice(device: HouseholdDevice) {
+        AlertDialog.Builder(this)
+            .setTitle("Revoke ${device.displayName}?")
+            .setMessage("This device will remain visible but will no longer be allowed to sync.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Revoke") { _, _ ->
+                runCatching {
+                    householdDirectory.revokeDevice(device.deviceId)
+                    check(persistHouseholdDirectory()) { "Could not save room profiles on this device" }
+                    renderHouseholdPanel()
+                }.onFailure { toast(it.message ?: "Device could not be revoked") }
+            }
+            .show()
+    }
+
     private fun syncCompanionPlaybackState() {
         val endpoint = companionEndpoint ?: return
         val channel = currentMediaTitle ?: currentChannel?.name ?: return
@@ -4764,7 +5191,7 @@ class MainActivity : Activity() {
             WatchAuthority.SIMKL -> WatchAuthority.LOCAL
         }
         val selection = WatchAuthoritySelection(
-            profileId = DEFAULT_PROFILE_ID,
+            profileId = activeHouseholdProfileId(),
             authority = watchAuthority,
             changedAtMs = System.currentTimeMillis().coerceAtLeast(0L)
         )

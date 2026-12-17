@@ -1,0 +1,48 @@
+{
+  "data": [
+    {
+      "id": "fixture-english-trusted",
+      "type": "subtitle",
+      "attributes": {
+        "language": "en",
+        "machine_translated": false,
+        "ai_translated": false,
+        "auto_translation": false,
+        "files": [
+          {
+            "file_id": 41001,
+            "file_name": "fixture-english.srt"
+          }
+        ]
+      }
+    },
+    {
+      "id": "fixture-english-machine",
+      "type": "subtitle",
+      "attributes": {
+        "language": "en",
+        "machine_translated": true,
+        "files": [
+          {
+            "file_id": 41002,
+            "file_name": "fixture-machine.srt"
+          }
+        ]
+      }
+    },
+    {
+      "id": "fixture-dutch",
+      "type": "subtitle",
+      "attributes": {
+        "language": "nl",
+        "machine_translated": false,
+        "files": [
+          {
+            "file_id": 41003,
+            "file_name": "fixture-dutch.srt"
+          }
+        ]
+      }
+    }
+  ]
+}

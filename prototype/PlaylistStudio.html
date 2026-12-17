@@ -13,6 +13,8 @@
     h2 { margin:0 0 10px; font-size:18px; }
     p { margin:6px 0; color:var(--muted); }
     .eyebrow { color:var(--accent); text-transform:uppercase; letter-spacing:.14em; font-size:11px; font-weight:700; }
+    .roadmap-status { display:inline-flex; flex-wrap:wrap; gap:6px 12px; margin-top:12px; padding:8px 11px; border:1px solid #405247; border-radius:999px; background:rgba(13,17,14,.58); color:var(--muted); font-size:12px; }
+    .roadmap-status strong { color:var(--accent); }
     main { width:min(1500px, calc(100% - 40px)); margin:22px auto 50px; }
     .grid { display:grid; grid-template-columns:310px 1fr; gap:18px; align-items:start; }
     .panel { background:rgba(24,32,26,.94); border:1px solid #314036; border-radius:14px; padding:18px; box-shadow:0 14px 36px rgba(0,0,0,.14); }
@@ -62,6 +64,7 @@
     <div class="eyebrow">Sunday Room / Playlist Studio</div>
     <h1>Shape your live guide.</h1>
     <p>Import M3U and XMLTV locally, apply reversible channel overlays, then export a clean playlist.</p>
+    <div id="roadmapStatus" class="roadmap-status" role="status">Reading local roadmap…</div>
   </header>
   <main>
     <div class="grid">
@@ -603,6 +606,17 @@
         }));
       };
       const escapeHtml = value => String(value).replace(/[&<>"']/g, character => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[character]));
+      const loadRoadmap = async () => {
+        const status = $('roadmapStatus');
+        try {
+          const response = await fetch('/api/roadmap', { cache: 'no-store' });
+          if (!response.ok) throw new Error('roadmap_unavailable');
+          const roadmap = await response.json();
+          status.innerHTML = `<strong>${escapeHtml(`${roadmap.delivered_items}/${roadmap.total_items}`)} locally delivered</strong><span>${escapeHtml(`${roadmap.completed_items}/${roadmap.total_items}`)} acceptance-complete</span>`;
+        } catch (_) {
+          status.textContent = 'Roadmap status is available from the local companion.';
+        }
+      };
       const currentSmartRules = () => ({
         search: $('search').value,
         group: $('group').value,
@@ -1321,6 +1335,7 @@
       }
       recordVersion('Initial');
       render();
+      loadRoadmap();
       window.SundayRoomStudio = { parseM3u, parseXtream, parseXmltv, stableId, safeHost, languageOf, hasEnglishSubtitles, snapshot, snapshotKey, catalogPayload, mergeCatalog, apiPath, fetchRemoteText };
     })();
   </script>

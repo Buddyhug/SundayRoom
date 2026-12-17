@@ -66,6 +66,20 @@ def _browser_regression() -> dict:
 
 def _android_environment() -> dict[str, str]:
     environment = os.environ.copy()
+    sdk_candidates = [
+        Path(environment['ANDROID_HOME']) if environment.get('ANDROID_HOME') else None,
+        Path(environment['ANDROID_SDK_ROOT']) if environment.get('ANDROID_SDK_ROOT') else None,
+        Path(environment['SUNDAY_ROOM_ANDROID_SDK']) if environment.get('SUNDAY_ROOM_ANDROID_SDK') else None,
+        ROOT / 'work' / 'android-toolchain' / 'android-sdk',
+        Path.home() / 'AppData' / 'Local' / 'Android' / 'Sdk',
+        Path.home() / 'Android' / 'Sdk',
+        Path('/opt/android-sdk'),
+        Path('/usr/local/lib/android/sdk'),
+    ]
+    sdk = next((candidate for candidate in sdk_candidates if candidate and candidate.is_dir()), None)
+    if sdk:
+        environment['ANDROID_HOME'] = str(sdk)
+        environment['ANDROID_SDK_ROOT'] = str(sdk)
     if environment.get("JAVA_HOME"):
         return environment
     toolchain_root = ROOT / "work" / "android-toolchain" / "jdk"
@@ -92,13 +106,22 @@ def run_regression(adb: str | None = None, skip_android: bool = False, serial: s
         _tool("network_simulator", "NetworkSimulator.py", ["--fixture", "prototype/network_simulator_fixture.json", "--json"]),
         _tool("cloud_sync_tester", "CloudSyncTester.py", ["--fixture", "prototype/cloud_sync_tester_fixture.json", "--json"]),
         _tool("cloud_backup_tester", "CloudBackupTester.py", ["--json"]),
+        _tool(
+            "open_subtitles_acceptance",
+            "OpenSubtitlesTester.py",
+            ["--fixture", "prototype/opensubtitles_fixture.json", "--language", "en", "--json"],
+        ),
         _browser_regression(),
     ]
     if not skip_android:
-        gradle = ROOT / "gradlew.bat"
+        gradle_command = (
+            [str(ROOT / "gradlew.bat")]
+            if os.name == "nt"
+            else ["bash", str(ROOT / "gradlew")]
+        )
         result = _run(
             "android_unit_tests",
-            [str(gradle), "testDebugUnitTest", "--no-daemon", "--console=plain"],
+            [*gradle_command, "testDebugUnitTest", "--no-daemon", "--console=plain"],
             timeout=300,
             environment=_android_environment(),
         )

@@ -9,11 +9,11 @@ Open prototype/SundayRoom.html in your browser. On Game Day select **Play RedZon
 
 For two-device chat and a local companion service on home Wi-Fi, run `py prototype/Start_Sunday_Room.py` from this folder. Open the printed room URL, choose Phone companion on Game Day and scan the code. The PC service also exposes a token-protected metadata snapshot at `/api/state` and `/healthz`; it never relays streams or stores provider credentials. To connect the native Shield, paste the printed room link into Settings → Optional PC companion and choose **Test PC companion**. Source addresses are entered at runtime.
 
-Validate the PC companion with `py -m unittest discover -s prototype -p "test_*.py"`.
+Validate the PC companion with `py -m unittest discover -s prototype -p "test_*.py"`. For a repeatable build gate, `npm run roadmap:checkpoint` prints the current accepted/local-delivery counter, while `npm run verify` prints that checkpoint and runs the full redacted regression suite, browser flow, and Android unit tests. Pass `-- --skip-android` to `npm run verify` when the Android toolchain is unavailable.
 
-Print the current roadmap counter with `py prototype/RoadmapCheckpoint.py` or use `--json` for automation. It reports the active phase, completed backlog count, next acceptance group, open item IDs, and remaining milestones without reading provider credentials.
+Print the current roadmap counter with `py prototype/RoadmapCheckpoint.py` or use `--json` for automation. It reports the active phase, accepted backlog count, locally delivered slices, partial item IDs, next acceptance group, open item IDs, and remaining milestones without reading provider credentials. A `[~]` backlog marker means the local/fixture slice is delivered while an external, hosted, hardware, provider, or production gate remains open.
 
-The same PC service serves the local Playlist Studio at the printed `/studio` URL. It imports M3U/XMLTV in the browser, keeps overlays local to that tab, and exports locally; it is not cloud storage and does not upload provider data.
+The same PC service serves the local Playlist Studio at the printed `/studio` URL. It imports M3U/XMLTV in the browser, keeps overlays local to that tab, and exports locally; it is not cloud storage and does not upload provider data. The Studio header also shows the redacted roadmap counters from the companion.
 
 Run credential-safe diagnostics with `py prototype/Doctor.py playlist app/src/main/assets/sample.m3u --xmltv app/src/main/assets/sample.xmltv --json` or `py prototype/Doctor.py shield --adb path/to/adb.exe --serial SERIAL --json`. Stream Doctor accepts local fixtures or a URL through stdin and never prints the stream URL.
 

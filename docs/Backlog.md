@@ -4,6 +4,8 @@ The backlog keeps the original Shield roadmap and adds Cloud and Playlist Studio
 
 ## Now - Phase 1 foundation
 
+Status legend: `[x]` is an accepted roadmap item. `[~]` is a substantial local or fixture slice that is delivered, but its external, hosted, hardware, provider, or production acceptance gate remains open. `[ ]` has not reached a deliverable slice yet.
+
 - [x] `ARC-01` Add versioned stable IDs for channels and media that do not contain playback URLs or credentials.
 - [x] `ARC-02` Model provider snapshots separately from channel customizations and expose a pure playlist rules engine.
 - [x] `ARC-03` Define local-first repository, sync transport, secure credential, tombstone, and history-reset interfaces.
@@ -19,7 +21,7 @@ The backlog keeps the original Shield roadmap and adds Cloud and Playlist Studio
 - [x] `FAN-02` Add recap spoiler modes, roster filters, refresh/freshness status, a normalized event adapter, and a sample fallback seam.
 - [x] `FAN-03` Add a background-loaded, read-only Sleeper matchup adapter with saved league/roster selection, live roster totals, and automatic sample fallback.
 - [x] `FAN-05` Restore the saved Sleeper matchup after relaunch without delaying the initial Game Day screen or replacing a newer manual sample/reconnect choice.
-- [ ] `FAN-04` Add an approved play-event adapter and per-player scoring attribution; do not infer live plays from matchup totals.
+- [~] `FAN-04` Add an approved play-event adapter and per-player scoring attribution; do not infer live plays from matchup totals.
 
 ### Phase 1 acceptance criteria
 
@@ -42,20 +44,20 @@ The backlog keeps the original Shield roadmap and adds Cloud and Playlist Studio
 
 - [x] `API-01` Add TMDB metadata with local caching, attribution, rate limiting, and a provider-independent catalog adapter.
 - [x] `API-02` Add TVmaze metadata with caching, attribution, and retry handling for its public rate limits.
-- [ ] `API-03` Add OpenSubtitles modern REST lookup/cache for embedded-track fallback; keep the runtime-only API key out of persistent storage, backups, and logs.
-- [ ] `API-04` Evaluate local/open-source Whisper-compatible captioning before remote AI; add optional Gemini and OpenAI adapters only behind user consent and budget controls.
+- [~] `API-03` Add OpenSubtitles modern REST lookup/cache for embedded-track fallback; keep the runtime-only API key out of persistent storage, backups, and logs.
+- [~] `API-04` Evaluate local/open-source Whisper-compatible captioning before remote AI; add optional Gemini and OpenAI adapters only behind user consent and budget controls.
 - [ ] `API-05` Add read-only Yahoo Fantasy only after access approval; map its events through the normalized adapter and retain labeled sample scores and player-linked recap fixtures as the default fallback. Yahoo OAuth remains outside the Shield default path.
 - [ ] `API-06` Evaluate SportsDataIO only after license/cost approval; do not use trial/scrambled feeds as a live-data acceptance test.
 
 ## Next - Phase 2 Cloud foundation
 
-- [ ] `CLD-01` Evaluate Supabase/PostgreSQL, Auth, Realtime, and Storage against the versioned contract; document the self-hosted equivalent.
-- [ ] `CLD-02` Add universal account, household profiles, profile switching, and device inventory.
-- [ ] `CLD-03` Add device pairing, revocation, token rotation, encrypted backup, restore preview, and selective restore.
-- [ ] `CLD-04` Add offline pull/push queues, cursors, deterministic conflict resolution, tombstone retention, and reset markers.
-- [ ] `CLD-05` Sync favorites, watchlists, watch progress, history, channel customizations, and playlist rules; keep provider secrets local.
+- [~] `CLD-01` Evaluate Supabase/PostgreSQL, Auth, Realtime, and Storage against the versioned contract; document the self-hosted equivalent.
+- [~] `CLD-02` Add universal account, household profiles, profile switching, and device inventory.
+- [~] `CLD-03` Add device pairing, revocation, token rotation, encrypted backup, restore preview, and selective restore.
+- [~] `CLD-04` Add offline pull/push queues, cursors, deterministic conflict resolution, tombstone retention, and reset markers.
+- [~] `CLD-05` Sync favorites, watchlists, watch progress, history, channel customizations, and playlist rules; keep provider secrets local.
 - [ ] `CLD-06` Evaluate Supabase Auth/PostgreSQL/Realtime/Storage and a self-hosted equivalent behind the `sundayroom.v1` interfaces.
-- [ ] `CLD-07` Add Trakt and SIMKL adapters for watch history, progress, and explicit reset semantics after cloud authority is defined.
+- [~] `CLD-07` Add Trakt and SIMKL adapters for watch history, progress, and explicit reset semantics after cloud authority is defined.
 
 ### Phase 2 acceptance criteria
 
@@ -66,12 +68,12 @@ The backlog keeps the original Shield roadmap and adds Cloud and Playlist Studio
 
 ## Later - Phase 3 Playlist Studio
 
-- [ ] `STU-01` Build a responsive web portal for M3U and Xtream source management.
-- [ ] `STU-02` Consolidate multiple sources with stable IDs, deduplication, filtering, sorting, and provider/source health.
-- [ ] `STU-03` Add English, Spanish, detectable English-subtitled foreign content, and adult-content rules.
-- [ ] `STU-04` Add custom groups, names, logos, EPG mappings, pinned/hide rules, and bulk editing.
-- [ ] `STU-05` Refresh source snapshots and reapply customizations without losing user changes.
-- [ ] `STU-06` Add smart playlists, observable source failover, and rule/version history with undo and restore.
+- [~] `STU-01` Build a responsive web portal for M3U and Xtream source management.
+- [~] `STU-02` Consolidate multiple sources with stable IDs, deduplication, filtering, sorting, and provider/source health.
+- [~] `STU-03` Add English, Spanish, detectable English-subtitled foreign content, and adult-content rules.
+- [~] `STU-04` Add custom groups, names, logos, EPG mappings, pinned/hide rules, and bulk editing.
+- [~] `STU-05` Refresh source snapshots and reapply customizations without losing user changes.
+- [~] `STU-06` Add smart playlists, observable source failover, and rule/version history with undo and restore.
 - [x] `STU-07` Add private, revocable M3U/XMLTV exports with expiration, scope, and download audit for the local companion alpha.
 
 ### Phase 3 acceptance criteria
@@ -84,11 +86,11 @@ The backlog keeps the original Shield roadmap and adds Cloud and Playlist Studio
 ## Later - Phase 4 and 5 clients and advanced features
 
 - [ ] `CLI-01` Add an independent Android TV/Google TV client target with native Kotlin/Media3 playback, D-pad focus, and TV contract conformance tests; keep the Shield as the reference device.
-- [ ] `CLI-02` Add the desktop web companion for browsing, administration, and remote control; do not relay live streams through the cloud. The PC companion now has a token-protected local metadata snapshot and health endpoint as the first seam.
+- [~] `CLI-02` Add the desktop web companion for browsing, administration, and remote control; do not relay live streams through the cloud. The PC companion now has a token-protected local metadata snapshot and health endpoint as the first seam.
 - [ ] `CLI-03` Add Apple App Intents/Siri controls and native AVFoundation caption selection after the Apple client checkpoint; Siri is not a subtitle translation backend.
 - [ ] `CLI-04` Add an independent Android mobile client for phones and tablets with native Kotlin/Media3 playback, touch navigation, and mobile capability tests.
 - [ ] `CLI-05` Add an independent Apple mobile client for iPhone and iPad with native Swift/AVFoundation playback, accessibility, and mobile capability tests.
-- [ ] `CLI-06` Add an independent Apple TV/tvOS client with native Swift/AVFoundation playback, focus-engine navigation, and tvOS capability tests.
+- [~] `CLI-06` Add an independent Apple TV/tvOS client with native Swift/AVFoundation playback, focus-engine navigation, and tvOS capability tests.
 
 `CLI-06` has a first native Game Day, fixture guide, HTTPS M3U/XMLTV import, and playback slice in `apple-tv/`. It remains open until physical Apple TV focus and playback checks, contract conformance, profile, and signing work pass.
 - [ ] `ADV-01` Add advanced sports mapping, smart playlists, health monitoring, and authorized DVR storage after reliability gates pass.
@@ -125,7 +127,11 @@ The first `ARC-04` slice is now live: SQLite stores non-sensitive local watch st
 
 `CLD-02` now has a platform-independent local slice in `app/src/main/java/com/sundayroom/app/data/Household.kt`: household profiles and device inventory are validated and deterministically ordered, `HouseholdDirectoryCodec` persists them through the existing local repository boundary, profile switching is scoped to an active device, revoked devices cannot sync or silently reactivate, and profile removal clears device selections. Universal authentication, cloud persistence, device pairing, and encrypted backup remain open.
 
+The Shield Settings surface now exposes that local `CLD-02` slice: the active profile can be switched per device, profiles can be added or removed with the one-profile safety rule, and the device inventory shows platform, assigned profile, active/revoked status, and explicit revoke confirmation. The directory is now stored through `EncryptedHouseholdDirectoryStore` with an Android Keystore-backed AES-GCM key; a one-time migration overwrites the prior local plaintext record when the key is available. This remains local-only; hosted household membership and cross-device pairing are still acceptance gates.
+
 `CLD-03` now has a platform-independent encrypted local slice in `app/src/main/java/com/sundayroom/app/data/EncryptedBackup.kt`: bounded AES-GCM envelopes authenticate a backup scope, reject tampering and unsafe scopes, and can wrap the household directory without exposing profile fields to the local repository. `AndroidBackupKeyProvider` places the Android key in Android Keystore without serializing it. `HouseholdDirectoryRestorePreview` and `HouseholdDirectoryRestoreSelection` provide a bounded preview and explicit profile/device restore merge without restoring provider secrets. `EphemeralSyncAccessTokenStore` adds in-memory access-token rotation, expiry, request-copy zeroing, and explicit clear semantics. `DevicePairingRecord` and `InMemoryDevicePairingRegistry` add a portable digest-only pairing, rotation, expiry, and revocation seam. `CompanionClient.pairDevice` now feeds `HouseholdDirectoryBackupCoordinator` grant overloads for household-scoped backup operations; each bearer copy is zeroed after the request and cross-household grants are rejected. Cloud upload, refresh-token issuer/rotation, and hosted restore flows remain open.
+
+The Shield Settings surface now offers encrypted household export/import through `HouseholdBackupFileCodec`: exports contain ciphertext plus safe artifact metadata, imports are bounded and previewed, and restore is selective by profile/device before the encrypted local store is updated. This is a local backup flow, not hosted cloud restore or account recovery.
 
 The encrypted-backup proof boundary now has `EncryptedBackupArtifact` and `EncryptedBackupStore` in `app/src/main/java/com/sundayroom/app/data/CloudBackup.kt`. The in-memory fixture store lists only safe metadata, scopes downloads to a household, rejects expired or malformed envelopes, makes retries idempotent, enforces bounded per-household retention, and never stores plaintext or playback data. `HttpEncryptedBackupEndpoint` and the paired PC companion now exercise the same envelope over authenticated LAN HTTP, including household-bound pairing, metadata-only listing, delete, expiry, idempotent duplicate upload, bounded household count, and revocation denial. `CompanionClient.pairDevice` now provides the Android-side runtime-only pairing grant, with zeroed token copies and response identity checks; it is not persisted or sent through playback. The companion prunes expired records on upload as well as read, so stale records cannot consume the household limit. `HouseholdDirectoryBackupCoordinator` validates local encrypted state before upload, verifies returned artifact identity, provides bounded remote restore previews, and selectively restores profiles/devices into the local encrypted store without invoking playback. This advances the local/fixture portion of `CLD-03`; hosted upload, token issuance, restore UX, and a real cloud restore remain gated.
 
@@ -166,6 +172,8 @@ Repeated stable event IDs now collapse to the latest provider version before sco
 The API-02 runtime slice is now opt-in from Series details and the Series shelf: **Load TVmaze metadata** performs a single-title lookup off the UI thread, while **Refresh TVmaze for visible series** performs a capped batch lookup for up to 20 visible titles. Results use the bounded catalog-metadata cache in the local SQLite repository, apply safe overview/artwork labels to the shelf, and show release, genres, and TVmaze attribution without changing the Media3 player. Automatic startup enrichment and uncapped catalog-wide refresh remain intentionally open.
 
 `API-03` now has an optional OpenSubtitles search/cache foundation in `app/src/main/java/com/sundayroom/app/data/OpenSubtitles.kt`: runtime-only `Api-Key` handling, sorted language/title queries for English, Spanish, and Dutch, bounded candidates, machine-translation filtering, attribution, one capped retry for transient failures, safe status-only errors, and a bounded SQLite-backed metadata cache. `RepositorySubtitleCache` persists only sanitized candidate metadata and timestamps; it never stores the API key, download links, caption bytes, or provider URLs. The API key is entered only on the Shield Settings screen, remains memory-only, and is cleared when the app exits or the user clears the session. The remaining provider gate is a real authorized-key playback test; provider account management and automatic candidate selection remain open.
+
+`prototype/OpenSubtitlesTester.py` now provides a credential-safe acceptance gate: the default fixture mode validates language filtering, machine-translation rejection, file IDs, response bounds, and URL/key redaction; optional `--live` mode performs one bounded read-only search using an environment variable or stdin key and emits only status/counts. The regression runner executes fixture mode on every build. Live acceptance still requires an authorized key and an actual VOD playback check on Shield.
 
 OpenSubtitles candidates are now ranked locally by trust, translation flags, and subtitle format, with a one-click recommended match. Ranking never sends additional provider data and remains separate from the single Media3 player path.
 

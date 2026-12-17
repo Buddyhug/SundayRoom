@@ -20,26 +20,21 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Check XcodeGen
+      - name: Install XcodeGen
         run: |
-          if [ -x /opt/homebrew/bin/xcodegen ]; then
-            echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
-          elif command -v xcodegen >/dev/null 2>&1; then
-            echo "XcodeGen found at $(command -v xcodegen)"
-          else
-            version="2.49.1"
-            archive="$RUNNER_TEMP/xcodegen.zip"
-            install_dir="$RUNNER_TEMP/xcodegen"
-            curl --fail --location --silent --show-error \
-              --output "$archive" \
-              "https://github.com/yonaskolb/XcodeGen/releases/download/$version/xcodegen.zip"
-            echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $archive" | shasum -a 256 -c
-            mkdir -p "$install_dir"
-            unzip -q "$archive" -d "$install_dir"
-            echo "$install_dir/xcodegen/bin" >> "$GITHUB_PATH"
-          fi
+          set -euo pipefail
+          xcodegen_version=2.49.1
+          install_dir="$PWD/.xcodegen"
+          mkdir -p "$install_dir"
+          archive="$install_dir/xcodegen.zip"
+          curl --fail --location --silent --show-error "https://github.com/yonaskolb/XcodeGen/releases/download/${xcodegen_version}/xcodegen.zip" --output "$archive"
+          ditto -x -k "$archive" "$install_dir"
+          chmod +x "$install_dir/xcodegen/bin/xcodegen"
+          echo "$install_dir/xcodegen/bin" >> "$GITHUB_PATH"
+          "$install_dir/xcodegen/bin/xcodegen" --version
       - name: Verify Xcode and tvOS SDK
         run: |
+          set -euo pipefail
           xcode-select -p
           xcodebuild -version
           xcrun --sdk appletvos --show-sdk-version

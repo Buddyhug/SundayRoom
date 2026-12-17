@@ -1,5 +1,6 @@
 """Start a private Sunday Room companion on the home network."""
 import argparse
+from dataclasses import asdict
 from datetime import datetime
 import hashlib
 import hmac
@@ -18,6 +19,7 @@ from urllib.parse import parse_qs, urlsplit
 from xml.etree import ElementTree
 
 from SyncService import SyncServiceError, SyncStore, sync_state_path
+from RoadmapCheckpoint import read_checkpoint
 
 HTML = Path(__file__).with_name('SundayRoom.html').read_bytes()
 STUDIO_HTML = Path(__file__).with_name('PlaylistStudio.html').read_bytes()
@@ -26,6 +28,7 @@ SAMPLE_XMLTV = Path(__file__).parents[1].joinpath('app', 'src', 'main', 'assets'
 TOKEN = secrets.token_hex(16)
 SERVER_VERSION = '0.9.0'
 COMPANION_API_VERSION = 'sundayroom.v1'
+ROADMAP_CHECKPOINT_PATH = Path(__file__).parents[1].joinpath('docs', 'Backlog.md')
 MAX_CATALOG_CHANNELS = 5_000
 MAX_CATALOG_BODY_BYTES = 2 * 1024 * 1024
 MAX_MANIFEST_CHANNELS = 5_000
@@ -85,6 +88,13 @@ FORBIDDEN_STATE_KEYS = {
 
 def json_bytes(payload):
     return json.dumps(payload, separators=(',', ':')).encode('utf-8')
+
+
+def roadmap_snapshot():
+    """Return only the redacted build-progress counters for local UI status."""
+    checkpoint = asdict(read_checkpoint(ROADMAP_CHECKPOINT_PATH))
+    checkpoint['apiVersion'] = 'sundayroom.roadmap.v1'
+    return checkpoint
 
 
 def room_token_path():
@@ -1204,6 +1214,8 @@ class Handler(BaseHTTPRequestHandler):
                 'version': SERVER_VERSION,
                 'status': 'ok',
             }))
+        if raw_path == '/api/roadmap':
+            return self.respond(200, json_bytes(roadmap_snapshot()))
         if raw_path == '/studio':
             return self.respond(200, STUDIO_HTML, 'text/html; charset=utf-8')
         if raw_path == '/assets/sample.m3u':

@@ -1,12 +1,26 @@
 import json
 import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from RegressionRunner import _run, run_regression
+from RegressionRunner import _android_environment, _run, run_regression
 
 
 class RegressionRunnerTests(unittest.TestCase):
+    def test_android_environment_honors_explicit_sdk_override(self):
+        with TemporaryDirectory() as sdk:
+            environment = os.environ.copy()
+            environment.pop("ANDROID_HOME", None)
+            environment.pop("ANDROID_SDK_ROOT", None)
+            environment["SUNDAY_ROOM_ANDROID_SDK"] = sdk
+            with patch.dict(os.environ, environment, clear=True):
+                configured = _android_environment()
+
+        self.assertEqual(str(Path(sdk)), configured["ANDROID_HOME"])
+        self.assertEqual(str(Path(sdk)), configured["ANDROID_SDK_ROOT"])
+
     def test_failed_tool_reports_only_bounded_tail(self):
         class Failed:
             returncode = 1

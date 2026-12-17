@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 
-CHECKBOX_RE = re.compile(r"^- \[([ xX])\] `([^`]+)`")
+CHECKBOX_RE = re.compile(r"^- \[([ xX~])\] `([^`]+)`")
 PHASE_RE = re.compile(r"^## (?:Now|Next|Later) - (Phase [^ ]+(?: and [^ ]+)?[^\n]*)")
 
 
@@ -22,27 +22,35 @@ class RoadmapCheckpoint:
     completed_items: int
     total_items: int
     completion_percent: int
+    delivered_items: int
+    delivery_percent: int
     open_items: list[str]
+    partial_items: list[str]
     open_by_phase: dict[str, int]
+    partial_by_phase: dict[str, int]
 
 
 def read_checkpoint(backlog_path: Path) -> RoadmapCheckpoint:
     lines = backlog_path.read_text(encoding="utf-8").splitlines()
     phase = "Uncategorized"
-    items: list[tuple[str, bool, str]] = []
+    items: list[tuple[str, str, str]] = []
     for line in lines:
         phase_match = PHASE_RE.match(line)
         if phase_match:
             phase = phase_match.group(1).strip()
         checkbox_match = CHECKBOX_RE.match(line)
         if checkbox_match:
-            items.append((phase, checkbox_match.group(1).lower() == "x", checkbox_match.group(2)))
+            items.append((phase, checkbox_match.group(1).lower(), checkbox_match.group(2)))
 
-    open_items = [item_id for _, checked, item_id in items if not checked]
+    open_items = [item_id for _, status, item_id in items if status != "x"]
+    partial_items = [item_id for _, status, item_id in items if status == "~"]
     open_by_phase: dict[str, int] = {}
-    for item_phase, checked, _ in items:
-        if not checked:
+    partial_by_phase: dict[str, int] = {}
+    for item_phase, status, _ in items:
+        if status != "x":
             open_by_phase[item_phase] = open_by_phase.get(item_phase, 0) + 1
+        if status == "~":
+            partial_by_phase[item_phase] = partial_by_phase.get(item_phase, 0) + 1
 
     phase_one_open = [item_id for item_id in open_items if item_id in {"FAN-04", "API-03", "API-04", "API-05", "API-06"}]
     if phase_one_open:
@@ -50,9 +58,11 @@ def read_checkpoint(backlog_path: Path) -> RoadmapCheckpoint:
     else:
         next_acceptance = "Phase 2 Cloud foundation acceptance"
 
-    completed_items = sum(checked for _, checked, _ in items)
+    completed_items = sum(status == "x" for _, status, _ in items)
     total_items = len(items)
     completion_percent = round(completed_items * 100 / total_items) if total_items else 0
+    delivered_items = completed_items + len(partial_items)
+    delivery_percent = round(delivered_items * 100 / total_items) if total_items else 0
 
     return RoadmapCheckpoint(
         current="Phase 1 · Shield alpha",
@@ -62,8 +72,12 @@ def read_checkpoint(backlog_path: Path) -> RoadmapCheckpoint:
         completed_items=completed_items,
         total_items=total_items,
         completion_percent=completion_percent,
+        delivered_items=delivered_items,
+        delivery_percent=delivery_percent,
         open_items=open_items,
+        partial_items=partial_items,
         open_by_phase=open_by_phase,
+        partial_by_phase=partial_by_phase,
     )
 
 
@@ -75,7 +89,9 @@ def format_checkpoint(checkpoint: RoadmapCheckpoint) -> str:
         f"Next acceptance: {checkpoint.next_acceptance}",
         "Remaining milestones: " + "; ".join(checkpoint.remaining_milestones),
         f"Backlog: {checkpoint.completed_items}/{checkpoint.total_items} items complete ({checkpoint.completion_percent}%)",
-        "Open items: " + (", ".join(checkpoint.open_items) if checkpoint.open_items else "none"),
+        f"Delivered locally: {checkpoint.delivered_items}/{checkpoint.total_items} items ({checkpoint.delivery_percent}%; includes accepted and partial slices)",
+        "Partial/local-slice items: " + (", ".join(checkpoint.partial_items) if checkpoint.partial_items else "none"),
+        "Open acceptance items: " + (", ".join(checkpoint.open_items) if checkpoint.open_items else "none"),
     ]
     return "\n".join(lines)
 

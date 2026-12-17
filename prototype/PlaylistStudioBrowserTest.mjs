@@ -1,16 +1,19 @@
 import { spawn } from 'node:child_process';
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const PYTHON = process.env.SUNDAY_ROOM_PYTHON || 'py';
+const PYTHON = process.env.SUNDAY_ROOM_PYTHON || (process.platform === 'win32' ? 'py' : 'python3');
 const CHROME_CANDIDATES = [
   process.env.SUNDAY_ROOM_CHROME,
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
 ].filter(Boolean);
 const TEMP_PREFIX = `sundayroom-studio-${process.pid}`;
 const TEST_M3U = join(ROOT, 'app', 'src', 'main', 'assets', 'sample.m3u');
@@ -47,7 +50,9 @@ function spawnCompanion(stateFile) {
       const match = output.match(/Playlist Studio: (http:\/\/127\.0\.0\.1:\d+\/studio)/);
       if (match) {
         clearTimeout(timer);
-        resolvePromise({ child, url: match[1] });
+        const roomLink = join(tmpdir(), 'sundayroom-room-link.txt');
+        const roomUrl = existsSync(roomLink) ? readFileSync(roomLink, 'utf8').split(/\r?\n/)[0].trim() : null;
+        resolvePromise({ child, url: match[1], roomUrl });
       }
     });
     child.once('error', error => {
@@ -187,6 +192,19 @@ async function run() {
     await page.call('Page.navigate', { url: companion.url });
     await waitFor(page, "document.readyState === 'complete'");
     check('studio_loaded', await page.evaluate("document.title === 'Sunday Room Playlist Studio'"));
+    await waitFor(page, "document.querySelector('#roadmapStatus').textContent.includes('44/53')");
+    check('roadmap_status_visible', await page.evaluate("document.querySelector('#roadmapStatus').textContent.includes('44/53 locally delivered') && document.querySelector('#roadmapStatus').textContent.includes('27/53 acceptance-complete')"));
+
+    const appUrl = companion.roomUrl;
+    if (!appUrl) throw new Error('room_url_missing');
+    await page.call('Page.navigate', { url: appUrl });
+    await waitFor(page, "location.pathname === '/' && document.readyState === 'complete'");
+    check('sunday_room_loaded', await page.evaluate("document.title === 'Sunday Room · Fantasy TV'"));
+    await waitFor(page, "document.querySelector('#roadmapStatus').textContent.includes('44/53')");
+    check('main_app_roadmap_status_visible', await page.evaluate("document.querySelector('#roadmapStatus').textContent.includes('44/53 locally delivered') && document.querySelector('#roadmapStatus').textContent.includes('27/53 acceptance-complete')"));
+
+    await page.call('Page.navigate', { url: companion.url });
+    await waitFor(page, "location.pathname === '/studio' && document.readyState === 'complete'");
 
     await click(page, '#loadFixtures');
     await waitFor(page, "document.querySelectorAll('#rows tr[data-id]').length === 2");
