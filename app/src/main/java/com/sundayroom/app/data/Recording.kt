@@ -31,6 +31,14 @@ data class RecordingPlan(
             "recording plan contains duplicate request IDs"
         }
         require(savedAtMs >= 0L) { "savedAtMs must not be negative" }
+        requests.forEach { request ->
+            requireBoundedRecordingMetadata(request.id, "request id", 240)
+            requireBoundedRecordingMetadata(request.title, "title", 240)
+            requireBoundedRecordingMetadata(request.sourceGroup, "source group", 120)
+            require(request.startAtMs >= 0L) { "startAtMs must not be negative" }
+            require(request.endAtMs > request.startAtMs) { "endAtMs must be after startAtMs" }
+            require(request.priority in -1_000..1_000) { "priority is outside the supported range" }
+        }
     }
 
     private companion object {
@@ -61,6 +69,7 @@ class RecordingPlanStore(
 object RecordingPlanCodec {
     private const val VERSION = "sundayroom-recording-plan-v1"
     private const val MAX_REQUESTS = 128
+    private const val MAX_ENCODED_LENGTH = 512 * 1024
 
     fun encode(plan: RecordingPlan): String = buildString {
         appendLine(VERSION)
@@ -75,9 +84,10 @@ object RecordingPlanCodec {
                 .append(request.priority).append('\t')
                 .append(request.status.name).appendLine()
         }
-    }
+    }.also { require(it.length <= MAX_ENCODED_LENGTH) { "recording plan is too large" } }
 
     fun decode(text: String): RecordingPlan? {
+        if (text.length > MAX_ENCODED_LENGTH) return null
         return try {
             val lines = text.lineSequence().filter { it.isNotBlank() }.toList()
             if (lines.firstOrNull() != VERSION || lines.size < 2) return null
@@ -112,6 +122,12 @@ object RecordingPlanCodec {
         return ByteArray(length / 2) { index ->
             substring(index * 2, index * 2 + 2).toInt(16).toByte()
         }.toString(Charsets.UTF_8).also { require(it.isNotBlank()) }
+    }
+}
+
+private fun requireBoundedRecordingMetadata(value: String, fieldName: String, maxLength: Int) {
+    require(value.isNotBlank() && value.length <= maxLength && !value.contains("://")) {
+        "$fieldName must be bounded metadata"
     }
 }
 

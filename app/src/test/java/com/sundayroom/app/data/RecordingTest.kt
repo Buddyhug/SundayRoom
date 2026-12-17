@@ -104,6 +104,26 @@ class RecordingTest {
     }
 
     @Test
+    fun recordingPlanRejectsUnsafeRestoredMetadata() {
+        val result = runCatching {
+            RecordingPlan(
+                requests = listOf(
+                    RecordingRequest(
+                        id = "sports:game-1",
+                        title = "Sunday RedZone",
+                        sourceGroup = "https://provider.example/live",
+                        startAtMs = 1_000L,
+                        endAtMs = 2_000L
+                    )
+                ),
+                savedAtMs = 3_000L
+            )
+        }
+
+        assertTrue(result.isFailure)
+    }
+
+    @Test
     fun recordingPlanStoreRestoresAndRejectsMalformedPlans() {
         val repository = mutableMapOf<String, String>()
         val fakeRepository = object : LocalFirstRepository<String> {
