@@ -13,7 +13,7 @@ Validate the PC companion with `py -m unittest discover -s prototype -p "test_*.
 
 Print the current roadmap counter with `py prototype/RoadmapCheckpoint.py` or use `--json` for automation. It reports the active phase, accepted backlog count, locally delivered slices, partial item IDs, next acceptance group, open item IDs, and remaining milestones without reading provider credentials. A `[~]` backlog marker means the local/fixture slice is delivered while an external, hosted, hardware, provider, or production gate remains open.
 
-The same PC service serves the local Playlist Studio at the printed `/studio` URL. It imports M3U/XMLTV in the browser, keeps overlays local to that tab, and exports locally; it is not cloud storage and does not upload provider data.
+The same PC service serves the local Playlist Studio at the printed `/studio` URL. It imports M3U/XMLTV in the browser, keeps overlays local to that tab, and exports locally; it is not cloud storage and does not upload provider data. The Studio header also shows the redacted roadmap counters from the companion.
 
 Run credential-safe diagnostics with `py prototype/Doctor.py playlist app/src/main/assets/sample.m3u --xmltv app/src/main/assets/sample.xmltv --json` or `py prototype/Doctor.py shield --adb path/to/adb.exe --serial SERIAL --json`. Stream Doctor accepts local fixtures or a URL through stdin and never prints the stream URL.
 
