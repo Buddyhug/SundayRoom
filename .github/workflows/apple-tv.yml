@@ -24,7 +24,8 @@ jobs:
         run: |
           set -euo pipefail
           xcodegen_version=2.49.1
-          work_dir="$(mktemp -d)"`n          archive="$work_dir/xcodegen.zip"
+          work_dir="$(mktemp -d)"
+          archive="$work_dir/xcodegen.zip"
           install_dir="$work_dir"
           curl --fail --location --silent --show-error "https://github.com/yonaskolb/XcodeGen/releases/download/${xcodegen_version}/xcodegen.zip" --output "$archive"
           ditto -x -k "$archive" "$install_dir"
