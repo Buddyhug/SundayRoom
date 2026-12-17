@@ -100,10 +100,14 @@ def run_regression(adb: str | None = None, skip_android: bool = False, serial: s
         _browser_regression(),
     ]
     if not skip_android:
-        gradle = ROOT / "gradlew.bat"
+        gradle_command = (
+            [str(ROOT / "gradlew.bat")]
+            if os.name == "nt"
+            else ["bash", str(ROOT / "gradlew")]
+        )
         result = _run(
             "android_unit_tests",
-            [str(gradle), "testDebugUnitTest", "--no-daemon", "--console=plain"],
+            [*gradle_command, "testDebugUnitTest", "--no-daemon", "--console=plain"],
             timeout=300,
             environment=_android_environment(),
         )

@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   regression:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - name: Check out repository
@@ -38,24 +38,21 @@ jobs:
           cache: gradle
 
       - name: Print roadmap checkpoint
-        shell: pwsh
+        shell: bash
         run: |
-          $checkpoint = python prototype/RoadmapCheckpoint.py --json
-          $checkpoint
-          "## Roadmap checkpoint`n````json`n$checkpoint`n````" >> $env:GITHUB_STEP_SUMMARY
+          checkpoint="$(python prototype/RoadmapCheckpoint.py --json)"
+          printf '%s\n' "$checkpoint"
+          printf '## Roadmap checkpoint\n```json\n%s\n```\n' "$checkpoint" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run credential-safe prototype tests
-        shell: pwsh
         run: python -m unittest discover -s prototype -p "test_*.py"
 
       - name: Run local regression runner
-        shell: pwsh
         run: python prototype/RegressionRunner.py --skip-android --json
 
       - name: Run Android unit tests and build
         timeout-minutes: 10
-        shell: pwsh
-        run: .\gradlew.bat testDebugUnitTest assembleDebug --no-daemon --console=plain --stacktrace
+        run: bash ./gradlew testDebugUnitTest assembleDebug --no-daemon --console=plain --stacktrace
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4

@@ -5,12 +5,15 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const PYTHON = process.env.SUNDAY_ROOM_PYTHON || 'py';
+const PYTHON = process.env.SUNDAY_ROOM_PYTHON || (process.platform === 'win32' ? 'py' : 'python3');
 const CHROME_CANDIDATES = [
   process.env.SUNDAY_ROOM_CHROME,
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
 ].filter(Boolean);
 const TEMP_PREFIX = `sundayroom-studio-${process.pid}`;
 const TEST_M3U = join(ROOT, 'app', 'src', 'main', 'assets', 'sample.m3u');
