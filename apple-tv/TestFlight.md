@@ -19,6 +19,15 @@ xcodegen generate
 open SundayRoomTV.xcodeproj
 ```
 
+For a repeatable credential-safe preflight, run this from the repository root on the Mac:
+
+```bash
+chmod +x apple-tv/testflight-preflight.sh
+./apple-tv/testflight-preflight.sh
+```
+
+The script checks Xcode and the tvOS SDK, regenerates the project, builds the simulator test bundle, runs tests on an available Apple TV simulator, and never prints provider credentials or API key values. If no simulator runtime is installed, install one or explicitly use `--allow-no-simulator`. After signing is configured, `--archive` creates a Release archive. `--export` additionally requires `SUNDAYROOM_EXPORT_OPTIONS_PLIST` and exports an existing/new archive; upload remains an explicit Xcode Organizer step.
+
 In Xcode, select the `SundayRoomTV` target and set the Apple development team under Signing & Capabilities. Set a marketing version and a new build number. Choose **Any tvOS Device (arm64)**, then use Product → Archive. In Organizer choose **Distribute App**, select **App Store Connect**, and upload the archive.
 
 After Apple processes the build, add it to an internal or external TestFlight group. On the physical Apple TV, install the TestFlight app, sign in with the tester Apple ID, and accept the invitation or public link.
