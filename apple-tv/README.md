@@ -16,4 +16,6 @@ xcodebuild -project SundayRoomTV.xcodeproj -scheme SundayRoomTV -sdk appletvsimu
 
 The `SundayRoomTVTests` target covers HTTPS address validation, bounded M3U and XMLTV parsing, guide matching, and selection without unintended retuning. CI builds and runs these tests in an Apple TV simulator. Device playback and remote-focus behavior still require manual checks with an explicitly authorized stream.
 
+See [TestFlight.md](TestFlight.md) for the App Store Connect, signing, archive, upload, and physical Apple TV testing flow.
+
 Open `SundayRoomTV.xcodeproj` in Xcode and choose an Apple TV simulator to run it. For a physical Apple TV, pair the device in Xcode, select an Apple development team, and build the same scheme to the device. Do not add provider credentials or signed playback URLs to the project. This slice has no provider account integration, sync, or real fantasy scores yet.
