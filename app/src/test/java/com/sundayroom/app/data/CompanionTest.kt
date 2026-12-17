@@ -298,6 +298,28 @@ class CompanionTest {
     }
 
     @Test
+    fun companionCatalogSnapshotRejectsUnsafeRestoredMetadata() {
+        val result = runCatching {
+            CompanionCatalogSnapshot(
+                revision = 1L,
+                sourceRevision = "fixture",
+                fetchedAtMs = 2L,
+                channels = listOf(
+                    ProviderChannelRecord(
+                        providerId = "streamforge",
+                        sourceId = "redzone",
+                        name = "NFL RedZone",
+                        logoUrl = "file:///private/provider.png",
+                        guideChannelId = "redzone.us"
+                    )
+                )
+            )
+        }
+
+        assertTrue(result.isFailure)
+    }
+
+    @Test
     fun companionCatalogStoreRestoresAndRejectsMalformedSnapshots() {
         val repository = mutableMapOf<String, String>()
         val fakeRepository = object : LocalFirstRepository<String> {

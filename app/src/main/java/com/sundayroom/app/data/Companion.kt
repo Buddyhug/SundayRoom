@@ -94,6 +94,18 @@ data class CompanionCatalogSnapshot(
         require(channels.map { it.contentId }.distinct().size == channels.size) {
             "companion catalog contains duplicate channels"
         }
+        channels.forEach { channel ->
+            requireBoundedMetadata(channel.providerId, "providerId", 120)
+            requireBoundedMetadata(channel.sourceId, "sourceId", 240)
+            requireBoundedMetadata(channel.name, "name", 240)
+            requireBoundedMetadata(channel.group, "group", 120)
+            channel.logoUrl?.let(::requireSafeCompanionMetadataUrl)
+            channel.guideChannelId?.let {
+                require(it.length <= 240 && !it.contains("://")) {
+                    "guideChannelId must be bounded metadata"
+                }
+            }
+        }
     }
 }
 
