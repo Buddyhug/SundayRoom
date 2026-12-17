@@ -192,7 +192,6 @@ class MainActivity : Activity() {
         SqliteStringRepository(localStateDatabase, "guide_cache")
     }
     private val recordingPlanStore by lazy { RecordingPlanStore(localPreferenceRepository) }
-    private val companionCatalogStore by lazy { CompanionCatalogStore(localPreferenceRepository) }
     private val localCatalogMetadataRepository by lazy {
         SqliteStringRepository(localStateDatabase, "catalog_metadata")
     }
@@ -4972,6 +4971,10 @@ class MainActivity : Activity() {
             return
         }
         companionEndpoint = endpoint
+        val catalogStore = CompanionCatalogStore(
+            localPreferenceRepository,
+            entityId = "companion_catalog_${endpoint.cacheScope()}"
+        )
         saveLocalPreference(LOCAL_COMPANION_URL, KEY_COMPANION_URL, rawUrl)
         companionStatus.text = "Reading companion catalog…"
         val requestToken = companionRequestGate.begin()
@@ -4982,9 +4985,9 @@ class MainActivity : Activity() {
                 } ?: CompanionClient(endpoint).readCatalog()
             }
             result.onSuccess { snapshot ->
-                runCatching { companionCatalogStore.save(snapshot) }
+                runCatching { catalogStore.save(snapshot) }
             }
-            val cached = if (result.isFailure) runCatching { companionCatalogStore.load() }.getOrNull() else null
+            val cached = if (result.isFailure) runCatching { catalogStore.load() }.getOrNull() else null
             mainHandler.post {
                 if (!companionRequestGate.isCurrent(requestToken)) return@post
                 result.onSuccess { snapshot ->

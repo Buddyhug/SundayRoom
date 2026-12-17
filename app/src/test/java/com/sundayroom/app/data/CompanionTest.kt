@@ -35,6 +35,18 @@ class CompanionTest {
     }
 
     @Test
+    fun roomCacheScopeIsStableAndDoesNotContainTheRoomToken() {
+        val first = CompanionEndpoint("http://companion.test", "room-token")
+        val same = CompanionEndpoint("http://companion.test", "room-token")
+        val other = CompanionEndpoint("http://companion.test", "other-room-token")
+
+        assertEquals(first.cacheScope(), same.cacheScope())
+        assertFalse(first.cacheScope().contains("room-token"))
+        assertEquals(64, first.cacheScope().length)
+        assertFalse(first.cacheScope() == other.cacheScope())
+    }
+
+    @Test
     fun playbackMetadataIsBoundedAndNeverContainsAStreamUrl() {
         val state = CompanionPlaybackState("NFL RedZone", true, 42_000L)
 

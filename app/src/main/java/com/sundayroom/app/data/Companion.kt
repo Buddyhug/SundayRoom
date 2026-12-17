@@ -8,12 +8,22 @@ import java.net.URL
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 
 data class CompanionEndpoint(
     val baseUrl: String,
     val roomToken: String
 ) {
     fun url(path: String): String = "$baseUrl$path?room=${encode(roomToken)}"
+
+    /**
+     * Returns a non-secret, stable cache namespace for this room link.
+     * The room token is intentionally hashed so it is never persisted in the
+     * SQLite entity id alongside the metadata-only catalog snapshot.
+     */
+    fun cacheScope(): String = MessageDigest.getInstance("SHA-256")
+        .digest("$baseUrl\n$roomToken".toByteArray(StandardCharsets.UTF_8))
+        .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
 
     private fun encode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8.name())
 }
