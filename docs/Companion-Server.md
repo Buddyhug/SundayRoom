@@ -33,6 +33,14 @@ py prototype/Start_Sunday_Room.py --state-file E:\SundayRoom\companion-state.jso
 
 The directory is created when the first metadata update is saved. Use a drive that remains mounted and available; this file is a convenience cache, not a backup or cloud database.
 
+To validate the PC-side LAN handoff without exposing the room token, run:
+
+```powershell
+py prototype/CompanionLanAcceptance.py --room-link-file "$env:TEMP\sundayroom-room-link.txt" --json
+```
+
+The report checks health, roadmap counters, room scope, metadata-only catalog access, paired Shield read/write, and revocation. It prints only the companion host and redacted check results; it does not relay streams or replace the physical Shield journey.
+
 ## Run with Docker Desktop
 
 The repository includes a small non-root container for the same metadata-first companion. It does not include provider credentials, relay streams, or an Android build. Private M3U/XMLTV export bytes remain memory-only inside the running container and disappear when it restarts. Set the Windows PC's private-LAN address so generated room links point from the Shield to the PC rather than to the container's internal address:
