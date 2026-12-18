@@ -17,5 +17,16 @@ class ExternalAcceptanceGateTests(unittest.TestCase):
         self.assertFalse(report["ok"])
         self.assertTrue(any("FAN-04 must remain open" in failure for failure in report["failures"]))
 
+    def test_missing_checklist_is_rejected(self):
+        import ExternalAcceptanceGate
+        original = ExternalAcceptanceGate.CHECKLIST
+        try:
+            ExternalAcceptanceGate.CHECKLIST = Path("missing-acceptance-checklist.md")
+            report = check()
+        finally:
+            ExternalAcceptanceGate.CHECKLIST = original
+        self.assertFalse(report["ok"])
+        self.assertIn("checklist missing FAN-04", report["failures"])
+
 if __name__ == "__main__":
     unittest.main()
