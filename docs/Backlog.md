@@ -86,7 +86,7 @@ Status legend: `[x]` is an accepted roadmap item. `[~]` is a substantial local o
 ## Later - Phase 4 and 5 clients and advanced features
 
 - [x] `CLI-01` Add an independent Android TV/Google TV client target with native Kotlin/Media3 playback, D-pad focus, and TV contract conformance tests; keep the Shield as the reference device.
-- [~] `CLI-02` Add the desktop web companion for browsing, administration, and remote control; do not relay live streams through the cloud. The PC companion now has a token-protected local metadata snapshot, health endpoint, paired-device boundary, redacted LAN acceptance command, and a Shield-side metadata-only catalog preview with a bounded offline cache as local seams.
+- [~] `CLI-02` Add the desktop web companion for browsing, administration, and remote control; do not relay live streams through the cloud. The PC companion now has a token-protected local metadata snapshot, health endpoint, paired-device boundary, redacted LAN acceptance command, and a Shield-side metadata-only catalog preview with a bounded, room-scoped offline cache that can be explicitly cleared as local seams.
 - [ ] `CLI-03` Add Apple App Intents/Siri controls and native AVFoundation caption selection after the Apple client checkpoint; Siri is not a subtitle translation backend.
 - [ ] `CLI-04` Add an independent Android mobile client for phones and tablets with native Kotlin/Media3 playback, touch navigation, and mobile capability tests.
 - [ ] `CLI-05` Add an independent Apple mobile client for iPhone and iPad with native Swift/AVFoundation playback, accessibility, and mobile capability tests.

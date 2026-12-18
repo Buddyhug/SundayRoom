@@ -1517,6 +1517,8 @@ class MainActivity : Activity() {
         companionPanel.addView(button("Pair this Shield") { pairCompanionDevice() }, LinearLayout.LayoutParams(-1, dp(54)))
         companionPanel.addView(space(6))
         companionPanel.addView(button("Preview companion catalog") { previewCompanionCatalog() }, LinearLayout.LayoutParams(-1, dp(54)))
+        companionPanel.addView(space(6))
+        companionPanel.addView(button("Clear cached companion catalog") { clearCompanionCatalogCache() }, LinearLayout.LayoutParams(-1, dp(54)))
         companionStatus = label(
             if (companionEndpoint == null) "Not connected" else "Saved PC companion link",
             13f,
@@ -5015,6 +5017,22 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun clearCompanionCatalogCache() {
+        val rawUrl = fieldValue(companionUrlInput, "http://192.168.1.20:57095/?room=…")
+        val endpoint = CompanionEndpointParser.parse(rawUrl)
+        if (endpoint == null) {
+            companionStatus.text = "Invalid room link"
+            toast("Paste a valid room link before clearing its cache")
+            return
+        }
+        CompanionCatalogStore(
+            localPreferenceRepository,
+            entityId = "companion_catalog_${endpoint.cacheScope()}"
+        ).clear(System.currentTimeMillis())
+        companionStatus.text = "Cached companion catalog cleared"
+        toast("Cleared cached companion catalog")
     }
 
     private fun showCompanionCatalog(snapshot: CompanionCatalogSnapshot, cached: Boolean) {

@@ -341,6 +341,8 @@ class CompanionTest {
 
         store.save(snapshot)
         assertEquals(snapshot, CompanionCatalogStore(fakeRepository).load())
+        store.clear(3L)
+        assertNull(store.load())
         repository["companion_catalog"] = "sundayroom-companion-catalog-v1\nrevision\tbad"
         assertNull(store.load())
     }
