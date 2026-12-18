@@ -58,7 +58,7 @@ Status legend: `[x]` is an accepted roadmap item. `[~]` is a substantial local o
 - [~] `CLD-03` Add device pairing, revocation, token rotation, encrypted backup, restore preview, and selective restore.
 - [~] `CLD-04` Add offline pull/push queues, cursors, deterministic conflict resolution, tombstone retention, and reset markers.
 - [~] `CLD-05` Sync favorites, watchlists, watch progress, history, channel customizations, and playlist rules; keep provider secrets local.
-- [ ] `CLD-06` Evaluate Supabase Auth/PostgreSQL/Realtime/Storage and a self-hosted equivalent behind the `sundayroom.v1` interfaces.
+- [~] `CLD-06` Evaluate Supabase Auth/PostgreSQL/Realtime/Storage and a self-hosted equivalent behind the `sundayroom.v1` interfaces.
 - [~] `CLD-07` Add Trakt and SIMKL adapters for watch history, progress, and explicit reset semantics after cloud authority is defined.
 
 ### Phase 2 acceptance criteria
@@ -99,6 +99,7 @@ Status legend: `[x]` is an accepted roadmap item. `[~]` is a substantial local o
 `CLI-04` now has a dedicated `mobile` APK variant with its own application ID suffix, shared local-first contracts, Media3 runtime, and redacted assembled-artifact checks. It remains open until a phone/tablet acceptance pass confirms touch navigation, system Back, orientation/layout behavior, captions, optional PiP, and playback continuity on a physical Android mobile device.
 `CLI-05` now has an explicit native iOS/iPadOS contract and acceptance boundary in `docs/Apple-Mobile.md`; implementation remains open until macOS/Xcode, signing, and physical-device access are available.
 `CLI-03` now has a credential-safe App Intents/Siri boundary in `docs/Apple-Voice.md`; native intent definitions, signing, privacy review, and device acceptance remain open.
+`CLD-06` is covered by the credential-free managed-versus-self-hosted evaluation in `docs/CloudProviderEvaluation.md`; hosted project setup, disposable-environment tests, and approval remain open.
 - [~] `ADV-01` Add advanced sports mapping, smart playlists, health monitoring, and authorized DVR storage after reliability gates pass.
 - [ ] `ADV-02` Evaluate Fire TV and macOS only after the shared contracts and platform capability matrix are stable.
 
