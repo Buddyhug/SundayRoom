@@ -89,7 +89,7 @@ Status legend: `[x]` is an accepted roadmap item. `[~]` is a substantial local o
 
 - [~] `CLI-01` Add an independent Android TV/Google TV client target with native Kotlin/Media3 playback, D-pad focus, and TV contract conformance tests; keep the Shield as the reference device.
 - [~] `CLI-02` Add the desktop web companion for browsing, administration, and remote control; do not relay live streams through the cloud. The PC companion now has a token-protected local metadata snapshot and health endpoint as the first seam.
-- [ ] `CLI-03` Add Apple App Intents/Siri controls and native AVFoundation caption selection after the Apple client checkpoint; Siri is not a subtitle translation backend.
+- [~] `CLI-03` Add Apple App Intents/Siri controls and native AVFoundation caption selection after the Apple client checkpoint; Siri is not a subtitle translation backend.
 - [~] `CLI-04` Add an independent Android mobile client for phones and tablets with native Kotlin/Media3 playback, touch navigation, and mobile capability tests.
 - [~] `CLI-05` Add an independent Apple mobile client for iPhone and iPad with native Swift/AVFoundation playback, accessibility, and mobile capability tests.
 - [~] `CLI-06` Add an independent Apple TV/tvOS client with native Swift/AVFoundation playback, focus-engine navigation, and tvOS capability tests.
@@ -98,6 +98,7 @@ Status legend: `[x]` is an accepted roadmap item. `[~]` is a substantial local o
 `CLI-06` has a first native Game Day, fixture guide, HTTPS M3U/XMLTV import, playback slice, and a redacted source contract check in `apple-tv/`. It remains open until physical Apple TV focus and playback checks, contract conformance, profile, and signing work pass.
 `CLI-04` now has a dedicated `mobile` APK variant with its own application ID suffix, shared local-first contracts, Media3 runtime, and redacted assembled-artifact checks. It remains open until a phone/tablet acceptance pass confirms touch navigation, system Back, orientation/layout behavior, captions, optional PiP, and playback continuity on a physical Android mobile device.
 `CLI-05` now has an explicit native iOS/iPadOS contract and acceptance boundary in `docs/Apple-Mobile.md`; implementation remains open until macOS/Xcode, signing, and physical-device access are available.
+`CLI-03` now has a credential-safe App Intents/Siri boundary in `docs/Apple-Voice.md`; native intent definitions, signing, privacy review, and device acceptance remain open.
 - [~] `ADV-01` Add advanced sports mapping, smart playlists, health monitoring, and authorized DVR storage after reliability gates pass.
 - [ ] `ADV-02` Evaluate Fire TV and macOS only after the shared contracts and platform capability matrix are stable.
 
