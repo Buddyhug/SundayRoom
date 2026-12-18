@@ -18,6 +18,10 @@ final class GameDayPlayer: ObservableObject {
 
 struct GameDayView: View {
     @StateObject private var playback = GameDayPlayer()
+    @AppStorage("sundayroom.theme") private var themeID = "classic"
+    @State private var showingThemes = false
+    private var room: RoomTheme { RoomTheme.resolve(themeID) }
+    private var accent: Color { Color(roomHex: room.accent) }
     @State private var guide = GuideState.sample
     @State private var streamAddress = ""
     @State private var newChannelName = ""
@@ -33,11 +37,16 @@ struct GameDayView: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 22) {
-                Text("GAME DAY")
-                    .font(.caption)
-                    .foregroundStyle(.green)
-                Text("Your matchup starts here")
-                    .font(.largeTitle.bold())
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text("GAME DAY").font(.caption).foregroundStyle(accent)
+                        Text("Your matchup starts here").font(.largeTitle.bold())
+                    }
+                    Spacer()
+                    Button { showingThemes = true } label: {
+                        Label("Team themes", systemImage: "paintpalette")
+                    }
+                }
 
                 HStack(alignment: .top, spacing: 32) {
                     matchup
@@ -66,7 +75,7 @@ struct GameDayView: View {
                                     }
                                     Spacer()
                                     if guide.playingID == channel.id {
-                                        Text("PLAYING").foregroundStyle(.green)
+                                        Text("PLAYING").foregroundStyle(accent)
                                     } else if guide.selectedID == channel.id {
                                         Text("SELECTED").foregroundStyle(.secondary)
                                     }
@@ -121,8 +130,13 @@ struct GameDayView: View {
             }
             .padding(48)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Color(red: 0.06, green: 0.08, blue: 0.10))
+            .background(Color(roomHex: room.background).ignoresSafeArea())
+            .preferredColorScheme(.dark)
+            .tint(accent)
             .navigationTitle("Sunday Room")
+            .fullScreenCover(isPresented: $showingThemes) {
+                RoomThemePicker(selection: $themeID)
+            }
             .fullScreenCover(isPresented: $showingPlayer, onDismiss: {
                 focusedChannelID = guide.selectedID
             }) {
@@ -134,7 +148,8 @@ struct GameDayView: View {
                     }
                     .padding(.bottom, 24)
                 }
-                .background(.black)
+                .background(Color(roomHex: room.background))
+                .tint(accent)
                 .onExitCommand {
                     showingPlayer = false
                 }
@@ -146,9 +161,9 @@ struct GameDayView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Sample matchup").font(.headline)
             HStack(spacing: 24) {
-                team("Your team", score: "124.6", color: .green)
+                team("Your team", score: "124.6", color: Color(roomHex: "#D5FF66"))
                 Text("VS").foregroundStyle(.secondary)
-                team("Opponent", score: "119.2", color: .purple)
+                team("Opponent", score: "119.2", color: Color(roomHex: "#D2BBFF"))
             }
             Text("Scores and guide programs are fixtures.")
                 .foregroundStyle(.secondary)
@@ -187,7 +202,7 @@ struct GameDayView: View {
         .foregroundStyle(color)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
-        .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
+        .background(Color(roomHex: room.surface), in: RoundedRectangle(cornerRadius: 20))
     }
 
     private func select(_ channel: GuideChannel) {

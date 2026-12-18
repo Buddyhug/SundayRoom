@@ -59,6 +59,7 @@ Use original Sunday Room artwork, components and typography. Validate focus cont
 
 The first Game Day 2.0 slice stays native Kotlin with the existing Media3 player and the regular Sunday Room theme by default. The screen uses a 16:9-oriented broadcast dashboard: RedZone on the left, both fantasy rosters and the score margin on the right, followed by fantasy-aware Watch Next and local media progress.
 
+- **Theme switching.** Choose a team during playback. Verify the screen keeps its focus position and the current channel stays tuned. Reopen the app to verify persistence. Repeat with Classic and the league theme.
 - **Broadcast continuity.** Select a RedZone channel from the playlist, press Select on the broadcast card, and confirm the same player and provider session remain active in Expanded. Back returns to the card and restores focus without a second tune request.
 - **Route stack.** Expanded → Guide → Back returns to Expanded; Expanded → Back returns to Game Day. Guide browsing changes the current channel only after Select, and returning from Guide does not clear the current feed.
 - **Fantasy context.** Both teams appear in the sidebar. Sample scores are visibly labeled. Ties read “Tied at …” rather than implying a lead. Watch Next considers all active players and opponent threats, deduplicates games, and never pretends a feed is authorized when the playlist has no matching channel.

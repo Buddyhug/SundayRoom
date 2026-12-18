@@ -2,6 +2,8 @@
 
 The backlog keeps the original Shield roadmap and adds Cloud and Playlist Studio as sequenced work. `Now` items prepare the current milestone without changing its playback contract.
 
+Device acceptance includes team theme selection by remote, switching while tuned, and restoring the saved choice at launch. These checks belong to the existing playback and local preference work.
+
 ## Now - Phase 1 foundation
 
 Status legend: `[x]` is an accepted roadmap item. `[~]` is a substantial local or fixture slice that is delivered, but its external, hosted, hardware, provider, or production acceptance gate remains open. `[ ]` has not reached a deliverable slice yet.

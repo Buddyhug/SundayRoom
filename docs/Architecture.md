@@ -18,6 +18,7 @@ Local-first repositories and encrypted credential adapters
 Optional sync transport and versioned cloud API
 ```
 
+- **Team themes.** Android and tvOS bundle the same palette file from `app/src/main/assets/room-themes.json`. The standalone HTML embeds an identical copy. The stable team ID is local to each client. Android reads the original Boolean theme preference and reuses its existing backup key. Applying a palette repaints the current controls without rebuilding the player hierarchy.
 - **Playback.** A device owns its player, provider connection, buffering policy, and current stream. Cloud never relays television streams in the initial design.
 - **PC companion.** The optional Windows home server can host the phone companion, Playlist Studio, and token-protected playback metadata on the LAN. Its bounded metadata store can persist across restarts, but it does not proxy live streams, receive provider credentials, or become a prerequisite for Shield playback. See `docs/Companion-Server.md` for the local deployment contract.
 - **Provider data.** A refresh produces an immutable provider snapshot: source ID, channel metadata, guide ID, language hints, artwork, and source revision. Provider rows are replaceable.

@@ -2,6 +2,12 @@
 
 Fantasy-first television for NVIDIA Shield, followed by Apple TV. Game Day pairs your live broadcast with your fantasy matchup. Movies and Series use editorial shelves. Live Guide uses a channel-by-time grid.
 
+## Team themes
+
+Open **Settings → Team themes** on Shield and Android TV. On Apple TV, use **Game Day → Team themes**. In the standalone browser prototype, use **Themes** in the header or **Settings → Team themes**. Choose a division, select a team, and confirm **Apply theme**. The browser preview shows a football still with sample scores. Use Left and Right to switch groups, Up and Down to move between teams, and Enter to focus Apply. Escape discards the preview.
+
+All 32 teams are available offline alongside SundayRoom Classic and Doo Doo & Chuckles. Classic remains the default. The current device remembers the choice. Changing colors leaves the video and captions alone.
+
 ## Try it on Windows
 
 The companion metadata state persists across restarts and can be placed on an external drive with `--state-file E:\SundayRoom\companion-state.json`. It stores only bounded playback metadata; it does not store provider credentials or relay streams. See `docs/Companion-Server.md` for the local deployment contract.

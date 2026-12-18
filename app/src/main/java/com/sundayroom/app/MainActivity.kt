@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
@@ -41,6 +42,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import com.sundayroom.app.data.CaptionCue
@@ -159,6 +161,8 @@ import com.sundayroom.app.data.SleeperFantasyDataSource
 import com.sundayroom.app.data.TvmazeMetadataProvider
 import com.sundayroom.app.data.TmdbMetadataProvider
 import com.sundayroom.app.data.HttpTmdbApiTransport
+import com.sundayroom.app.data.RoomTheme
+import com.sundayroom.app.data.RoomThemes
 import com.sundayroom.app.data.WatchAuthority
 import com.sundayroom.app.data.WatchAuthoritySelection
 import com.sundayroom.app.data.WatchAuthoritySelectionStore
@@ -212,7 +216,11 @@ class MainActivity : Activity() {
     private var tmdbSessionConfigured = false
     private var screen = Screen.GAME_DAY
     private var guideReturnScreen = Screen.GAME_DAY
-    private var dooDooTheme = false
+    private val roomThemes by lazy {
+        assets.open("room-themes.json").bufferedReader().use { RoomThemes.decode(it.readText()) }
+    }
+    private lateinit var activeRoom: RoomTheme
+    private lateinit var roomWordmark: TextView
     private var watchAuthority = WatchAuthority.LOCAL
     private lateinit var householdDirectory: LocalHouseholdDirectory
     private lateinit var watchAuthorityButton: Button
@@ -405,29 +413,22 @@ class MainActivity : Activity() {
             get() = local || external
     }
 
-    private val backgroundColor: Int
-        get() = color(if (dooDooTheme) "#1A1224" else "#101412")
-    private val surfaceColor: Int
-        get() = color(if (dooDooTheme) "#291D3A" else "#18201A")
-    private val surfaceAltColor: Int
-        get() = color(if (dooDooTheme) "#3A2A50" else "#222C24")
-    private val textColor: Int
-        get() = color("#F4F5ED")
-    private val mutedColor: Int
-        get() = color(if (dooDooTheme) "#C5B8CF" else "#B6BDB4")
-    private val accentColor: Int
-        get() = color(if (dooDooTheme) "#F5C56B" else "#BFF65B")
-    private val opponentColor: Int
-        get() = color(if (dooDooTheme) "#D7B77C" else "#C9B9FF")
-    private val warmColor: Int
-        get() = color(if (dooDooTheme) "#F3A9FF" else "#FFD36B")
+    private val backgroundColor get() = activeRoom.background
+    private val surfaceColor get() = activeRoom.surface
+    private val surfaceAltColor get() = activeRoom.raised
+    private val textColor = { color("#F4F5ED") }
+    private val mutedColor = { color(if (activeRoom.id == "league") "#C5B8CF" else "#B6BDB4") }
+    private val accentColor = { activeRoom.accent }
+    private val myTeamColor = { color(if (activeRoom.id == "league") "#F5C56B" else "#BFF65B") }
+    private val opponentColor = { color(if (activeRoom.id == "league") "#D7B77C" else "#C9B9FF") }
+    private val warmColor = { color(if (activeRoom.id == "league") "#F3A9FF" else "#FFD36B") }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         activityDestroyed = false
+        activeRoom = roomThemes.resolve(readLocalPreference(LOCAL_THEME, KEY_THEME))
         window.statusBarColor = backgroundColor
         window.navigationBarColor = backgroundColor
-        dooDooTheme = readLocalBoolean(LOCAL_THEME, KEY_THEME, false)
         val encryptedHouseholdSnapshot = runCatching { localHouseholdStore.load() }.getOrNull()
         val legacyHouseholdSnapshot = encryptedHouseholdSnapshot ?: runCatching {
             legacyLocalHouseholdStore.load()
@@ -482,6 +483,7 @@ class MainActivity : Activity() {
         playbackTimeline.setProfileKey(bufferProfile.key)
         loadPlaylistAndGuide()
         createPlayer()
+        stylePlaybackControls()
         buildUi()
         showScreen(Screen.GAME_DAY)
         restoreXtreamSession()
@@ -999,7 +1001,7 @@ class MainActivity : Activity() {
         val profileChecks = preview.profileIds.map { profileId ->
             CheckBox(this).apply {
                 text = "Profile: $profileId"
-                setTextColor(textColor)
+                setTextColor(textColor())
                 setTextSize(14f)
                 isChecked = true
             }.also { check -> form.addView(check, LinearLayout.LayoutParams(-1, dp(48))) }
@@ -1007,7 +1009,7 @@ class MainActivity : Activity() {
         val deviceChecks = preview.deviceIds.map { deviceId ->
             CheckBox(this).apply {
                 text = "Device: $deviceId"
-                setTextColor(textColor)
+                setTextColor(textColor())
                 setTextSize(14f)
                 isChecked = true
             }.also { check -> form.addView(check, LinearLayout.LayoutParams(-1, dp(48))) }
@@ -1102,12 +1104,12 @@ class MainActivity : Activity() {
     private fun buildUi() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(backgroundColor)
+            themed { setBackgroundColor(backgroundColor) }
         }
         nav = buildNavigation()
         root.addView(nav, LinearLayout.LayoutParams(-1, dp(76)))
         content = FrameLayout(this).apply {
-            setBackgroundColor(backgroundColor)
+            themed { setBackgroundColor(backgroundColor) }
         }
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
@@ -1138,8 +1140,15 @@ class MainActivity : Activity() {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(28), dp(10), dp(28), dp(10))
-        setBackgroundColor(surfaceColor)
-        addView(label(if (dooDooTheme) "SUNDAY ROOM · DOO DOO & CHUCKLES" else "SUNDAY ROOM", 18f, accentColor, true), LinearLayout.LayoutParams(0, -1, 1f))
+        themed { setBackgroundColor(surfaceColor) }
+        addView(View(this@MainActivity).apply {
+            themed { setBackgroundColor(activeRoom.primary) }
+        }, LinearLayout.LayoutParams(dp(6), dp(22)))
+        addView(View(this@MainActivity).apply {
+            themed { setBackgroundColor(activeRoom.secondary) }
+        }, LinearLayout.LayoutParams(dp(6), dp(22)).apply { marginStart = dp(3); marginEnd = dp(9) })
+        roomWordmark = label(roomTitle(), 18f, accentColor, true)
+        addView(roomWordmark, LinearLayout.LayoutParams(0, -1, 1f))
         addView(navButton("Game Day") { showScreen(Screen.GAME_DAY) }, navButtonParams())
         addView(navButton("Live Guide") { openGuide() }, navButtonParams())
         addView(navButton("Movies") { showScreen(Screen.MOVIES) }, navButtonParams())
@@ -1169,12 +1178,12 @@ class MainActivity : Activity() {
         val dashboard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
-            background = rounded(surfaceColor, dp(18))
+            themed { background = rounded(surfaceColor, dp(18)) }
         }
         val cardHeading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val matchupTitle = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         matchupTitle.addView(label("MY MATCHUP", 11f, mutedColor, true))
-        matchupTitle.addView(label(matchup.myTeam.name, 25f, accentColor, true))
+        matchupTitle.addView(label(matchup.myTeam.name, 25f, myTeamColor, true))
         matchupTitle.addView(label("vs. ${matchup.opponent.name}", 15f, opponentColor, false))
         cardHeading.addView(matchupTitle, LinearLayout.LayoutParams(0, -2, 1f))
         val score = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
@@ -1231,14 +1240,14 @@ class MainActivity : Activity() {
             setPadding(dp(18), dp(2), dp(4), dp(2))
         }
         matchupSidebar.addView(label("MATCHUP", 11f, mutedColor, true))
-        matchupSidebar.addView(label(matchup.myTeam.name, 25f, accentColor, true).apply {
+        matchupSidebar.addView(label(matchup.myTeam.name, 25f, myTeamColor, true).apply {
             setSingleLine(true)
         })
         matchupSidebar.addView(label("vs. ${matchup.opponent.name}", 15f, opponentColor, false).apply {
             setSingleLine(true)
         })
         matchupSidebar.addView(space(10))
-        matchupSidebar.addView(roster(matchup.myTeam.name, accentColor, scoreLabel(matchup.myTeam.score), matchup.myTeam.players.map(::fantasyPlayerLabel)))
+        matchupSidebar.addView(roster(matchup.myTeam.name, myTeamColor, scoreLabel(matchup.myTeam.score), matchup.myTeam.players.map(::fantasyPlayerLabel)))
         matchupSidebar.addView(space(8))
         matchupSidebar.addView(roster(matchup.opponent.name, opponentColor, scoreLabel(matchup.opponent.score), matchup.opponent.players.map(::fantasyPlayerLabel)))
         matchupSidebar.addView(space(10))
@@ -1346,10 +1355,12 @@ class MainActivity : Activity() {
         column.addView(space(16))
 
         val themePanel = panel()
-        themePanel.addView(label("OPTIONAL ROOM THEME", 11f, mutedColor, true))
-        themePanel.addView(label("Doo Doo & Chuckles", 22f, accentColor, true))
-        themePanel.addView(label("A persisted purple-and-gold watch-room theme for the sample league.", 14f, mutedColor, false))
-        themeButton = button(themeLabel()) { toggleTheme() }
+        themePanel.addView(label("APPEARANCE", 11f, mutedColor, true))
+        themePanel.addView(label("Team themes", 22f, accentColor, true))
+        themePanel.addView(label("Choose a division and team, SundayRoom Classic or Doo Doo & Chuckles.", 14f, mutedColor, false))
+        themeButton = button(activeRoom.name) {
+            showRoomThemePicker(this, roomThemes, activeRoom, ::applyRoomTheme)
+        }
         themePanel.addView(themeButton, LinearLayout.LayoutParams(-1, dp(54)))
         column.addView(themePanel)
         column.addView(space(16))
@@ -1409,7 +1420,7 @@ class MainActivity : Activity() {
         inputPanel.addView(label("Both options are off by default. Enabling them only grants future runtime access; no keys, subtitle files, or provider links are saved.", 13f, mutedColor, false))
         inputPanel.addView(CheckBox(this).apply {
             text = "Allow OpenSubtitles fallback when configured"
-            setTextColor(textColor)
+            setTextColor(textColor())
             setTextSize(14f)
             isChecked = subtitleConsent.allowOpenSubtitles
             setOnCheckedChangeListener { _, checked ->
@@ -1420,7 +1431,7 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, dp(52)))
         inputPanel.addView(CheckBox(this).apply {
             text = "Allow local AI translation when available"
-            setTextColor(textColor)
+            setTextColor(textColor())
             setTextSize(14f)
             isChecked = subtitleConsent.allowAiTranslation
             setOnCheckedChangeListener { _, checked ->
@@ -1431,7 +1442,7 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, dp(52)))
         inputPanel.addView(CheckBox(this).apply {
             text = "Allow remote AI caption translation"
-            setTextColor(textColor)
+            setTextColor(textColor())
             setTextSize(14f)
             isChecked = subtitleConsent.allowRemoteAi
             setOnCheckedChangeListener { _, checked ->
@@ -1485,7 +1496,7 @@ class MainActivity : Activity() {
         inputPanel.addView(button("Import safe local metadata backup") { launchImport(ImportType.LOCAL_METADATA) }, LinearLayout.LayoutParams(-1, dp(54)))
         inputPanel.addView(CheckBox(this).apply {
             text = "Exclude adult categories from search and guide"
-            setTextColor(textColor)
+            setTextColor(textColor())
             setTextSize(14f)
             isChecked = excludeAdultChannels
             setOnCheckedChangeListener { _, checked ->
@@ -1532,7 +1543,7 @@ class MainActivity : Activity() {
         xtreamPasswordInput = inputField("Password", secret = true)
         xtreamRememberInput = CheckBox(this).apply {
             text = "Remember this login on this Shield"
-            setTextColor(textColor)
+            setTextColor(textColor())
             setTextSize(14f)
             isChecked = readLocalBoolean(LOCAL_XTREAM_REMEMBER, KEY_XTREAM_REMEMBER, true)
         }
@@ -1681,8 +1692,8 @@ class MainActivity : Activity() {
             hint = if (kind == MediaKind.MOVIE) "Search movies" else "Search series"
             setSingleLine(true)
             setText(query)
-            setTextColor(textColor)
-            setHintTextColor(mutedColor)
+            setTextColor(textColor())
+            setHintTextColor(mutedColor())
             textSize = 16f
             isFocusable = true
             isFocusableInTouchMode = true
@@ -2542,7 +2553,7 @@ class MainActivity : Activity() {
         val frame = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(30), dp(26), dp(30), dp(28))
-            setBackgroundColor(backgroundColor)
+            themed { setBackgroundColor(backgroundColor) }
             isFocusable = true
             isFocusableInTouchMode = true
         }
@@ -2594,7 +2605,7 @@ class MainActivity : Activity() {
     private fun buildExpandedScreen(): View {
         val frame = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(backgroundColor)
+            themed { setBackgroundColor(backgroundColor) }
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         val left = LinearLayout(this).apply {
@@ -2649,11 +2660,11 @@ class MainActivity : Activity() {
         expandedFocusView = null
         when (expandedTab) {
             GameDayTab.MATCHUP -> {
-                expandedSidebarContent.addView(label(matchup.myTeam.name, 27f, accentColor, true))
+                expandedSidebarContent.addView(label(matchup.myTeam.name, 27f, myTeamColor, true))
                 expandedSidebarContent.addView(label(scoreLabel(matchup.myTeam.score), 24f, textColor, true))
                 expandedSidebarContent.addView(label(matchupMarginLabel(matchup.myTeam.score, matchup.opponent.score), 13f, warmColor, true))
                 expandedSidebarContent.addView(label("Your active players", 13f, mutedColor, false))
-                expandedSidebarContent.addView(roster(matchup.myTeam.name, accentColor, scoreLabel(matchup.myTeam.score), matchup.myTeam.players.map(::fantasyPlayerLabel)))
+                expandedSidebarContent.addView(roster(matchup.myTeam.name, myTeamColor, scoreLabel(matchup.myTeam.score), matchup.myTeam.players.map(::fantasyPlayerLabel)))
                 expandedSidebarContent.addView(space(18))
                 expandedSidebarContent.addView(roster(matchup.opponent.name, opponentColor, scoreLabel(matchup.opponent.score), matchup.opponent.players.map(::fantasyPlayerLabel)))
                 expandedSidebarContent.addView(space(18))
@@ -2972,7 +2983,7 @@ class MainActivity : Activity() {
                 val playCard = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(16), dp(14), dp(16), dp(14))
-                    background = rounded(surfaceAltColor, dp(12))
+                    themed { background = rounded(surfaceAltColor, dp(12)) }
                 }
                 playCard.addView(label("${play.periodLabel} · ${play.clockLabel}", 12f, accentColor, true))
                 playCard.addView(label(play.headline, 18f, textColor, true))
@@ -5210,15 +5221,44 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun toggleTheme() {
-        dooDooTheme = !dooDooTheme
-        saveLocalBoolean(LOCAL_THEME, KEY_THEME, dooDooTheme)
-        playerView.setShutterBackgroundColor(backgroundColor)
-        buildUi()
-        showScreen(screen)
+    private fun roomTitle(): String = when (activeRoom.id) {
+        "classic" -> "SUNDAY ROOM"
+        "league" -> "SUNDAY ROOM · DOO DOO & CHUCKLES"
+        else -> "SUNDAY ROOM · ${activeRoom.id}"
     }
 
-    private fun themeLabel(): String = if (dooDooTheme) "✓ Doo Doo & Chuckles enabled" else "Enable Doo Doo & Chuckles theme"
+    // Bind only app-owned colors. No rebuilding views, resetting inputs, or reattaching the player.
+    private fun View.themed(paint: () -> Unit) {
+        setTag(R.id.room_theme_paint, Runnable { paint() })
+        paint()
+    }
+
+    private fun repaintRoom(view: View) {
+        if (view === playerHost) return
+        (view.getTag(R.id.room_theme_paint) as? Runnable)?.run()
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) repaintRoom(view.getChildAt(index))
+        }
+    }
+
+    private fun stylePlaybackControls() {
+        playerView.setShutterBackgroundColor(backgroundColor)
+        val timeBar = playerView.findViewById<View>(androidx.media3.ui.R.id.exo_progress) as? DefaultTimeBar
+        timeBar?.setPlayedColor(accentColor())
+        timeBar?.setScrubberColor(Color.WHITE)
+    }
+
+    private fun applyRoomTheme(room: RoomTheme) {
+        if (room == activeRoom) return
+        activeRoom = room
+        saveLocalPreference(LOCAL_THEME, KEY_THEME, room.id)
+        window.statusBarColor = backgroundColor
+        window.navigationBarColor = backgroundColor
+        roomWordmark.text = roomTitle()
+        themeButton.text = room.name
+        repaintRoom(root)
+        stylePlaybackControls()
+    }
 
     private fun watchAuthorityLabel(): String = when (watchAuthority) {
         WatchAuthority.LOCAL -> "Authority: Local (default)"
@@ -5256,8 +5296,8 @@ class MainActivity : Activity() {
 
     private fun inputField(hint: String, secret: Boolean = false): EditText = EditText(this).apply {
         this.hint = hint
-        setHintTextColor(mutedColor)
-        setTextColor(textColor)
+        setHintTextColor(mutedColor())
+        setTextColor(textColor())
         setTextSize(15f)
         setSingleLine(true)
         inputType = if (secret) {
@@ -5267,7 +5307,7 @@ class MainActivity : Activity() {
         }
         setPadding(dp(14), 0, dp(14), 0)
         minHeight = dp(52)
-        background = rounded(surfaceAltColor, dp(8))
+        themed { background = rounded(surfaceAltColor, dp(8)) }
     }
 
     private fun renderWatchNext() {
@@ -5357,19 +5397,19 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun roster(name: String, nameColor: Int, score: String, players: List<String>): LinearLayout = LinearLayout(this).apply {
+    private fun roster(name: String, nameColor: () -> Int, score: String, players: List<String>): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(14), dp(14), dp(14), dp(14))
-        background = rounded(surfaceAltColor, dp(12))
+        themed { background = rounded(surfaceAltColor, dp(12)) }
         addView(label(name, 12f, nameColor, true))
-        addView(label(score, 27f, textColor, true))
+        addView(label(score, 27f, nameColor, true))
         players.forEach { playerLine -> addView(label(playerLine, 12f, mutedColor, false)) }
     }
 
     private fun panel(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(20), dp(18), dp(20), dp(20))
-        background = rounded(surfaceColor, dp(16))
+        themed { background = rounded(surfaceColor, dp(16)) }
     }
 
     private fun navButton(title: String, action: () -> Unit): Button = button(title, action = action).apply {
@@ -5380,7 +5420,7 @@ class MainActivity : Activity() {
     private fun button(title: String, stableId: Int? = null, action: () -> Unit): Button = Button(this).apply {
         stableId?.let { id = it }
         text = title
-        setTextColor(textColor)
+        setTextColor(textColor())
         setTextSize(14f)
         typeface = Typeface.create("sans-serif", Typeface.BOLD)
         isAllCaps = false
@@ -5389,13 +5429,19 @@ class MainActivity : Activity() {
         minHeight = dp(48)
         minimumHeight = dp(48)
         stateListAnimator = null
-        background = controlBackground(surfaceAltColor, accentColor)
+        themed {
+            background = controlBackground(surfaceAltColor, accentColor())
+            setTextColor(ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+                intArrayOf(color("#090E18"), textColor())
+            ))
+        }
         setOnClickListener { action() }
     }
 
-    private fun label(text: String, size: Float, color: Int, bold: Boolean): TextView = TextView(this).apply {
+    private fun label(text: String, size: Float, color: () -> Int, bold: Boolean): TextView = TextView(this).apply {
         this.text = text
-        setTextColor(color)
+        themed { setTextColor(color()) }
         setTextSize(size)
         typeface = Typeface.create("sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
         setPadding(0, dp(2), 0, dp(2))

@@ -4,6 +4,10 @@ The Apple TV source in `apple-tv/` uses XcodeGen to create a tvOS Xcode project.
 
 This toolkit improves diagnostics and regression coverage without becoming part of the playback runtime. It must use fixtures or explicitly authorized streams, redact credentials and playback URLs, and never relay television streams through a diagnostic service.
 
+## Offline team themes
+
+Keep the JSON catalog and the `roomThemes` script in the standalone prototype identical. Run `python3 -m unittest discover -s prototype -p test_room_themes.py` for division coverage, color contrast, asset consistency, and player continuity checks. Run `RoomThemeTest` in the Android suite and `RoomThemeTests` in the Apple TV simulator. On a TV, verify that Cancel keeps the previous colors, Apply preserves the channel and caption position, and a restart restores the selected team.
+
 ## Immediate tools
 
 | Tool | Status | Use and boundary |

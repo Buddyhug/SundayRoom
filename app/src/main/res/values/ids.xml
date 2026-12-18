@@ -2,4 +2,5 @@
 <resources>
     <item name="shield_broadcast_surface" type="id" />
     <item name="shield_open_live_guide" type="id" />
+    <item name="room_theme_paint" type="id" />
 </resources>
