@@ -75,6 +75,10 @@ jobs:
         shell: bash
         run: python3 prototype/AndroidTvContract.py --apk app/build/outputs/apk/androidTv/app-androidTv.apk --json
 
+      - name: Verify Android mobile artifact contract
+        shell: bash
+        run: python3 prototype/AndroidMobileContract.py --apk app/build/outputs/apk/debug/app-debug.apk --json
+
       - name: Upload debug APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

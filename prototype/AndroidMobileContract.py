@@ -2,6 +2,9 @@
 import argparse
 import json
 import re
+import shutil
+import subprocess
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,12 +36,26 @@ def run_contract(root: Path = ROOT, badging: str | None = None) -> dict:
         checks.extend(artifact_checks(badging))
     return {"ok": all(item["ok"] for item in checks), "checks": checks, "redacted": True}
 
+def apk_badging(apk: Path) -> str | None:
+    aapt2 = shutil.which("aapt2") or shutil.which("aapt2.exe")
+    for value in (os.environ.get("ANDROID_HOME"), os.environ.get("ANDROID_SDK_ROOT"), "/opt/android-sdk"):
+        if not aapt2 and value:
+            candidates = sorted(Path(value).glob("build-tools/*/aapt2*"), key=lambda item: item.parent.name, reverse=True)
+            if candidates:
+                aapt2 = str(candidates[0])
+                break
+    if not aapt2 or not apk.is_file():
+        return None
+    result = subprocess.run([aapt2, "dump", "badging", str(apk)], capture_output=True, text=True, check=False, timeout=30)
+    return result.stdout if result.returncode == 0 else None
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--badging-file", type=Path)
+    parser.add_argument("--apk", type=Path)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
-    badging = args.badging_file.read_text(encoding="utf-8") if args.badging_file else None
+    badging = args.badging_file.read_text(encoding="utf-8") if args.badging_file else (apk_badging(args.apk) if args.apk else None)
     report = run_contract(badging=badging)
     print(json.dumps(report, separators=(",", ":") if args.json else None, sort_keys=True))
     return 0 if report["ok"] else 1
