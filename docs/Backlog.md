@@ -91,7 +91,7 @@ Status legend: `[x]` is an accepted roadmap item. `[~]` is a substantial local o
 - [~] `CLI-02` Add the desktop web companion for browsing, administration, and remote control; do not relay live streams through the cloud. The PC companion now has a token-protected local metadata snapshot and health endpoint as the first seam.
 - [ ] `CLI-03` Add Apple App Intents/Siri controls and native AVFoundation caption selection after the Apple client checkpoint; Siri is not a subtitle translation backend.
 - [~] `CLI-04` Add an independent Android mobile client for phones and tablets with native Kotlin/Media3 playback, touch navigation, and mobile capability tests.
-- [ ] `CLI-05` Add an independent Apple mobile client for iPhone and iPad with native Swift/AVFoundation playback, accessibility, and mobile capability tests.
+- [~] `CLI-05` Add an independent Apple mobile client for iPhone and iPad with native Swift/AVFoundation playback, accessibility, and mobile capability tests.
 - [~] `CLI-06` Add an independent Apple TV/tvOS client with native Swift/AVFoundation playback, focus-engine navigation, and tvOS capability tests.
 
 `CLI-01` now has a dedicated `androidTv` APK variant with a TV-only application ID, required Leanback feature declaration, shared Media3 playback, target-specific unit/build checks, and a redacted assembled-artifact contract check for the package, launcher, banner, and TV feature declarations. It remains open until a physical Android TV/Google TV device passes D-pad focus, playback, and TV conformance acceptance.
