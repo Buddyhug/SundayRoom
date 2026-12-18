@@ -109,6 +109,8 @@ The roadmap uses provider adapters behind versioned interfaces. TMDB and TVmaze 
 The first Apple TV client slice lives in `apple-tv/`. It uses one session-scoped AVPlayer for user-supplied HTTPS streams, fixture Game Day and guide data, and an in-memory channel list. Guide focus does not retune. Bounded HTTPS M3U import appends channels and XMLTV import matches programme IDs to `tvg-id` without changing playback. Provider, profile, and sync contracts are still pending.
 | Apple mobile | Swift/iOS/iPadOS, AVFoundation, touch/accessibility, and optional Handoff/AirPlay | Portable models, local repositories, sync contracts, and credential policy |
 
+The Apple mobile boundary is documented in `docs/Apple-Mobile.md`. It is intentionally an independent native target: Windows can validate shared contracts, but native compilation, signing, and device acceptance wait for macOS/Xcode access.
+
 Each target owns its player lifecycle, focus model, caption/audio controls, and package/bundle identity. Cloud connectivity remains optional for playback on every target.
 
 ## Integration checkpoints
