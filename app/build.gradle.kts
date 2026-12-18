@@ -25,6 +25,13 @@ android {
             isDebuggable = true
             matchingFallbacks += listOf("debug")
         }
+        create("mobile") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".mobile"
+            versionNameSuffix = "-mobile"
+            isDebuggable = true
+            matchingFallbacks += listOf("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

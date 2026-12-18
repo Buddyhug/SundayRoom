@@ -57,7 +57,7 @@ jobs:
 
       - name: Run Android unit tests and build
         timeout-minutes: 10
-        run: bash ./gradlew testDebugUnitTest testAndroidTvUnitTest assembleDebug assembleAndroidTv --no-daemon --console=plain --stacktrace
+        run: bash ./gradlew testDebugUnitTest testAndroidTvUnitTest assembleDebug assembleAndroidTv assembleMobile --no-daemon --console=plain --stacktrace
 
       - name: Verify Android TV artifact contract
         run: python prototype/AndroidTvContract.py --apk app/build/outputs/apk/androidTv/app-androidTv.apk --json
@@ -66,11 +66,16 @@ jobs:
         shell: bash
         run: python prototype/AndroidMobileContract.py --apk app/build/outputs/apk/debug/app-debug.apk --json
 
+      - name: Verify dedicated Android mobile artifact
+        shell: bash
+        run: python prototype/AndroidMobileContract.py --apk app/build/outputs/apk/mobile/app-mobile.apk --package com.sundayroom.app.mobile --json
+
       - name: Upload debug APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: sundayroom-debug-apk
           path: |
             app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/mobile/app-mobile.apk
             app/build/outputs/apk/androidTv/app-androidTv.apk
           if-no-files-found: error
