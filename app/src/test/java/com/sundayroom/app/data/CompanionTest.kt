@@ -143,6 +143,46 @@ class CompanionTest {
     }
 
     @Test
+    fun revokeDevicePostsOnlyTheRuntimeDeviceIdentity() {
+        lateinit var connection: RecordingConnection
+        val client = CompanionClient(
+            endpoint = CompanionEndpoint("http://companion.test", "room-token"),
+            connectionFactory = { url ->
+                RecordingConnection(
+                    url,
+                    response = """
+                        {
+                          "apiVersion":"$SUNDAY_ROOM_API_V1",
+                          "deviceId":"shield-1",
+                          "label":"Living Shield",
+                          "householdId":"household-1",
+                          "createdAtMs":100,
+                          "revokedAtMs":200
+                        }
+                    """.trimIndent()
+                ).also { connection = it }
+            }
+        )
+        val grant = CompanionDeviceGrant.fromResponse(
+            JSONObject()
+                .put("apiVersion", SUNDAY_ROOM_API_V1)
+                .put("deviceId", "shield-1")
+                .put("householdId", "household-1")
+                .put("deviceToken", "runtime-token")
+                .put("createdAtMs", 100L)
+        )
+
+        client.revokeDevice(grant)
+        val body = JSONObject(connection.requestBody())
+        assertEquals("POST", connection.requestMethod)
+        assertEquals("/api/devices/revoke", connection.url.path)
+        assertEquals("room-token", connection.url.query.substringAfter('='))
+        assertEquals("shield-1", body.getString("deviceId"))
+        assertFalse(body.has("deviceToken"))
+        grant.clear()
+    }
+
+    @Test
     fun pairedPlaybackUpdateUsesDeviceHeaderWithoutChangingPlayerMetadataContract() {
         lateinit var connection: RecordingConnection
         val client = CompanionClient(

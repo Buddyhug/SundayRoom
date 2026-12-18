@@ -1516,6 +1516,8 @@ class MainActivity : Activity() {
         companionPanel.addView(space(6))
         companionPanel.addView(button("Pair this Shield") { pairCompanionDevice() }, LinearLayout.LayoutParams(-1, dp(54)))
         companionPanel.addView(space(6))
+        companionPanel.addView(button("Unpair this Shield") { revokeCompanionDevice() }, LinearLayout.LayoutParams(-1, dp(54)))
+        companionPanel.addView(space(6))
         companionPanel.addView(button("Preview companion catalog") { previewCompanionCatalog() }, LinearLayout.LayoutParams(-1, dp(54)))
         companionPanel.addView(space(6))
         companionPanel.addView(button("Clear cached companion catalog") { clearCompanionCatalogCache() }, LinearLayout.LayoutParams(-1, dp(54)))
@@ -5014,6 +5016,39 @@ class MainActivity : Activity() {
                         companionStatus.text = "Companion catalog unavailable"
                         toast("Could not read the companion catalog")
                     }
+                }
+            }
+        }
+    }
+
+    private fun revokeCompanionDevice() {
+        val grant = companionDeviceGrant
+        if (grant == null) {
+            companionStatus.text = "No active Shield pairing"
+            toast("Pair this Shield before unpairing it")
+            return
+        }
+        val rawUrl = fieldValue(companionUrlInput, "http://192.168.1.20:57095/?room=…")
+        val endpoint = CompanionEndpointParser.parse(rawUrl)
+        if (endpoint == null) {
+            companionStatus.text = "Invalid room link"
+            toast("Paste the room link used for pairing before unpairing")
+            return
+        }
+        companionStatus.text = "Revoking Shield pairing…"
+        val requestToken = companionRequestGate.begin()
+        executeNetwork {
+            val result = runCatching { CompanionClient(endpoint).revokeDevice(grant) }
+            mainHandler.post {
+                if (!companionRequestGate.isCurrent(requestToken)) return@post
+                result.onSuccess {
+                    if (companionDeviceGrant === grant) companionDeviceGrant = null
+                    grant.clear()
+                    companionStatus.text = "Shield unpaired · local playback unchanged"
+                    toast("Shield unpaired from the PC companion")
+                }.onFailure {
+                    companionStatus.text = "Shield unpair unavailable"
+                    toast("Could not revoke the Shield pairing")
                 }
             }
         }

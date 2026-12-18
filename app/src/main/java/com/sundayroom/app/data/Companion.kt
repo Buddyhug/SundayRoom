@@ -346,6 +346,20 @@ class CompanionClient(
         return grant
     }
 
+    fun revokeDevice(grant: CompanionDeviceGrant) {
+        val response = request(
+            method = "POST",
+            requestUrl = endpoint.url("/api/devices/revoke"),
+            body = JSONObject().put("deviceId", grant.deviceId).toString()
+        )
+        require(response.optString("deviceId") == grant.deviceId) {
+            "Companion revoked a mismatched device"
+        }
+        require(response.has("revokedAtMs") && response.optLong("revokedAtMs") >= 0L) {
+            "Companion returned an invalid revocation timestamp"
+        }
+    }
+
     private fun request(
         method: String,
         requestUrl: String,
