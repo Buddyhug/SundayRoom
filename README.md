@@ -10,6 +10,8 @@ All 32 teams are available offline alongside SundayRoom Classic and Doo Doo & Ch
 
 ## Try it on Windows
 
+The dedicated Android mobile alpha build and physical-device acceptance steps are documented in `docs/Android-Mobile.md`.
+
 The companion metadata state persists across restarts and can be placed on an external drive with `--state-file E:\SundayRoom\companion-state.json`. It stores only bounded playback metadata; it does not store provider credentials or relay streams. See `docs/Companion-Server.md` for the local deployment contract.
 Open prototype/SundayRoom.html in your browser. On Game Day select **Play RedZone** inside the matchup card and supply a browser-compatible channel URL from your subscription. The sample game image and fantasy scores are fixtures. For full viewing controls, choose **Watch live**.
 
