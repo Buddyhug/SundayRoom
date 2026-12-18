@@ -139,6 +139,8 @@ class RecordingTest {
 
         store.save(plan)
         assertEquals(plan, RecordingPlanStore(fakeRepository).load())
+        store.clear(5L)
+        assertNull(store.load())
         repository["recording_plan"] = "sundayroom-recording-plan-v1\nsavedAtMs\tbad"
         assertNull(store.load())
     }

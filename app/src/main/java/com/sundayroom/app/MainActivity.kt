@@ -1608,6 +1608,7 @@ class MainActivity : Activity() {
         }
         val conflicts = RecordingPlanner.conflicts(requests)
         val selected = RecordingPlanner.choose(requests, maxTuners = 1)
+        val savedPlan = recordingPlanStore.load()
         val titlesById = requests.associateBy { it.id }
         val selectedText = selected.take(8).joinToString("\n") { "• ${it.title} · ${it.sourceGroup}" }
         val conflictText = conflicts.take(5).joinToString("\n") { conflict ->
@@ -1618,7 +1619,7 @@ class MainActivity : Activity() {
         val details = buildString {
             append("${requests.size} guide windows in the next 24 hours.\n")
             append("One-tuner preview selects ${selected.size} window(s) and finds ${conflicts.size} conflict(s).\n\n")
-            recordingPlanStore.load()?.let { saved ->
+            savedPlan?.let { saved ->
                 append("SAVED PLAN\n")
                 append("${saved.requests.size} window(s) saved locally on this Shield.\n\n")
             }
@@ -1630,7 +1631,7 @@ class MainActivity : Activity() {
             }
             append("\n\nSave plan stores guide metadata locally. It does not create a recording file, provider request, or playback change.")
         }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Local DVR plan")
             .setMessage(details)
             .setNegativeButton("Close", null)
@@ -1638,7 +1639,13 @@ class MainActivity : Activity() {
                 recordingPlanStore.save(RecordingPlan(selected, System.currentTimeMillis()))
                 toast("Saved ${selected.size} DVR window(s) locally")
             }
-            .show()
+        if (savedPlan != null) {
+            dialog.setNeutralButton("Clear saved plan") { _, _ ->
+                recordingPlanStore.clear(System.currentTimeMillis())
+                toast("Cleared saved DVR plan")
+            }
+        }
+        dialog.show()
     }
 
     private fun buildLibraryScreen(kind: MediaKind): View {
