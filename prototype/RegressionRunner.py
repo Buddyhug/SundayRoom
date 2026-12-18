@@ -114,6 +114,7 @@ def run_regression(adb: str | None = None, skip_android: bool = False, serial: s
         _tool("android_tv_contract", "AndroidTvContract.py", ["--json"]),
         _tool("android_mobile_contract", "AndroidMobileContract.py", ["--json"]),
         _tool("apple_tv_contract", "AppleTvContract.py", ["--json"]),
+        _tool("apple_mobile_contract", "AppleMobileContract.py", ["--json"]),
         _tool("cloud_provider_evaluation", "CloudProviderEvaluation.py", ["--json"]),
         _tool("external_acceptance_gate", "ExternalAcceptanceGate.py", ["--json"]),
         _browser_regression(),
