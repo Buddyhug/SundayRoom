@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - apple-tv/**
+      - app/src/main/assets/room-themes.json
       - .github/workflows/apple-tv.yml
   pull_request:
     paths:
       - apple-tv/**
+      - app/src/main/assets/room-themes.json
       - .github/workflows/apple-tv.yml
   workflow_dispatch:
 
