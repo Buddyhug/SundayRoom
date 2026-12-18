@@ -33,6 +33,14 @@ py prototype/Start_Sunday_Room.py --state-file E:\SundayRoom\companion-state.jso
 
 The directory is created when the first metadata update is saved. Use a drive that remains mounted and available; this file is a convenience cache, not a backup or cloud database.
 
+To validate the PC-side LAN handoff without exposing the room token, run:
+
+```powershell
+py prototype/CompanionLanAcceptance.py --room-link-file "$env:TEMP\sundayroom-room-link.txt" --json
+```
+
+The report checks health, roadmap counters, room scope, metadata-only catalog access, paired Shield read/write, and revocation. It prints only the companion host and redacted check results; it does not relay streams or replace the physical Shield journey.
+
 ## Run with Docker Desktop
 
 The repository includes a small non-root container for the same metadata-first companion. It does not include provider credentials, relay streams, or an Android build. Private M3U/XMLTV export bytes remain memory-only inside the running container and disappear when it restarts. Set the Windows PC's private-LAN address so generated room links point from the Shield to the PC rather than to the container's internal address:
@@ -55,6 +63,7 @@ Use the link from the last command in the Shield or browser. Keep the service on
 - `/api/state?room=<room-token>` reads the metadata snapshot.
 - `POST /api/state?room=<room-token>` updates playback metadata after strict validation. The paired Shield can send the same update with its one-time device grant in `X-SundayRoom-Device`; the Android client keeps that grant only in memory and clears it when the activity ends.
 - `/api/catalog?room=<room-token>` reads the current catalog snapshot. Active paired devices may read it with the `X-SundayRoom-Device` header.
+- A paired Sunday Room Shield can use **Preview companion catalog** in Settings to read this snapshot as bounded metadata. It shows the revision and rows locally, caches the sanitized snapshot on the Shield, and can show that last local snapshot during a companion outage. The cache namespace is a stable SHA-256 digest of the room endpoint and token, so switching rooms cannot surface another room's offline metadata and the token is not written into the cache key; playback URLs are rejected and never enter the player.
 - `POST /api/catalog?room=<room-token>` replaces the catalog and increments its local revision. Include `expectedRevision` to reject a stale publish with HTTP `409` instead of overwriting a newer catalog.
 - `POST /manifest` accepts a StreamForge `2026-01` manifest with `Authorization: Bearer <room-token>`, projects its channel metadata into the catalog, and returns an acknowledgement. Program playback URLs are never persisted.
 - `/api/catalog/history?room=<room-token>` returns bounded revision summaries without channel URLs or credential material; paired device tokens cannot read this admin-only endpoint.

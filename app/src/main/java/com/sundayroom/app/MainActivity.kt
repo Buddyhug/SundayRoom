@@ -74,6 +74,8 @@ import com.sundayroom.app.data.M3uParser
 import com.sundayroom.app.data.ChannelFilter
 import com.sundayroom.app.data.ChannelOrdering
 import com.sundayroom.app.data.CompanionClient
+import com.sundayroom.app.data.CompanionCatalogSnapshot
+import com.sundayroom.app.data.CompanionCatalogStore
 import com.sundayroom.app.data.CompanionDeviceGrant
 import com.sundayroom.app.data.CompanionEndpoint
 import com.sundayroom.app.data.CompanionEndpointParser
@@ -107,6 +109,8 @@ import com.sundayroom.app.data.PlaybackTimelineSessionKind
 import com.sundayroom.app.data.PlaybackHealthAnalyzer
 import com.sundayroom.app.data.PlaybackTrackPreferences
 import com.sundayroom.app.data.RecordingPlanner
+import com.sundayroom.app.data.RecordingPlan
+import com.sundayroom.app.data.RecordingPlanStore
 import com.sundayroom.app.data.MetadataLookup
 import com.sundayroom.app.data.MetadataQuery
 import com.sundayroom.app.data.RepositoryMetadataCache
@@ -187,6 +191,7 @@ class MainActivity : Activity() {
     private val localGuideRepository by lazy {
         SqliteStringRepository(localStateDatabase, "guide_cache")
     }
+    private val recordingPlanStore by lazy { RecordingPlanStore(localPreferenceRepository) }
     private val localCatalogMetadataRepository by lazy {
         SqliteStringRepository(localStateDatabase, "catalog_metadata")
     }
@@ -1400,7 +1405,7 @@ class MainActivity : Activity() {
         inputPanel.addView(inputActions)
         inputPanel.addView(space(8))
         inputPanel.addView(button("Load M3U from URL") { promptForM3uUrl() }, LinearLayout.LayoutParams(-1, dp(54)))
-        inputPanel.addView(button("Preview local DVR plan") { showRecordingPlanner() }, LinearLayout.LayoutParams(-1, dp(54)))
+        inputPanel.addView(button("Preview / save local DVR plan") { showRecordingPlanner() }, LinearLayout.LayoutParams(-1, dp(54)))
         settingsStatus = label("${playlistChannels.size} playlist channels · ${guide.programs.size} guide programmes", 13f, mutedColor, false)
         inputPanel.addView(settingsStatus)
         inputPanel.addView(label("Audio default: ${preferredAudioLanguage ?: "Auto"} · Captions default: ${preferredCaptionLanguage ?: "Off"}", 13f, mutedColor, false))
@@ -1510,6 +1515,12 @@ class MainActivity : Activity() {
         companionPanel.addView(button("Test PC companion") { testCompanionConnection() }, LinearLayout.LayoutParams(-1, dp(54)))
         companionPanel.addView(space(6))
         companionPanel.addView(button("Pair this Shield") { pairCompanionDevice() }, LinearLayout.LayoutParams(-1, dp(54)))
+        companionPanel.addView(space(6))
+        companionPanel.addView(button("Unpair this Shield") { revokeCompanionDevice() }, LinearLayout.LayoutParams(-1, dp(54)))
+        companionPanel.addView(space(6))
+        companionPanel.addView(button("Preview companion catalog") { previewCompanionCatalog() }, LinearLayout.LayoutParams(-1, dp(54)))
+        companionPanel.addView(space(6))
+        companionPanel.addView(button("Clear cached companion catalog") { clearCompanionCatalogCache() }, LinearLayout.LayoutParams(-1, dp(54)))
         companionStatus = label(
             if (companionEndpoint == null) "Not connected" else "Saved PC companion link",
             13f,
@@ -1601,6 +1612,7 @@ class MainActivity : Activity() {
         }
         val conflicts = RecordingPlanner.conflicts(requests)
         val selected = RecordingPlanner.choose(requests, maxTuners = 1)
+        val savedPlan = recordingPlanStore.load()
         val titlesById = requests.associateBy { it.id }
         val selectedText = selected.take(8).joinToString("\n") { "• ${it.title} · ${it.sourceGroup}" }
         val conflictText = conflicts.take(5).joinToString("\n") { conflict ->
@@ -1611,19 +1623,33 @@ class MainActivity : Activity() {
         val details = buildString {
             append("${requests.size} guide windows in the next 24 hours.\n")
             append("One-tuner preview selects ${selected.size} window(s) and finds ${conflicts.size} conflict(s).\n\n")
+            savedPlan?.let { saved ->
+                append("SAVED PLAN\n")
+                append("${saved.requests.size} window(s) saved locally on this Shield.\n\n")
+            }
             append("SELECTED\n")
             append(selectedText)
             if (conflicts.isNotEmpty()) {
                 append("\n\nCONFLICTS\n")
                 append(conflictText)
             }
-            append("\n\nPreview only: no recording file, provider request, or playback change is created.")
+            append("\n\nSave plan stores guide metadata locally. It does not create a recording file, provider request, or playback change.")
         }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Local DVR plan")
             .setMessage(details)
-            .setPositiveButton("Close", null)
-            .show()
+            .setNegativeButton("Close", null)
+            .setPositiveButton("Save plan") { _, _ ->
+                recordingPlanStore.save(RecordingPlan(selected, System.currentTimeMillis()))
+                toast("Saved ${selected.size} DVR window(s) locally")
+            }
+        if (savedPlan != null) {
+            dialog.setNeutralButton("Clear saved plan") { _, _ ->
+                recordingPlanStore.clear(System.currentTimeMillis())
+                toast("Cleared saved DVR plan")
+            }
+        }
+        dialog.show()
     }
 
     private fun buildLibraryScreen(kind: MediaKind): View {
@@ -4945,6 +4971,120 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun previewCompanionCatalog() {
+        val rawUrl = fieldValue(companionUrlInput, "http://192.168.1.20:57095/?room=…")
+        val endpoint = CompanionEndpointParser.parse(rawUrl)
+        if (endpoint == null) {
+            companionStatus.text = "Invalid room link"
+            toast("Paste the room link from sundayroom-room-link.txt")
+            return
+        }
+        companionEndpoint = endpoint
+        val catalogStore = CompanionCatalogStore(
+            localPreferenceRepository,
+            entityId = "companion_catalog_${endpoint.cacheScope()}"
+        )
+        saveLocalPreference(LOCAL_COMPANION_URL, KEY_COMPANION_URL, rawUrl)
+        companionStatus.text = "Reading companion catalog…"
+        val requestToken = companionRequestGate.begin()
+        executeNetwork {
+            val result = runCatching {
+                companionDeviceGrant?.let { grant ->
+                    CompanionClient(endpoint).readCatalog(grant)
+                } ?: CompanionClient(endpoint).readCatalog()
+            }
+            result.onSuccess { snapshot ->
+                runCatching { catalogStore.save(snapshot) }
+            }
+            val cached = if (result.isFailure) runCatching { catalogStore.load() }.getOrNull() else null
+            mainHandler.post {
+                if (!companionRequestGate.isCurrent(requestToken)) return@post
+                result.onSuccess { snapshot ->
+                    companionStatus.text =
+                        "Catalog v${snapshot.revision} · ${snapshot.channels.size} metadata rows · playback stays local"
+                    showCompanionCatalog(snapshot, cached = false)
+                    toast("Companion catalog preview loaded")
+                }.onFailure {
+                    if (cached != null) {
+                        companionStatus.text =
+                            "Companion unavailable · cached catalog v${cached.revision} · playback stays local"
+                        showCompanionCatalog(cached, cached = true)
+                        toast("Showing the last local companion catalog")
+                    } else {
+                        companionStatus.text = "Companion catalog unavailable"
+                        toast("Could not read the companion catalog")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun revokeCompanionDevice() {
+        val grant = companionDeviceGrant
+        if (grant == null) {
+            companionStatus.text = "No active Shield pairing"
+            toast("Pair this Shield before unpairing it")
+            return
+        }
+        val rawUrl = fieldValue(companionUrlInput, "http://192.168.1.20:57095/?room=…")
+        val endpoint = CompanionEndpointParser.parse(rawUrl)
+        if (endpoint == null) {
+            companionStatus.text = "Invalid room link"
+            toast("Paste the room link used for pairing before unpairing")
+            return
+        }
+        companionStatus.text = "Revoking Shield pairing…"
+        val requestToken = companionRequestGate.begin()
+        executeNetwork {
+            val result = runCatching { CompanionClient(endpoint).revokeDevice(grant) }
+            mainHandler.post {
+                if (!companionRequestGate.isCurrent(requestToken)) return@post
+                result.onSuccess {
+                    if (companionDeviceGrant === grant) companionDeviceGrant = null
+                    grant.clear()
+                    companionStatus.text = "Shield unpaired · local playback unchanged"
+                    toast("Shield unpaired from the PC companion")
+                }.onFailure {
+                    companionStatus.text = "Shield unpair unavailable"
+                    toast("Could not revoke the Shield pairing")
+                }
+            }
+        }
+    }
+
+    private fun clearCompanionCatalogCache() {
+        val rawUrl = fieldValue(companionUrlInput, "http://192.168.1.20:57095/?room=…")
+        val endpoint = CompanionEndpointParser.parse(rawUrl)
+        if (endpoint == null) {
+            companionStatus.text = "Invalid room link"
+            toast("Paste a valid room link before clearing its cache")
+            return
+        }
+        CompanionCatalogStore(
+            localPreferenceRepository,
+            entityId = "companion_catalog_${endpoint.cacheScope()}"
+        ).clear(System.currentTimeMillis())
+        companionStatus.text = "Cached companion catalog cleared"
+        toast("Cleared cached companion catalog")
+    }
+
+    private fun showCompanionCatalog(snapshot: CompanionCatalogSnapshot, cached: Boolean) {
+        val rows = snapshot.channels.take(24).joinToString("\n") { channel ->
+            "• ${channel.name} · ${channel.group} · ${channel.language.name.lowercase()}"
+        }
+        val suffix = if (snapshot.channels.size > 24) "\n…and ${snapshot.channels.size - 24} more" else ""
+        AlertDialog.Builder(this)
+            .setTitle(if (cached) "Cached companion catalog" else "Companion catalog")
+            .setMessage(
+                "Revision ${snapshot.revision} · ${snapshot.channels.size} metadata row(s)\n" +
+                    "${if (cached) "Last local snapshot; companion is currently unavailable.\n\n" else ""}" +
+                    rows + suffix +
+                    "\n\nPlayback URLs remain local to this Shield."
+            )
+            .setPositiveButton("Close", null)
+            .show()
     }
 
     private fun defaultHouseholdSnapshot(): HouseholdDirectorySnapshot {

@@ -35,6 +35,18 @@ class CompanionTest {
     }
 
     @Test
+    fun roomCacheScopeIsStableAndDoesNotContainTheRoomToken() {
+        val first = CompanionEndpoint("http://companion.test", "room-token")
+        val same = CompanionEndpoint("http://companion.test", "room-token")
+        val other = CompanionEndpoint("http://companion.test", "other-room-token")
+
+        assertEquals(first.cacheScope(), same.cacheScope())
+        assertFalse(first.cacheScope().contains("room-token"))
+        assertEquals(64, first.cacheScope().length)
+        assertFalse(first.cacheScope() == other.cacheScope())
+    }
+
+    @Test
     fun playbackMetadataIsBoundedAndNeverContainsAStreamUrl() {
         val state = CompanionPlaybackState("NFL RedZone", true, 42_000L)
 
@@ -131,6 +143,46 @@ class CompanionTest {
     }
 
     @Test
+    fun revokeDevicePostsOnlyTheRuntimeDeviceIdentity() {
+        lateinit var connection: RecordingConnection
+        val client = CompanionClient(
+            endpoint = CompanionEndpoint("http://companion.test", "room-token"),
+            connectionFactory = { url ->
+                RecordingConnection(
+                    url,
+                    response = """
+                        {
+                          "apiVersion":"$SUNDAY_ROOM_API_V1",
+                          "deviceId":"shield-1",
+                          "label":"Living Shield",
+                          "householdId":"household-1",
+                          "createdAtMs":100,
+                          "revokedAtMs":200
+                        }
+                    """.trimIndent()
+                ).also { connection = it }
+            }
+        )
+        val grant = CompanionDeviceGrant.fromResponse(
+            JSONObject()
+                .put("apiVersion", SUNDAY_ROOM_API_V1)
+                .put("deviceId", "shield-1")
+                .put("householdId", "household-1")
+                .put("deviceToken", "runtime-token")
+                .put("createdAtMs", 100L)
+        )
+
+        client.revokeDevice(grant)
+        val body = JSONObject(connection.requestBody())
+        assertEquals("POST", connection.requestMethod)
+        assertEquals("/api/devices/revoke", connection.url.path)
+        assertEquals("room-token", connection.url.query.substringAfter('='))
+        assertEquals("shield-1", body.getString("deviceId"))
+        assertFalse(body.has("deviceToken"))
+        grant.clear()
+    }
+
+    @Test
     fun pairedPlaybackUpdateUsesDeviceHeaderWithoutChangingPlayerMetadataContract() {
         lateinit var connection: RecordingConnection
         val client = CompanionClient(
@@ -168,6 +220,171 @@ class CompanionTest {
         assertEquals("fixture", status.version)
         assertEquals("runtime-token", connection.requestProperty("X-SundayRoom-Device"))
         grant.clear()
+    }
+
+    @Test
+    fun pairedCatalogReadReturnsMetadataOnlyRowsAndUsesDeviceHeader() {
+        lateinit var connection: RecordingConnection
+        val client = CompanionClient(
+            endpoint = CompanionEndpoint("http://companion.test", "room-token"),
+            connectionFactory = { url ->
+                RecordingConnection(
+                    url,
+                    response = """
+                        {
+                          "apiVersion":"$SUNDAY_ROOM_API_V1",
+                          "revision":3,
+                          "sourceRevision":"m3u-7",
+                          "fetchedAtMs":100,
+                          "channels":[{
+                            "contentId":"sr1:channel:streamforge:espn",
+                            "providerId":"streamforge",
+                            "sourceId":"espn",
+                            "name":"ESPN",
+                            "group":"Sports",
+                            "logoUrl":"https://cdn.example/espn.png",
+                            "guideChannelId":"espn.us",
+                            "language":"ENGLISH",
+                            "hasEnglishSubtitles":true,
+                            "isAdult":false
+                          }]
+                        }
+                    """.trimIndent()
+                ).also { connection = it }
+            }
+        )
+        val grant = CompanionDeviceGrant.fromResponse(
+            JSONObject()
+                .put("apiVersion", SUNDAY_ROOM_API_V1)
+                .put("deviceId", "shield-1")
+                .put("householdId", "household-1")
+                .put("deviceToken", "runtime-token")
+                .put("createdAtMs", 100L)
+        )
+
+        val snapshot = client.readCatalog(grant)
+
+        assertEquals(3L, snapshot.revision)
+        assertEquals("m3u-7", snapshot.sourceRevision)
+        assertEquals(1, snapshot.channels.size)
+        assertEquals("sr1:channel:streamforge:espn", snapshot.channels.single().contentId.value)
+        assertEquals("ESPN", snapshot.channels.single().name)
+        assertEquals("runtime-token", connection.requestProperty("X-SundayRoom-Device"))
+        grant.clear()
+    }
+
+    @Test
+    fun catalogReadRejectsPlaybackUrlsAndMismatchedStableIds() {
+        val client = CompanionClient(
+            endpoint = CompanionEndpoint("http://companion.test", "room-token"),
+            connectionFactory = { url ->
+                RecordingConnection(
+                    url,
+                    response = """
+                        {
+                          "apiVersion":"$SUNDAY_ROOM_API_V1",
+                          "revision":1,
+                          "sourceRevision":"fixture",
+                          "fetchedAtMs":100,
+                          "channels":[{
+                            "contentId":"wrong-id",
+                            "providerId":"streamforge",
+                            "sourceId":"espn",
+                            "name":"ESPN",
+                            "group":"Sports",
+                            "playbackUrl":"https://provider.example/live/espn"
+                          }]
+                        }
+                    """.trimIndent()
+                )
+            }
+        )
+
+        var failed = false
+        try {
+            client.readCatalog()
+        } catch (_: IllegalArgumentException) {
+            failed = true
+        }
+        assertTrue(failed)
+    }
+
+    @Test
+    fun companionCatalogCodecRoundTripsMetadataWithoutPlaybackFields() {
+        val snapshot = CompanionCatalogSnapshot(
+            revision = 4L,
+            sourceRevision = "streamforge-2026-01",
+            fetchedAtMs = 5_000L,
+            channels = listOf(
+                ProviderChannelRecord(
+                    providerId = "streamforge",
+                    sourceId = "redzone",
+                    name = "NFL RedZone",
+                    group = "Sports",
+                    logoUrl = "https://cdn.example/redzone.png",
+                    guideChannelId = "redzone.us",
+                    language = PlaylistLanguage.ENGLISH,
+                    hasEnglishSubtitles = true
+                )
+            )
+        )
+
+        val encoded = CompanionCatalogCodec.encode(snapshot)
+
+        assertEquals(snapshot, CompanionCatalogCodec.decode(encoded))
+        assertTrue(encoded.contains("sundayroom-companion-catalog-v1"))
+        assertTrue(!encoded.contains("https://"))
+        assertTrue(!encoded.contains("playback"))
+    }
+
+    @Test
+    fun companionCatalogSnapshotRejectsUnsafeRestoredMetadata() {
+        val result = runCatching {
+            CompanionCatalogSnapshot(
+                revision = 1L,
+                sourceRevision = "fixture",
+                fetchedAtMs = 2L,
+                channels = listOf(
+                    ProviderChannelRecord(
+                        providerId = "streamforge",
+                        sourceId = "redzone",
+                        name = "NFL RedZone",
+                        logoUrl = "file:///private/provider.png",
+                        guideChannelId = "redzone.us"
+                    )
+                )
+            )
+        }
+
+        assertTrue(result.isFailure)
+    }
+
+    @Test
+    fun companionCatalogStoreRestoresAndRejectsMalformedSnapshots() {
+        val repository = mutableMapOf<String, String>()
+        val fakeRepository = object : LocalFirstRepository<String> {
+            override fun get(entityId: String): String? = repository[entityId]
+            override fun put(entityId: String, value: String, changedAtMs: Long) {
+                repository[entityId] = value
+            }
+            override fun delete(entityId: String, deletedAtMs: Long) {
+                repository.remove(entityId)
+            }
+        }
+        val store = CompanionCatalogStore(fakeRepository)
+        val snapshot = CompanionCatalogSnapshot(
+            revision = 1L,
+            sourceRevision = "fixture",
+            fetchedAtMs = 2L,
+            channels = emptyList()
+        )
+
+        store.save(snapshot)
+        assertEquals(snapshot, CompanionCatalogStore(fakeRepository).load())
+        store.clear(3L)
+        assertNull(store.load())
+        repository["companion_catalog"] = "sundayroom-companion-catalog-v1\nrevision\tbad"
+        assertNull(store.load())
     }
 
     private class RecordingConnection(
