@@ -213,3 +213,9 @@ pool until verified source inventory is available. The conflict summary counts
 overlaps without allocating all pairs; the one-tuner selection is bounded by
 time-indexed lookups. This is still a read-only guide preview, not recording
 authorization or an estimate of actual provider capacity.
+
+API-05 partial checkpoint: authenticated Yahoo data exported privately by
+the user can now be imported as a bounded matchup snapshot. Current
+reported totals, both rosters, pregame projection and supplied win estimate
+are available in Game Day and the expanded Island. Native OAuth, automatic
+refresh and approved play events remain open; this is not live integration.

@@ -70,9 +70,17 @@ class GameDayFaceliftTest(unittest.TestCase):
         self.assertIn("matchup.status.label", card)
         self.assertIn("matchup.status == FantasyDataStatus.SAMPLE", card)
         self.assertIn("GameDayPresentation.scoreShare", card)
-        self.assertNotIn("winProbability", card)
-        self.assertIn("limit = 3", function("buildGameScreen"))
-        self.assertIn("showFullMatchupRosters()", function("buildGameScreen"))
+        self.assertIn("matchup.myWinProbability?.let", card)
+        self.assertIn("Yahoo win estimate", card)
+        self.assertIn("limit = 3", function("renderGameMatchupSidebar"))
+        self.assertIn("showFullMatchupRosters()", function("renderGameMatchupSidebar"))
+
+    def test_yahoo_import_updates_only_fantasy_views(self):
+        body = function("applyYahooSnapshot")
+        for operation in ("playChannel(", "prepare(", "setMediaItem(", "attachPlayer(", "buildUi(", "showScreen("):
+            self.assertNotIn(operation, body)
+        self.assertIn("renderFantasyIsland()", body)
+        self.assertIn("fantasyRequestGate.begin()", body)
 
 
 if __name__ == "__main__":

@@ -91,6 +91,7 @@ import com.sundayroom.app.data.FantasyDataSource
 import com.sundayroom.app.data.FantasyIslandSettings
 import com.sundayroom.app.data.IslandCorner
 import com.sundayroom.app.data.IslandSize
+import com.sundayroom.app.data.YahooMatchupSnapshot
 import com.sundayroom.app.data.FantasyDataStatus
 import com.sundayroom.app.data.FantasyMatchup
 import com.sundayroom.app.data.FantasyTeam
@@ -293,6 +294,8 @@ class MainActivity : Activity() {
     private var companionDeviceGrant: CompanionDeviceGrant? = null
     private var bufferProfile = PlaybackBufferProfile.BALANCED
     private var activeBufferProfile = PlaybackBufferProfile.BALANCED
+    private lateinit var gameMatchupHeading: TextView
+    private lateinit var gameMatchupSidebar: LinearLayout
     private var fantasyDataSource: FantasyDataSource = FixtureFantasyDataSource()
     private var fantasySourceLabel = "Sample fixtures"
     private var fantasySourceStatus = "Sample fantasy data active"
@@ -414,7 +417,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private enum class ImportType { COMMISSIONER, M3U, XMLTV, EXTERNAL_CAPTIONS, LOCAL_WATCH_STATE, LOCAL_METADATA, HOUSEHOLD_BACKUP }
+    private enum class ImportType { YAHOO_SNAPSHOT, COMMISSIONER, M3U, XMLTV, EXTERNAL_CAPTIONS, LOCAL_WATCH_STATE, LOCAL_METADATA, HOUSEHOLD_BACKUP }
 
     private data class PendingTextExport(
         val fileName: String,
@@ -507,6 +510,7 @@ class MainActivity : Activity() {
         loadPlaylistAndGuide()
         createPlayer()
         stylePlaybackControls()
+        restoreYahooSnapshot()
         buildUi()
         showScreen(Screen.GAME_DAY)
         restoreXtreamSession()
@@ -1220,10 +1224,11 @@ class MainActivity : Activity() {
         val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val headingText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         if (!wide) headingText.addView(label("Game Day", 24f, textColor, true))
-        headingText.addView(label("${matchup.weekLabel} · ${matchup.leagueName}", 13f, mutedColor, false).apply {
+        gameMatchupHeading = label("${matchup.weekLabel} · ${matchup.leagueName}", 13f, mutedColor, false).apply {
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
-        })
+        }
+        headingText.addView(gameMatchupHeading)
         heading.addView(headingText, LinearLayout.LayoutParams(0, -2, 1f))
         heading.addView(button("Open Live Guide", R.id.shield_open_live_guide) { openGuide() }, LinearLayout.LayoutParams(-2, dp(46)))
         column.addView(heading)
@@ -1283,12 +1288,8 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(10), dp(14), dp(12))
             themed { background = roomPanel(surfaceColor, 14) }
         }
-        matchupSidebar.addView(matchupScorecard(matchup))
-        matchupSidebar.addView(space(8))
-        matchupSidebar.addView(roster(matchup.myTeam, myTeamColor, limit = 3))
-        matchupSidebar.addView(space(6))
-        matchupSidebar.addView(roster(matchup.opponent, opponentColor, limit = 3))
-        matchupSidebar.addView(button("Both rosters") { showFullMatchupRosters() }, LinearLayout.LayoutParams(-1, dp(48)))
+        gameMatchupSidebar = matchupSidebar
+        renderGameMatchupSidebar()
         dashboard.addView(matchupSidebar, if (wide) LinearLayout.LayoutParams(0, -2, 0.34f).apply {
             marginStart = dp(14)
         } else LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
@@ -1648,7 +1649,8 @@ class MainActivity : Activity() {
         fantasyPanel.addView(button("Use sample fantasy fixtures") { useSampleFantasyFixtures() }, LinearLayout.LayoutParams(-1, dp(54)))
         fantasyStatusLabel = label(fantasySourceStatus, 13f, mutedColor, false)
         fantasyPanel.addView(fantasyStatusLabel)
-        fantasyPanel.addView(label("Yahoo Fantasy requires an approved OAuth app; no Yahoo credentials are stored by this milestone.", 13f, mutedColor, false))
+        fantasyPanel.addView(button("Import Yahoo matchup snapshot") { launchImport(ImportType.YAHOO_SNAPSHOT) }, LinearLayout.LayoutParams(-1, dp(54)))
+        fantasyPanel.addView(label("Import Yahoo scores from a private JSON export. Manual updates only; automatic refresh requires approved Yahoo authorization.", 13f, mutedColor, false))
         column.addView(fantasyPanel)
         column.addView(space(16))
 
@@ -2968,13 +2970,17 @@ class MainActivity : Activity() {
                     maxLines = 1
                     if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(13, if (expanded) 25 else 21, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
                 }, LinearLayout.LayoutParams(-1, dp(32)))
-                if (expanded && matchup.status == FantasyDataStatus.SAMPLE) {
-                    addView(label("Proj. ${points(team.projectedScore)}", 11f, mutedColor, false))
+                if (expanded && (matchup.status == FantasyDataStatus.SAMPLE || matchup.forecastLabel != null) && team.projectedScore.isFinite()) {
+                    addView(label("${matchup.forecastLabel ?: "Proj."} ${points(team.projectedScore)}", 11f, mutedColor, false))
                 }
             }
             scores.addView(teamCell, LinearLayout.LayoutParams(0, -2, 1f))
         }
         islandOverlay.addView(scores)
+        if (expanded) {
+            matchup.snapshotLabel?.let { islandOverlay.addView(label(it, 10f, mutedColor, false)) }
+            matchup.myWinProbability?.let { islandOverlay.addView(label("Yahoo win estimate · ${(it * 100).toInt()}%", 11f, mutedColor, false)) }
+        }
         val margin = if (matchup.myTeam.score.isFinite() && matchup.opponent.score.isFinite())
             matchupMarginLabel(matchup.myTeam.score, matchup.opponent.score) else "Score unavailable"
         islandOverlay.addView(label(margin, 12f, textColor, true))
@@ -3249,6 +3255,7 @@ class MainActivity : Activity() {
         content.addView(space(12))
         val recapExplanation = when {
             recap.status == FantasyDataStatus.SAMPLE -> "Only plays tied to players in this matchup are shown. Impact is sample math until an approved league feed is connected."
+            recap.status == FantasyDataStatus.IMPORTED -> "Imported Yahoo scores do not contain play events. Import a newer snapshot to update totals."
             recap.plays.isEmpty() -> "This provider supplies live matchup totals, but its public API does not provide play-by-play events. The sample recap remains available when selected."
             else -> "Only plays tied to players in this matchup are shown."
         }
@@ -3313,7 +3320,9 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(0, dp(54), 1f))
         content.addView(filterRow)
         content.addView(space(10))
-        content.addView(button("Refresh recap") { refreshFantasyRecap { redraw() } }, LinearLayout.LayoutParams(-1, dp(54)))
+        if (recap.status != FantasyDataStatus.IMPORTED) {
+            content.addView(button("Refresh recap") { refreshFantasyRecap { redraw() } }, LinearLayout.LayoutParams(-1, dp(54)))
+        }
         content.addView(space(12))
 
         if (relevantPlays.isEmpty()) {
@@ -4433,8 +4442,16 @@ class MainActivity : Activity() {
 
     private fun handleAutomationIntent(intent: Intent?) {
         val isDebuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        if (!isDebuggable || intent?.action != ACTION_SAVE_PLAYBACK_DIAGNOSTICS) return
-        mainHandler.post { savePlaybackDiagnosticsForAdb() }
+        if (!isDebuggable) return
+        when (intent?.action) {
+            ACTION_SAVE_PLAYBACK_DIAGNOSTICS -> mainHandler.post { savePlaybackDiagnosticsForAdb() }
+            ACTION_IMPORT_YAHOO_SNAPSHOT -> mainHandler.post {
+                val pending = java.io.File(noBackupFilesDir, "yahoo-snapshot.pending")
+                val result = runCatching { pending.inputStream().use(YahooMatchupSnapshot::read) }
+                pending.delete()
+                result.onSuccess(::applyYahooSnapshot).onFailure { toast("Invalid Yahoo snapshot") }
+            }
+        }
     }
 
     private fun showStreamDiagnostics() {
@@ -4792,7 +4809,7 @@ class MainActivity : Activity() {
         pendingImport = type
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            this.type = if (type == ImportType.COMMISSIONER || type == ImportType.LOCAL_WATCH_STATE ||
+            this.type = if (type == ImportType.YAHOO_SNAPSHOT || type == ImportType.COMMISSIONER || type == ImportType.LOCAL_WATCH_STATE ||
                 type == ImportType.LOCAL_METADATA ||
                 type == ImportType.HOUSEHOLD_BACKUP
             ) "*/*" else "text/*"
@@ -5011,6 +5028,7 @@ class MainActivity : Activity() {
     }
 
     private fun restoreSleeperConnection() {
+        if (fantasyDataSource is YahooMatchupSnapshot || preferences.getString("fantasy_source", null) in setOf("yahoo", "sample")) return
         val leagueId = readLocalOptional(LOCAL_SLEEPER_LEAGUE_ID, KEY_SLEEPER_LEAGUE_ID)
             ?.trim()
             ?: return
@@ -5158,6 +5176,12 @@ class MainActivity : Activity() {
                     }
                 }
             }
+            ImportType.YAHOO_SNAPSHOT -> {
+                val result = runCatching {
+                    requireNotNull(contentResolver.openInputStream(uri)).use(YahooMatchupSnapshot::read)
+                }
+                result.onSuccess(::applyYahooSnapshot).onFailure { toast("Invalid Yahoo snapshot") }
+            }
             ImportType.COMMISSIONER -> importCommissionerBoard(uri)
             ImportType.EXTERNAL_CAPTIONS -> importExternalCaptions(uri)
             ImportType.LOCAL_WATCH_STATE -> importLocalWatchState(uri)
@@ -5274,6 +5298,8 @@ class MainActivity : Activity() {
             toast("Sample playlist is unavailable")
             return
         }
+        clearYahooSnapshot("sample")
+        fantasyRequestGate.begin()
         fantasyDataSource = FixtureFantasyDataSource()
         fantasySourceLabel = "Sample fixtures"
         fantasySourceStatus = "Sample fantasy data active"
@@ -5353,6 +5379,7 @@ class MainActivity : Activity() {
                     )
                     fantasySourceLabel = "Sleeper read-only"
                     fantasySourceStatus = "Connected · live roster totals; play events unavailable"
+                    clearYahooSnapshot("sleeper")
                     saveLocalPreference(LOCAL_SLEEPER_LEAGUE_ID, KEY_SLEEPER_LEAGUE_ID, leagueId)
                     if (rosterId == null) {
                         clearLocalPreference(LOCAL_SLEEPER_ROSTER_ID, KEY_SLEEPER_ROSTER_ID)
@@ -5363,20 +5390,87 @@ class MainActivity : Activity() {
                     toast("Sleeper matchup connected")
                 }.onFailure {
                     fantasyConnectButton.isEnabled = true
-                    fantasyStatusLabel.text = "Sleeper unavailable · sample fixtures remain active"
-                    toast("Could not load Sleeper matchup; sample fixtures remain active")
+                    fantasyStatusLabel.text = "Sleeper unavailable · previous fantasy source remains active"
+                    toast("Could not load Sleeper matchup")
                 }
             }
         }
     }
 
     private fun useSampleFantasyFixtures() {
+        clearYahooSnapshot("sample")
         fantasyRequestGate.begin()
         fantasyDataSource = FixtureFantasyDataSource()
         fantasySourceLabel = "Sample fixtures"
         fantasySourceStatus = "Sample fantasy data active"
         rebuildUiForFantasy()
         toast("Sample fantasy fixtures active")
+    }
+
+    private fun yahooSnapshotFile() = android.util.AtomicFile(java.io.File(noBackupFilesDir, "yahoo-snapshot.json"))
+
+    private fun clearYahooSnapshot(source: String) {
+        yahooSnapshotFile().delete()
+        preferences.edit().putString("fantasy_source", source).apply()
+    }
+
+    private fun restoreYahooSnapshot() {
+        if (preferences.getString("fantasy_source", null) != "yahoo") return
+        runCatching { yahooSnapshotFile().openRead().use(YahooMatchupSnapshot::read) }
+            .onSuccess { selectYahooSnapshot(it) }
+            .onFailure { fantasySourceStatus = "Saved Yahoo snapshot unavailable · sample fixtures shown" }
+    }
+
+    private fun selectYahooSnapshot(snapshot: YahooMatchupSnapshot) {
+        fantasyDataSource = snapshot
+        fantasySourceLabel = "Yahoo snapshot"
+        fantasySourceStatus = "Yahoo snapshot · not live · ${snapshot.matchup.snapshotLabel}"
+    }
+
+    private fun applyYahooSnapshot(snapshot: YahooMatchupSnapshot) {
+        val previous = fantasyDataSource as? YahooMatchupSnapshot
+        if (previous != null && !snapshot.isNewerThan(previous)) {
+            toast("Yahoo snapshot is already loaded or older")
+            return
+        }
+        val file = yahooSnapshotFile()
+        val saved = runCatching {
+            val stream = file.startWrite()
+            try {
+                stream.write(snapshot.json.toByteArray(Charsets.UTF_8))
+                file.finishWrite(stream)
+            } catch (error: Exception) {
+                file.failWrite(stream)
+                throw error
+            }
+        }
+        if (saved.isFailure) {
+            toast("Could not save Yahoo snapshot")
+            return
+        }
+        preferences.edit().putString("fantasy_source", "yahoo").apply()
+        fantasyRequestGate.begin()
+        selectYahooSnapshot(snapshot)
+        fantasyStatusLabel.text = fantasySourceStatus
+        fantasyConnectButton.isEnabled = true
+        val matchup = snapshot.matchup
+        gameMatchupHeading.text = "${matchup.weekLabel} · ${matchup.leagueName}"
+        renderGameMatchupSidebar()
+        if (expandedTab == GameDayTab.MATCHUP) renderExpandedSidebarTab()
+        renderFantasyIsland()
+        renderWatchNext()
+        toast(previous?.let(snapshot::scoreChangeFrom) ?: "Yahoo matchup snapshot imported")
+    }
+
+    private fun renderGameMatchupSidebar() {
+        val matchup = fantasyDataSource.currentMatchup()
+        gameMatchupSidebar.removeAllViews()
+        gameMatchupSidebar.addView(matchupScorecard(matchup))
+        gameMatchupSidebar.addView(space(8))
+        gameMatchupSidebar.addView(roster(matchup.myTeam, myTeamColor, limit = 3))
+        gameMatchupSidebar.addView(space(6))
+        gameMatchupSidebar.addView(roster(matchup.opponent, opponentColor, limit = 3))
+        gameMatchupSidebar.addView(button("Both rosters") { showFullMatchupRosters() }, LinearLayout.LayoutParams(-1, dp(48)))
     }
 
     private fun rebuildUiForFantasy() {
@@ -5907,6 +6001,7 @@ class MainActivity : Activity() {
     private fun matchupScorecard(matchup: FantasyMatchup): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         addView(label(matchup.status.label, 12f, warmColor, true))
+        matchup.snapshotLabel?.let { addView(label(it, 10f, mutedColor, false)) }
         val teams = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(matchup.myTeam to myTeamColor, matchup.opponent to opponentColor).forEachIndexed { index, (team, ink) ->
             val cell = LinearLayout(this@MainActivity).apply {
@@ -5924,11 +6019,14 @@ class MainActivity : Activity() {
                 }, LinearLayout.LayoutParams(-1, dp(43)))
                 if (matchup.status == FantasyDataStatus.SAMPLE) {
                     addView(label("Proj. ${scoreLabel(team.projectedScore)}", 11f, mutedColor, false))
+                } else if (matchup.forecastLabel != null && team.projectedScore.isFinite()) {
+                    addView(label("${matchup.forecastLabel} ${scoreLabel(team.projectedScore)}", 11f, mutedColor, false))
                 }
             }
             teams.addView(cell, LinearLayout.LayoutParams(0, -2, 1f))
         }
         addView(teams)
+        matchup.myWinProbability?.let { addView(label("Yahoo win estimate · You ${(it * 100).toInt()}%", 11f, mutedColor, false)) }
         // This bar visualizes only the displayed points, never win odds.
         val share = com.sundayroom.app.data.GameDayPresentation.scoreShare(matchup.myTeam.score, matchup.opponent.score)
         if (share != null) {
@@ -6202,6 +6300,7 @@ class MainActivity : Activity() {
         private const val KEY_WATCH_AUTHORITY = "watch_authority"
         private const val LOCAL_WATCH_AUTHORITY = "watch_authority"
         private const val DEFAULT_PROFILE_ID = "home"
+        private const val ACTION_IMPORT_YAHOO_SNAPSHOT = "com.sundayroom.app.action.IMPORT_YAHOO_SNAPSHOT"
         private const val ACTION_SAVE_PLAYBACK_DIAGNOSTICS = "com.sundayroom.app.action.SAVE_PLAYBACK_DIAGNOSTICS"
         private const val PLAYBACK_TIMELINE_DEBUG_FILE = "sundayroom-playback-timeline.txt"
         private const val LOCAL_PREFERRED_AUDIO_LANGUAGE = "preferred_audio_language"

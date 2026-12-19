@@ -243,3 +243,24 @@ Cinema also leaves the surface-move counter unchanged; the persistent slot
 does not move. Reopen the app and confirm the position and size are retained.
 The automated suite validates settings persistence encoding and source-level
 player isolation; actual focus and layout acceptance remains physical.
+
+### Yahoo matchup snapshot checkpoint
+
+User-reported physical acceptance: the in-place Fantasy Island preview
+retained the saved provider login, moves/resizes and switches to Cinema
+without interruption. Buffering still occurs but substantially less often.
+A full sports-session timing comparison remains open.
+
+Settings → Import Yahoo matchup snapshot accepts the bounded
+`sundayroom.yahoo.matchup.v1` format; source, capture time, reported totals,
+both rosters, pregame projections and supplied win estimates are visible.
+Unknown player/game data stays unknown. The import stores only a validated
+matchup in app-private non-backup storage. A newer snapshot updates existing
+fantasy views without retuning the video; same-matchup older/duplicate
+snapshots are rejected, and score differences (including corrections) are
+reported as snapshot changes, never inferred touchdowns.
+The debug-only ADB action imports `no_backup/yahoo-snapshot.pending` and
+deletes it afterward. Settings also offers Sleeper and sample modes.
+Actual league data is distributed privately, never committed or baked
+into APKs. Automatic Yahoo refresh, approved OAuth, event streaming and
+fantasy-aware tuning remain gated.

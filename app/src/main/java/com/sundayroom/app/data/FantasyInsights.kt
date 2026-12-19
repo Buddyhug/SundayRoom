@@ -26,6 +26,7 @@ object FantasyInsights {
                 when (matchup.status) {
                     FantasyDataStatus.SAMPLE -> "Uses the displayed sample scores."
                     FantasyDataStatus.CONNECTED -> "Uses connected matchup totals, not a live play feed."
+                    FantasyDataStatus.IMPORTED -> "Uses manually imported Yahoo totals; scores may have changed."
                     FantasyDataStatus.STALE -> "Uses the last available matchup totals; scores may have changed."
                 },
                 "Exact receptions, yards, bonuses, and tiebreakers require league scoring rules.",

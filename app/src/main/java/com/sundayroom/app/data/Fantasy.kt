@@ -3,7 +3,8 @@ package com.sundayroom.app.data
 enum class FantasyDataStatus(val label: String) {
     SAMPLE("Sample fixture data"),
     CONNECTED("Connected fantasy data"),
-    STALE("Stale fantasy data")
+    STALE("Stale fantasy data"),
+    IMPORTED("Yahoo snapshot · not live")
 }
 
 data class FantasyPlayer(
@@ -27,7 +28,10 @@ data class FantasyMatchup(
     val weekLabel: String,
     val status: FantasyDataStatus,
     val myTeam: FantasyTeam,
-    val opponent: FantasyTeam
+    val opponent: FantasyTeam,
+    val snapshotLabel: String? = null,
+    val forecastLabel: String? = null,
+    val myWinProbability: Double? = null
 )
 
 enum class FantasyRecapTeam(val label: String) {

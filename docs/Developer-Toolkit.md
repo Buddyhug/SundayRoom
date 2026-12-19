@@ -114,3 +114,11 @@ Review the SRT before choosing it in playback options. An existing output is nev
 Personal-channel schedule unit fixtures cover cycle boundaries, late joins,
 deterministic shuffle, invalid/overflowing durations, and bounded guide
 previews. They use metadata-only episodes and require no provider or network.
+
+For debug/preview Yahoo snapshot testing, push a bounded JSON export into
+the app-private `no_backup/yahoo-snapshot.pending` file via run-as stdin,
+then start MainActivity with
+`com.sundayroom.app.action.IMPORT_YAHOO_SNAPSHOT`. The file is consumed
+once, then deleted. Use the Settings document picker for regular builds.
+Use synthetic snapshots in tests; never print or commit real league exports.
+The action is ignored in non-debuggable builds.

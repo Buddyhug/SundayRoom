@@ -140,3 +140,12 @@ with the cycle index (including negative cycles); Apple/web implementations must
 match a shared fixture before playback parity. Guide preview includes the full
 interval of the current item, is limited to 500 entries, and does not resolve
 a playback URL or write a history record.
+
+Yahoo manual import uses the credential-free, bounded
+`YahooMatchupSnapshot` adapter implementing `FantasyDataSource`.
+An explicit imported status prevents snapshot totals from appearing live.
+Only supplied projections/odds are displayed; no play records or channel
+mappings are synthesized. Atomic private non-backup persistence is separate
+from playlist/session state, and a successful import updates fantasy views
+without moving the player. Automatic refresh and event attribution remain
+separate external approval gates.

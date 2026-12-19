@@ -141,3 +141,9 @@ cycle-by-cycle shuffle. A bounded guide preview returns full programme windows
 watch history. The first native channel editor, authorized item playback,
 guide insertion, history-isolation setting, and cross-platform fixture parity
 remain work for phase 3.
+
+Phase 1 bridge: manually import a private Yahoo matchup snapshot to test
+actual league totals and rosters on Shield without requiring native OAuth.
+Preserve playback on import; validate no fabricated play-by-play or channel
+mapping, and reject older snapshots for the same matchup. Native automatic
+refresh and play events remain Phase 2 acceptance gates.
