@@ -57,7 +57,18 @@ jobs:
 
       - name: Run Android unit tests and build
         timeout-minutes: 10
-        run: bash ./gradlew testDebugUnitTest testAndroidTvUnitTest assembleDebug assembleAndroidTv assembleMobile --no-daemon --console=plain --stacktrace
+        run: |
+          for attempt in 1 2 3; do
+            if bash ./gradlew testDebugUnitTest testAndroidTvUnitTest assembleDebug assembleAndroidTv assembleMobile --no-daemon --console=plain --stacktrace; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              delay=$((attempt * 20))
+              echo "Gradle attempt $attempt failed; retrying in ${delay}s for transient dependency or network failures."
+              sleep "$delay"
+            fi
+          done
+          exit 1
 
       - name: Verify Android TV artifact contract
         run: python prototype/AndroidTvContract.py --apk app/build/outputs/apk/androidTv/app-androidTv.apk --json
