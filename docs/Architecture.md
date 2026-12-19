@@ -156,3 +156,8 @@ uses an independent persisted `FantasyScoreAlertMode`, defaults to
 fantasy viewing modes only, and never instructs Media3. A debug-only,
 explicitly labeled synthetic notice exercises presentation without
 writing fantasy data or triggering provider activity.
+
+Mini Island is a presentation-only third size in the existing persisted
+`FantasyIslandSettings` model. Short team/source labels retain distinct
+data provenance and full accessible names. The new key does not change
+existing saved Compact or Expanded keys, player slots, or data sources.

@@ -91,6 +91,7 @@ import com.sundayroom.app.data.FantasyDataSource
 import com.sundayroom.app.data.FantasyIslandSettings
 import com.sundayroom.app.data.IslandCorner
 import com.sundayroom.app.data.IslandSize
+import com.sundayroom.app.data.MiniIslandLabels
 import com.sundayroom.app.data.FantasyScoreAlertMode
 import com.sundayroom.app.data.FantasyScoreChange
 import com.sundayroom.app.data.YahooMatchupSnapshot
@@ -2949,8 +2950,14 @@ class MainActivity : Activity() {
         if (!::islandOverlay.isInitialized || screen != Screen.ISLAND) return
         val matchup = fantasyDataSource.currentMatchup()
         val expanded = islandSettings.size == IslandSize.EXPANDED
+        val mini = islandSettings.size == IslandSize.MINI
         val smallScreen = resources.configuration.screenHeightDp < 420
-        val width = minOf(dp(if (expanded) 342 else 272), (resources.displayMetrics.widthPixels * 0.46f).toInt())
+        val targetWidth = when (islandSettings.size) {
+            IslandSize.MINI -> 204
+            IslandSize.COMPACT -> 272
+            IslandSize.EXPANDED -> 342
+        }
+        val width = minOf(dp(targetWidth), (resources.displayMetrics.widthPixels * if (mini) 0.38f else 0.46f).toInt())
         val corner = islandSettings.corner
         val bottom = corner == IslandCorner.BOTTOM_LEFT || corner == IslandCorner.BOTTOM_RIGHT
         val left = corner == IslandCorner.TOP_LEFT || corner == IslandCorner.BOTTOM_LEFT
@@ -2959,12 +2966,17 @@ class MainActivity : Activity() {
         params.setMargins(dp(18), dp(18), dp(18),
             if (bottom) maxOf(dp(24), (resources.displayMetrics.heightPixels * 0.18f).toInt()) else dp(18))
         islandOverlay.layoutParams = params
-        islandOverlay.setPadding(dp(12), dp(9), dp(12), dp(9))
+        islandOverlay.setPadding(dp(if (mini) 7 else 12), dp(if (mini) 3 else 9),
+            dp(if (mini) 7 else 12), dp(if (mini) 3 else 9))
         islandOverlay.background = android.graphics.drawable.StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_focused), roomPanel(color("#E9111821"), 14, selected = true))
             addState(intArrayOf(), roomPanel(color("#E9111821"), 14))
         }
         islandOverlay.removeAllViews()
+        if (mini) {
+            renderMiniIsland(matchup)
+            return
+        }
         val status = label(matchup.status.label, 10f, warmColor, true).apply { maxLines = 1 }
         islandOverlay.addView(status)
         val scores = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -3004,6 +3016,33 @@ class MainActivity : Activity() {
             "${matchup.opponent.name} ${points(matchup.opponent.score)}. $margin. Select for island controls."
     }
 
+    private fun renderMiniIsland(matchup: FantasyMatchup) {
+        val (mine, opponent) = MiniIslandLabels.forTeams(matchup.myTeam.name, matchup.opponent.name)
+        val source = label(MiniIslandLabels.source(matchup.status), 9f, warmColor, true).apply {
+            maxLines = 1
+            gravity = Gravity.CENTER
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, 0, 0, 0)
+        }
+        islandOverlay.addView(source)
+        fun points(value: Double): String = if (value.isFinite()) scoreLabel(value) else "—"
+        val scores = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        listOf(Triple(mine, matchup.myTeam.score, myTeamColor), Triple(opponent, matchup.opponent.score, opponentColor))
+            .forEach { (team, value, ink) ->
+                scores.addView(label("$team ${points(value)}", 14f, ink, true).apply {
+                    maxLines = 1
+                    gravity = Gravity.CENTER
+                    setPadding(dp(1), 0, dp(1), 0)
+                    if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                    else ellipsize = TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(0, dp(23), 1f))
+            }
+        islandOverlay.addView(scores)
+        islandOverlay.contentDescription = "Mini Fantasy Island. ${matchup.status.label}. " +
+            "${matchup.myTeam.name} ${points(matchup.myTeam.score)}, ${matchup.opponent.name} ${points(matchup.opponent.score)}. " +
+            "${matchup.snapshotLabel.orEmpty()}. Select for island controls."
+    }
+
     private fun updateIslandSettings(settings: FantasyIslandSettings) {
         clearScoreAlert()
         islandSettings = settings
@@ -3018,6 +3057,15 @@ class MainActivity : Activity() {
             .setSingleChoiceItems(corners.map { it.label }.toTypedArray(), corners.indexOf(islandSettings.corner)) { dialog, which ->
                 updateIslandSettings(islandSettings.copy(corner = corners[which]))
                 dialog.dismiss()
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun chooseIslandSize() {
+        val sizes = IslandSize.entries
+        AlertDialog.Builder(this).setTitle("Fantasy Island size")
+            .setSingleChoiceItems(sizes.map { it.label }.toTypedArray(), sizes.indexOf(islandSettings.size)) { dialog, which ->
+                dialog.dismiss()
+                updateIslandSettings(islandSettings.copy(size = sizes[which]))
             }.setNegativeButton("Cancel", null).show()
     }
 
@@ -3036,7 +3084,7 @@ class MainActivity : Activity() {
             .setItems(choices) { _, which ->
                 when (which) {
                     0 -> chooseIslandCorner()
-                    1 -> updateIslandSettings(islandSettings.copy(size = islandSettings.size.toggle()))
+                    1 -> chooseIslandSize()
                     2 -> showFullMatchupRosters()
                     3 -> openGuide()
                     4 -> showPlaybackOptions()

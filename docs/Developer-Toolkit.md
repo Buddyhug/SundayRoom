@@ -130,3 +130,9 @@ clearly labeled synthetic score-change banner for 4.5 seconds. It respects
 the saved alert mode; Cinema is quiet unless opted in. Confirm focus and
 prepare/media-item counts do not change. The action is ignored by
 non-debuggable packages.
+
+Mini Island hardware check: from Island controls choose Size → Mini.
+Confirm three-character team labels, both scores, a readable provenance
+label, corner move, restart persistence, and a direct size chooser.
+Confirm the existing media item keeps playing; inspect the playback
+timeline before/after if focus or timing regresses.

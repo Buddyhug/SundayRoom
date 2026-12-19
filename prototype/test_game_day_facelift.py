@@ -45,6 +45,22 @@ class GameDayFaceliftTest(unittest.TestCase):
             for op in ("setMediaItem(", "player.prepare(", "player.stop(", "attachPlayer(", "ExoPlayer.Builder("):
                 self.assertNotIn(op, function(name), name)
 
+    def test_mini_island_has_only_scores_and_source(self):
+        island = function("renderFantasyIsland")
+        self.assertIn("IslandSize.MINI -> 204", island)
+        self.assertIn("renderMiniIsland(matchup)", island)
+        mini = function("renderMiniIsland")
+        self.assertIn("MiniIslandLabels.source", mini)
+        self.assertIn("matchup.myTeam.score", mini)
+        self.assertIn("matchup.opponent.score", mini)
+        self.assertIn("matchup.myTeam.name", mini)
+        self.assertNotIn("roster(", mini)
+        self.assertNotIn("projectedScore", mini)
+        self.assertIn("chooseIslandSize()", function("showIslandMenu"))
+        for name in ("renderMiniIsland", "chooseIslandSize"):
+            for op in ("setMediaItem(", "player.prepare(", "attachPlayer(", "ExoPlayer.Builder("):
+                self.assertNotIn(op, function(name))
+
     def test_fantasy_rebuild_reuses_player_host(self):
         body = function("buildUi")
         self.assertIn("if (::playerHost.isInitialized)", body)

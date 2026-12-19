@@ -226,7 +226,7 @@ The expanded broadcast now offers **Fantasy Island** beside **Cinema · full
 screen**. Both use the exact same full-screen video slot. The island is a
 local, translucent, selectable score overlay, defaulting to the top-right
 corner. Select (or Menu/Info) opens controls for four corner positions,
-Compact/Expanded size, both rosters, Live Guide, audio/captions/diagnostics,
+Mini/Compact/Expanded size, both rosters, Live Guide, audio/captions/diagnostics,
 and Cinema to hide the island. Bottom positions leave an 18% lower-screen
 reserve for captions and controls. Position and size are remembered locally;
 the display mode itself is not automatically restored on launch. Expanded
@@ -236,7 +236,7 @@ their source labels: no event streaming, shot synchronization, or live odds
 are implied. Fantasy UI rebuilding reuses the existing player host.
 
 On Shield, start a feed, enter Island, move through all four corners,
-toggle both sizes, open/close rosters and Guide, and switch to Cinema.
+select all three sizes, open/close rosters and Guide, and switch to Cinema.
 Confirm D-pad focus, caption readability, return behavior, and that View-only
 changes never increase prepares or media-item changes. Confirm Island to
 Cinema also leaves the surface-move counter unchanged; the persistent slot
@@ -282,3 +282,16 @@ modify the Yahoo export or its scores. On hardware, verify the animation,
 auto-dismiss, remote focus, Cinema suppression/default and optional
 Cinema display with the retained player and login. Native Yahoo refresh
 and real play-event attribution remain pending external authorization.
+
+### Mini Island
+
+A third size, Mini, reduces the overlay to a 204dp-width target (as screen
+space allows), a short source label and one horizontal row of scores with
+three-character team labels. No projection, roster, margin, or menu hint
+takes up screen space. Full team names, score, provenance and control
+instructions remain available through accessibility. When abbreviations
+collide or are empty, use YOU/OPP. The existing default Compact setting,
+saved size keys, corner placement and caption reserve are unchanged.
+Select Island → Size → Mini / Compact / Expanded. Test all sizes and
+corners, source labels, focus, restart persistence, and no change in
+prepare/media-item counts when choosing a size.

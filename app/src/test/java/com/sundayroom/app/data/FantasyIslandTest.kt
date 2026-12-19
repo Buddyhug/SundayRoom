@@ -19,8 +19,21 @@ class FantasyIslandTest {
         assertEquals(FantasyIslandSettings(IslandCorner.BOTTOM_LEFT), FantasyIslandSettings.decode("bottom_left:invalid"))
     }
 
-    @Test fun toggleReturnsToCompact() {
-        assertEquals(IslandSize.EXPANDED, IslandSize.COMPACT.toggle())
-        assertEquals(IslandSize.COMPACT, IslandSize.COMPACT.toggle().toggle())
+    @Test fun oldSizesKeepOriginalKeysAndDefault() {
+        assertEquals(IslandSize.COMPACT, FantasyIslandSettings.decode("top_right:compact").size)
+        assertEquals(IslandSize.EXPANDED, FantasyIslandSettings.decode("top_right:expanded").size)
+        assertEquals(IslandSize.MINI, FantasyIslandSettings.decode("bottom_left:mini").size)
+        assertEquals(IslandSize.COMPACT, FantasyIslandSettings().size)
+        assertEquals(3, IslandSize.entries.size)
+    }
+
+    @Test fun miniLabelsAreShortAndDoNotConfuseMatchingNames() {
+        assertEquals("SAQ" to "BIR", MiniIslandLabels.forTeams("Saquon Dis", "BirdsFlyHigh"))
+        assertEquals("YOU" to "OPP", MiniIslandLabels.forTeams("Big Pimpin", "Big Guy"))
+        assertEquals("YOU" to "OPP", MiniIslandLabels.forTeams("!!!", "Other"))
+        assertEquals("Yahoo · not live", MiniIslandLabels.source(FantasyDataStatus.IMPORTED))
+        assertEquals("Sample data", MiniIslandLabels.source(FantasyDataStatus.SAMPLE))
+        assertEquals("Stale data", MiniIslandLabels.source(FantasyDataStatus.STALE))
+        assertEquals("Connected totals", MiniIslandLabels.source(FantasyDataStatus.CONNECTED))
     }
 }
