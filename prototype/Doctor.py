@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import ShieldTarget
 import json
 import re
 import shutil
@@ -137,36 +138,25 @@ def shield_report(adb: str, serial: str | None = None) -> tuple[int, dict]:
     try:
         state = subprocess.run([*adb_prefix, "get-state"], capture_output=True, text=True, timeout=10, check=False)
         if state.returncode != 0 or state.stdout.strip() != "device":
-            return 2, {"ok": False, "error": "shield_not_ready", "state": state.stdout.strip() or "offline"}
-        subprocess.run([*adb_prefix, "shell", "am", "force-stop", "com.sundayroom.app"], check=False, timeout=10)
-        subprocess.run([*adb_prefix, "shell", "monkey", "-p", "com.sundayroom.app", "1"], capture_output=True, timeout=15, check=False)
-        dump = None
-        ui = None
+            return 2, {"ok": False, "error": "shield_not_ready", "redacted": True}
+        def run(args):
+            return subprocess.run([*adb_prefix, *args], capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=20, check=False)
+        package = ShieldTarget.target(run)
+        run(["shell", "am", "force-stop", package])
+        if run(["shell", "am", "start", "-n", ShieldTarget.activity(package)]).returncode:
+            return 2, {"ok": False, "error": "app_launch_failed"}
         for _ in range(5):
             time.sleep(1)
-            dump = subprocess.run(
-                [*adb_prefix, "shell", "uiautomator", "dump", "/sdcard/sunday_room_doctor.xml"],
-                capture_output=True,
-                timeout=15,
-                check=False,
-            )
-            ui = subprocess.run(
-                [*adb_prefix, "shell", "cat", "/sdcard/sunday_room_doctor.xml"],
-                capture_output=True,
-                text=True,
-                timeout=15,
-                check=False,
-            )
-            if "com.sundayroom.app" in ui.stdout and "Game Day" in ui.stdout:
+            nodes = ShieldTarget.screen(run, package)
+            ok = any("Game Day" in node.get("text", "") for node in nodes)
+            if ok:
                 break
     except (OSError, subprocess.TimeoutExpired) as error:
         return 2, {"ok": False, "error": type(error).__name__}
-    xml = ui.stdout if ui is not None else ""
-    ok = dump is not None and dump.returncode == 0 and "com.sundayroom.app" in xml and "Game Day" in xml
     return (0 if ok else 1), {
-        "ok": ok,
-        "package_visible": "com.sundayroom.app" in xml,
-        "game_day_visible": "Game Day" in xml,
+        "ok": ok, "package": package, "package_visible": bool(nodes),
+        "game_day_visible": ok, "redacted": True,
     }
 
 

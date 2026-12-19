@@ -97,3 +97,7 @@ fixture or unit suite does not substitute for device validation.
 - For local recovery evidence, keep the debug database on the Shield, force-stop the app, replace only the private database with an invalid test payload, launch and complete the seven-check remote journey, restore the original database on-device, and repeat the journey. Do not pull or log database contents; remove the temporary backup after restoration.
 
 Yahoo and Sleeper are intentionally not required for this milestone; the matchup uses clearly labeled fixture scores.
+
+### Selecting the installed build
+
+Doctor, ShieldJourney and ShieldDiagnostics prefer the TV package when both builds are installed. Set SUNDAY_ROOM_TARGET to debug or tv to pin a build. Use --serial to select a device. UI checks stream a fresh hierarchy from the selected package through ADB. Timeline capture clears the previous device diagnostic before requesting another and validates the new capture before saving it on the PC.

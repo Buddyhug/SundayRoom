@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ShieldTarget
 import json
 import subprocess
 import time
@@ -11,7 +12,6 @@ from pathlib import Path
 from PlaybackTimelineInspector import inspect_timeline
 
 
-PACKAGE = "com.sundayroom.app"
 ACTION_SAVE_PLAYBACK_DIAGNOSTICS = "com.sundayroom.app.action.SAVE_PLAYBACK_DIAGNOSTICS"
 REMOTE_FILE = "files/sundayroom-playback-timeline.txt"
 
@@ -46,6 +46,10 @@ def capture_timeline(adb: str, output: Path, serial: str | None = None) -> tuple
         state = _run(adb, ["get-state"], serial, timeout=10)
         if state.returncode != 0 or state.stdout.strip() != "device":
             return 2, {"ok": False, "redacted": True, "error": "shield_not_ready"}
+        package = ShieldTarget.target(lambda args: _run(adb, args, serial))
+        cleared = _run(adb, ["shell", "run-as", package, "rm", "-f", REMOTE_FILE], serial)
+        if cleared.returncode:
+            return 2, {"ok": False, "redacted": True, "error": "capture_reset_failed"}
         started = _run(
             adb,
             [
@@ -53,7 +57,7 @@ def capture_timeline(adb: str, output: Path, serial: str | None = None) -> tuple
                 "am",
                 "start",
                 "-n",
-                f"{PACKAGE}/.MainActivity",
+                ShieldTarget.activity(package),
                 "-a",
                 ACTION_SAVE_PLAYBACK_DIAGNOSTICS,
             ],
@@ -63,16 +67,16 @@ def capture_timeline(adb: str, output: Path, serial: str | None = None) -> tuple
         if started.returncode != 0:
             return 2, {"ok": False, "redacted": True, "error": "capture_action_failed"}
         time.sleep(1.0)
-        captured = _run(adb, ["shell", "run-as", PACKAGE, "cat", REMOTE_FILE], serial, timeout=20)
+        captured = _run(adb, ["shell", "run-as", package, "cat", REMOTE_FILE], serial, timeout=20)
         if captured.returncode != 0 or not captured.stdout.strip():
             return 1, {"ok": False, "redacted": True, "error": "capture_file_missing"}
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(captured.stdout, encoding="utf-8")
         try:
             report = inspect_timeline(captured.stdout)
         except ValueError as error:
             error_name = "timeline_empty" if str(error) == "timeline contains no events" else "invalid_timeline"
             return 1, {"ok": False, "redacted": True, "error": error_name, "output": str(output)}
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(captured.stdout, encoding="utf-8")
         return (0 if report["ok"] else 1), _summary(report, output)
     except (OSError, subprocess.TimeoutExpired):
         return 2, {"ok": False, "redacted": True, "error": "adb_command_failed"}

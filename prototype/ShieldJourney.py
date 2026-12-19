@@ -2,16 +2,17 @@
 from __future__ import annotations
 
 import argparse
+import ShieldTarget
 import html
 import json
 import subprocess
 import time
-import xml.etree.ElementTree as ElementTree
+
 from pathlib import Path
 
 
 PACKAGE = "com.sundayroom.app"
-REMOTE_XML = "/sdcard/sunday_room_journey.xml"
+
 DEVICE_SERIAL = None
 # The guide can now initialize provider, subtitle, and playback metadata on
 # first entry. Keep the acceptance journey tolerant of that cold-start work.
@@ -33,32 +34,22 @@ def _run(adb: str, args: list[str], timeout: int = 20) -> subprocess.CompletedPr
     return subprocess.run(
         command,
         capture_output=True,
-        text=True,
+        text=True, encoding="utf-8", errors="replace",
         timeout=timeout,
         check=False,
     )
 
 
 def _nodes(adb: str) -> list[dict[str, str]]:
-    read = None
-    dump = None
     for _ in range(UI_DUMP_ATTEMPTS):
-        _run(adb, ["shell", "rm", "-f", REMOTE_XML], timeout=10)
-        dump = _run(adb, ["shell", "uiautomator", "dump", REMOTE_XML])
-        candidate = _run(adb, ["shell", "cat", REMOTE_XML])
-        if candidate.returncode == 0 and candidate.stdout.strip():
-            read = candidate
+        nodes = ShieldTarget.screen(lambda args: _run(adb, args), PACKAGE)
+        if nodes:
             break
         time.sleep(UI_DUMP_RETRY_DELAY)
-    if read is None:
-        raise JourneyError("ui_dump_failed" if dump and dump.returncode != 0 else "ui_read_failed")
-    try:
-        root = ElementTree.fromstring(read.stdout)
-    except ElementTree.ParseError as error:
-        raise JourneyError("ui_parse_failed") from error
+    else:
+        raise JourneyError("ui_dump_failed")
     result = []
-    for node in root.iter("node"):
-        attributes = node.attrib
+    for attributes in nodes:
         result.append(
             {
                 "class": attributes.get("class", ""),
@@ -135,7 +126,7 @@ def _launch(adb: str) -> list[dict[str, str]]:
     # Let Android finish tearing down the previous activity before relaunching
     # during repeated acceptance cycles.
     time.sleep(1.0)
-    launched = _run(adb, ["shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity"], timeout=15)
+    launched = _run(adb, ["shell", "am", "start", "-n", ShieldTarget.activity(PACKAGE)], timeout=15)
     if launched.returncode != 0:
         raise JourneyError("app_launch_failed")
     return _wait_for(
@@ -250,11 +241,12 @@ def _browse_and_select(adb: str) -> tuple[bool, bool]:
 def run_journey(adb: str, cycles: int = 5, serial: str | None = None) -> dict:
     if cycles < 1:
         raise ValueError("cycles must be positive")
-    global DEVICE_SERIAL
+    global DEVICE_SERIAL, PACKAGE
     DEVICE_SERIAL = serial
     checks = []
     phase = "launch"
     try:
+        PACKAGE = ShieldTarget.target(lambda args: _run(adb, args))
         nodes = _launch(adb)
         checks.append({"name": "launch_game_day", "ok": _has(nodes, "Game Day") and _has(nodes, "Saquon Dis")})
         for cycle in range(1, cycles + 1):
