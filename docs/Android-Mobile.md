@@ -14,8 +14,26 @@ $env:JAVA_HOME = "C:\path\to\jdk-17"
 The mobile APK is at `app\build\outputs\apk\mobile\app-mobile.apk`. Install it with:
 
 ```powershell
-adb install -r app\build\outputs\apk\mobile\app-mobile.apk
+$adb = "$env:USERPROFILE\platform-tools\adb.exe"
+& $adb devices -l
+& $adb install -r app\build\outputs\apk\mobile\app-mobile.apk
 ```
+
+The mobile package is `com.sundayroom.app.mobile`. On Windows, use the full
+`$adb` path above when Platform-Tools is not on `PATH`. For a running emulator,
+target it explicitly with `& $adb -s emulator-5554 ...`; do not accidentally
+install the mobile package on the physical Shield.
+
+The TV artifact is `app\build\outputs\apk\androidTv\app-androidTv.apk` with
+package `com.sundayroom.app.tv`. Install the dedicated TV target with:
+
+```powershell
+& $adb -s <shield-serial> install -r app\build\outputs\apk\androidTv\app-androidTv.apk
+& $adb -s <shield-serial> shell monkey -p com.sundayroom.app.tv 1
+```
+
+The default Shield debug artifact remains `app\build\outputs\apk\debug\app-debug.apk`
+with package `com.sundayroom.app`.
 
 ## Acceptance
 
