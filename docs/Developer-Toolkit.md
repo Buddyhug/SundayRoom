@@ -147,3 +147,8 @@ Yahoo refresh tests use a simulated monotonic clock and fake outcomes only.
 Do not put Yahoo consumer secrets or tokens into source, APKs or diagnostics.
 Verify public-client PKCE and the Fantasy read permission against the actual
 registered app before implementing a provider login.
+
+Yahoo authorization tests use synthetic identifiers and callback values. The
+registered preview callback is documented in the source contract. The user’s
+Client ID and App ID must not be embedded into source or APK resources; token
+exchange and local secure storage remain future work.

@@ -233,3 +233,8 @@ Yahoo refresh foundation: scheduling and stale-response isolation are tested
 in `FantasyRefreshCoordinator`. No network request or automatic refresh is
 wired yet. Yahoo app registration, Fantasy read permission, secure sign-in,
 provider response mapping and physical acceptance remain open.
+
+Yahoo authorization checkpoint: the registered Shield preview redirect and a
+single-use, time-limited public-client authorization attempt are modeled and
+tested. Browser launch, deep-link handling, token exchange and secure storage
+are not wired; native Yahoo login and automatic refresh remain incomplete.

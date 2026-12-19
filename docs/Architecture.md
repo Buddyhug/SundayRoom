@@ -172,3 +172,9 @@ callbacks from replaced/stopped sessions, backs off bounded transient errors,
 and stops on authorization failure. A future transport must integrate it with
 foreground lifecycle, secure authentication, immutable responses and the
 existing source gate before enabling automatic updates.
+
+`YahooAuthorizationAttempt` defines the isolated public-client PKCE request
+and single-use callback validation for the registered preview redirect.
+Verifier and state remain in memory. The class does not register a deep link,
+launch a browser, exchange tokens, or persist authorization; those steps and
+provider validation remain open and must not log callback URLs or secrets.

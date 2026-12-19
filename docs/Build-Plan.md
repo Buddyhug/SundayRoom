@@ -162,3 +162,7 @@ Yahoo automatic refresh starts with a provider-neutral, single-flight refresh
 coordinator with cancellation generations and bounded retry backoff. The
 component is intentionally not wired to the UI or a live provider; native
 registration and real authorized test data remain required.
+
+Yahoo sign-in uses a public-client PKCE attempt model with a preview-specific
+redirect. Complete the Android callback, secure token handling and real Yahoo
+verification before connecting refresh or marking API-05 accepted.

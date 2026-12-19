@@ -309,3 +309,8 @@ must be regenerated to pick up the corrected labels and extra start options.
 Yahoo auto-refresh preparation includes a tested single-flight scheduler with
 session invalidation and backoff. It does not connect to Yahoo or change
 playback; current imported Yahoo scores remain manually refreshed snapshots.
+
+A Yahoo public-client authorization attempt model now validates a preview
+callback with a single-use state and expiry. It is not yet connected to the
+Shield UI, Android deep links, token exchange or live scores. No new login
+experience is available in this checkpoint.
