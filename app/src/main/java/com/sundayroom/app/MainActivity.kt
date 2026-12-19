@@ -1,5 +1,6 @@
 package com.sundayroom.app
 
+import com.sundayroom.app.data.RedZoneFeed
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
@@ -1227,7 +1228,7 @@ class MainActivity : Activity() {
         broadcastColumn.addView(space(6))
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        actions.addView(button("▶  Play RedZone") { currentChannel?.let(::playChannel) }, LinearLayout.LayoutParams(-2, dp(54)))
+        actions.addView(button("▶  Play RedZone") { playRedZone() }, LinearLayout.LayoutParams(-2, dp(54)))
         actions.addView(space(10))
         actions.addView(button("Import M3U") { launchImport(ImportType.M3U) }, LinearLayout.LayoutParams(-2, dp(54)))
         actions.addView(space(10))
@@ -4086,6 +4087,33 @@ class MainActivity : Activity() {
 
     private fun playbackTargetName(): String = currentMediaTitle ?: currentChannel?.name ?: "Feed"
 
+    // Search edits rebuild rows often. Resolve hashes once per playlist or policy change.
+    private var resolvedCatalog: List<PlaylistChannel>? = null
+    private var resolvedExclusion = true
+    private var resolvedFeed: PlaylistChannel? = null
+
+    private fun assignedRedZone(): PlaylistChannel? {
+        if (resolvedCatalog !== playlistChannels || resolvedExclusion != excludeAdultChannels) {
+            val allowed = ChannelFilter.filter(playlistChannels, "", ChannelFilter.ALL_GROUP, excludeAdultChannels)
+            resolvedFeed = RedZoneFeed.resolve(allowed, preferences.getString("redzone_assignment", null))
+            resolvedCatalog = playlistChannels
+            resolvedExclusion = excludeAdultChannels
+        }
+        return resolvedFeed
+    }
+
+    private fun playRedZone() {
+        val feed = assignedRedZone()
+        if (feed != null) {
+            playChannel(feed, restoreFocus = false)
+        } else if (channelsForUi().isEmpty()) {
+            setPlaybackStatus("Import a playlist with an available RedZone feed")
+        } else {
+            setPlaybackStatus("Choose Set RedZone beside a channel below")
+            channelSearchInput.requestFocus()
+        }
+    }
+
     private fun renderChannelList(focusUrl: String? = null) {
         if (!::channelList.isInitialized) return
         channelList.removeAllViews()
@@ -4116,6 +4144,7 @@ class MainActivity : Activity() {
             channelList.addView(label("Showing ${visibleChannels.size} of ${playlistChannels.size} channels · RedZone feeds prioritized", 13f, mutedColor, false))
             channelList.addView(space(6))
         }
+        val assigned = assignedRedZone()
         visibleChannels.forEach { channel ->
             val isSelected = channel.url == currentChannel?.url
             val prefix = if (isSelected) "✓  " else "   "
@@ -4127,6 +4156,18 @@ class MainActivity : Activity() {
             playButton.contentDescription = "Play ${channel.name}"
             if (channel.url == focusUrl) focusTarget = playButton
             row.addView(playButton, LinearLayout.LayoutParams(0, dp(54), 1f))
+            row.addView(space(6))
+            val pinned = assigned?.url == channel.url
+            val assignButton = button(if (pinned) "✓ RedZone" else "Set RedZone") {
+                preferences.edit().putString("redzone_assignment", RedZoneFeed.key(channel)).apply()
+                resolvedCatalog = null
+                renderChannelList(focusUrl = channel.url)
+                toast("RedZone assigned to ${channel.name}")
+            }.apply {
+                contentDescription = if (pinned) "RedZone feed is ${channel.name}" else "Use ${channel.name} for RedZone"
+                setTextSize(13f)
+            }
+            row.addView(assignButton, LinearLayout.LayoutParams(dp(150), dp(54)))
             row.addView(space(6))
             val favoriteButton = button(if (channel.url in favoriteUrls) "★" else "☆") {
                 toggleFavorite(channel)
