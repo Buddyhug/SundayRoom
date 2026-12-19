@@ -178,3 +178,10 @@ and single-use callback validation for the registered preview redirect.
 Verifier and state remain in memory. The class does not register a deep link,
 launch a browser, exchange tokens, or persist authorization; those steps and
 provider validation remain open and must not log callback URLs or secrets.
+
+Yahoo's isolated public-client token exchange uses a fixed HTTPS endpoint,
+bounded response bodies and disabled redirect following. It reports sanitized
+outcomes and redacts token objects from string representations. It is not
+wired to browser callbacks, token storage, the UI or automatic refresh. The
+caller must keep a replacement refresh token only in memory, as required by
+AGENTS.md; no automatic retry after an ambiguous exchange is performed.

@@ -314,3 +314,7 @@ A Yahoo public-client authorization attempt model now validates a preview
 callback with a single-use state and expiry. It is not yet connected to the
 Shield UI, Android deep links, token exchange or live scores. No new login
 experience is available in this checkpoint.
+
+The Yahoo token-exchange boundary now has fixture-tested public-client code
+and refresh requests. It is not connected to sign-in, encrypted storage or
+fantasy refresh and has not been tested against Yahoo or on Shield.

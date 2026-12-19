@@ -166,3 +166,8 @@ registration and real authorized test data remain required.
 Yahoo sign-in uses a public-client PKCE attempt model with a preview-specific
 redirect. Complete the Android callback, secure token handling and real Yahoo
 verification before connecting refresh or marking API-05 accepted.
+
+The Yahoo public-client token exchange is a standalone transport/parser slice;
+its response handling and failure cases are fixture tested. The Shield UI and
+live integration must wait for lifecycle-safe callback handling and secure
+session persistence. A successful local test is not Yahoo acceptance.

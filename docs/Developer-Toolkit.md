@@ -152,3 +152,8 @@ Yahoo authorization tests use synthetic identifiers and callback values. The
 registered preview callback is documented in the source contract. The user’s
 Client ID and App ID must not be embedded into source or APK resources; token
 exchange and local secure storage remain future work.
+
+YahooTokenExchange is tested using synthetic responses and a fake transport;
+never log HTTP forms, callback URLs, bodies or token fields. Its fixed token
+endpoint refuses redirects, and 64 KiB is the maximum response body. No
+client ID or secret is committed. Tests are not evidence of live Yahoo access.
