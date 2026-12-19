@@ -4,7 +4,9 @@
 </style>
 <header><strong>Sunday<b>Room</b></strong> / COMMISSIONER</header>
 <main><aside><h2>Build a post</h2><p>Yahoo football · 2026<br>Final results through Week 14</p>
-<label>Board<select id="kind"><option>Weekly awards</option><option>Standings</option><option>Matchup results</option><option>Season awards</option><option>Weekly highs & lows</option></select></label>
+<label>Board<select id="kind"><option>Weekly awards</option><option>Standings</option><option>Matchup results</option><option>Season awards</option><option>Weekly highs & lows</option><option selected>Guillotine</option></select></label>
+<div id="poolSettings"><label>First elimination<select id="start"><option value="3">Week 3</option><option value="4">Week 4</option></select></label>
+<label>Show results through<select id="end"></select></label><small>Only surviving teams count. The lowest score is chopped each week. A tie pauses eliminations for review.</small></div>
 <label id="wk">Scoring week<select id="week"></select></label>
 <div id="options"></div>
 <label>Headline<input id="league" maxlength=45 value="Fantasy League"></label>
@@ -29,7 +31,34 @@ function awards(g,season=false){
  let {a,b,x,y}=z;rows.push(row(labels[loss?4:5],name((x<y)===loss?a:b)+suffix(z),fmt(loss?Math.min(x,y):Math.max(x,y))))}
  return rows
 }
+function pool(start,through){
+ const alive=new Set(teams.map(t=>t[0])),rows=[];
+ let last=start,paused=false;
+ for(let w=start;w<=through && alive.size>1;w++){
+  last=w;
+  const active=scores(weeks[w-1]).filter(t=>alive.has(t.id)).sort((a,b)=>a.s-b.s);
+  if(active.length!==alive.size||new Set(active.map(t=>t.id)).size!==alive.size||active.some(t=>!Number.isFinite(t.s))){
+   rows.push(['W'+w,'Incomplete scores','Pending']);paused=true;break
+  }
+  const low=active[0],tied=active.filter(t=>t.s===low.s);
+  if(tied.length>1){
+   for(const t of tied)rows.push(['W'+w,name(t.id),'Tie · '+fmt(t.s)]);
+   paused=true;break
+  }
+  alive.delete(low.id);
+  rows.push(['W'+w,name(low.id),fmt(low.s)+'    /    '+alive.size+' left']);
+ }
+ if(alive.size===1){
+  const winner=[...alive][0];
+  rows.unshift(['WIN',name(winner),fmt(scores(weeks[last-1]).find(t=>t.id===winner).s)+'   •   Champion'])
+ }else if(!paused){
+  for(const id of alive)rows.push(['IN',name(id),'Surviving'])
+ }
+ const title='Guillotine  /  W'+start+(last>start?'–'+last:'')+(paused?' · Review needed':'');
+ return {title,rows,lines:rows.map(([a,b,c])=>(a.startsWith('W')&&!c.startsWith('Tie')&&c!=='Pending'?a+' chopped':a)+'   '+b+'   ·   '+c)}
+}
 function board(k,w,custom=false){
+ if(k===5)return pool(+$('start').value,+$('end').value);
  let g=weeks[w-1],r,title;
  if(k===0||k===3){title=k?'Season awards':'Week '+w+' awards';r=awards(k?weeks.flat():g,!!k);if(custom)r=r.filter(a=>checks[labels.indexOf(a[0])].checked)}
  if(k===1){title='Standings • Week 14';r=teams.map(([id,n,rank,rec,p,a])=>['#'+rank,n+'   ·   '+rec,p.toFixed(2)+' PF   /   '+a.toFixed(2)+' PA'])}
@@ -37,6 +66,7 @@ function board(k,w,custom=false){
  if(k===4){title='Highs & lows';r=weeks.map((gg,i)=>{let sc=scores(gg);let side=h=>edge(sc,z=>z.s,h).map(z=>name(z.id)+' '+fmt(z.s)).join(' & ');return ['W'+(i+1),side(true),side(false)]})}
  return {title,rows:r,lines:r.map(([a,b,c])=>a+'   '+b+'   ·   '+c)}
 }
+for(let i=14;i>=3;i--)$('end').add(new Option('Week '+i,i));
 for(let i=14;i>0;i--)$('week').add(new Option('Week '+i,i));
 const checks=labels.map(s=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=true;l.append(c,s);$('options').append(l);return c});
 const art=$('art'),ctx=art.getContext('2d'),lime='#c1fa70',white='#f3f7ff',gray='#a4b8d1',violet='#c4afff';
@@ -44,6 +74,9 @@ function text(s,x,y,size,color=white,weight=600,width=1080,right=false){ctx.text
 let current;
 function render(){
  let k=$('kind').selectedIndex,w=+$('week').value;
+ $('poolSettings').hidden=k!==5;
+ $('end').options[11].disabled=$('start').value==='4';
+ if(+$('end').value< +$('start').value)$('end').value=$('start').value;
  $('wk').hidden=k!==0&&k!==2;$('options').style.display=k===0||k===3?'grid':'none';
  if(!checks.some(c=>c.checked))checks[0].checked=true;
  current=board(k,w,true);let {title,rows,lines}=current,league=$('league').value.trim()||'Commissioner',note=$('note').value.trim().replace(/\s+/g,' ');
@@ -51,18 +84,23 @@ function render(){
  let y=280;art.height=y+step*rows.length+105+notes.length*41;
  let bg=ctx.createLinearGradient(0,0,1100,art.height);bg.addColorStop(0,'#172e49');bg.addColorStop(.53,'#0b192d');bg.addColorStop(1,'#121a30');ctx.fillStyle=bg;ctx.fillRect(0,0,1200,art.height);
  for(let i=0;i<10;i++){ctx.fillStyle='#ffffff0a';ctx.fillRect(855+i*38,0,3,68+i%2*35)}
- text('SUNDAYROOM    /    COMMISSIONER',56,68,25,lime,700);text(league,53,154,66);text(title,56,219,39,gray);text(k===4?'HIGH     /     LOW':'2026    •    FINAL',1140,218,23,violet,700,350,true)
+ text('SUNDAYROOM    /    COMMISSIONER',56,68,25,lime,700);text(league,53,154,66);text(title,56,219,39,gray);text(k===5?'2026    •    CHOP LOG':k===4?'HIGH     /     LOW':'2026    •    FINAL',1140,218,23,violet,700,350,true)
  rows.forEach(([a,b,c],i)=>{ctx.fillStyle=i%2?'#ffffff06':'#ffffff0e';ctx.fillRect(34,y,1132,step-5);
  if(step>100){text(a.toUpperCase(),59,y+42,24,i%2?violet:lime);text(b,59,y+93,40,white,700,850);text(c,1137,y+87,50,i%2?violet:lime,700,200,true)}
+ else if(k===5){
+  const color=a==='WIN'?lime:a==='IN'?violet:'#ffa688';
+  if(a==='WIN'){ctx.fillStyle='#294332';ctx.fillRect(34,y,1132,step-5)}
+  text(a,56,y+49,26,color,700,85);text(b,154,y+49,32,white,650,594);text(c,1140,y+49,29,color,650,375,true)
+ }
  else{text(a,56,y+49,26,lime,700,85);text(b,154,y+49,30,white,600,k===4?468:k===1?550:700);text(c,1140,y+49,k===1?25:30,violet,600,k===4?484:k===1?410:253,true)}y+=step});
- notes.forEach(s=>{text(s,56,y+42,31,white,500);y+=41});text('YAHOO FANTASY    /    '+(k===0||k===2?'WEEK '+w:'WEEKS 1–14'),56,y+67,23,gray);
+ notes.forEach(s=>{text(s,56,y+42,31,white,500);y+=41});text('YAHOO FANTASY    /    '+(k===5?'LOWEST ACTIVE SCORE OUT EACH WEEK':k===0||k===2?'WEEK '+w:'WEEKS 1–14'),56,y+67,23,gray);
  $('out').textContent=[league+' • 2026',title,...lines,note].filter(Boolean).join('\n');$('status').textContent='';
  current={title:league+' · '+title,lines:[...lines,...(note?[note]:[])]}
 }
 function save(blob,file){let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=file;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
-function bundle(){return {pages:[current,board(1,14),board(3,14),board(4,14),...weeks.flatMap((_,i)=>[board(0,14-i),board(2,14-i)])].map(({title,lines})=>({title,lines}))}}
+function bundle(){return {pages:[current,...($('kind').selectedIndex===5?[]:[board(5,14)]),board(1,14),board(3,14),board(4,14),...weeks.flatMap((_,i)=>[board(0,14-i),board(2,14-i)])].map(({title,lines})=>({title,lines}))}}
 $('tv').onclick=()=>save(new Blob([JSON.stringify(bundle())],{type:'application/json'}),'commissioner.json');
-$('png').onclick=()=>art.toBlob(b=>save(b,'SundayRoom-'+$('kind').selectedIndex+'-'+$('week').value+'.png'));
+$('png').onclick=()=>art.toBlob(b=>save(b,$('kind').selectedIndex===5?'Guillotine-W'+$('start').value+'-to-'+$('end').value+'.png':'SundayRoom-'+$('kind').selectedIndex+'-'+$('week').value+'.png'));
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('out').textContent);$('status').textContent='Recap copied.'}catch{$('out').parentNode.open=true;getSelection().selectAllChildren($('out'));$('status').textContent='Text selected. Press Ctrl+C.'}}
 document.addEventListener('input',render);render()
 </script></html>
