@@ -37,6 +37,8 @@ def parse_badging(output: str) -> dict:
     package_match = re.search(r"^package: name='([^']+)'[^\n]*versionName='([^']+)'", output, re.MULTILINE)
     return {
         "package": package_match.group(1) if package_match else None,
+        "label": re.search(r"^application: label='([^']*)'", output, re.MULTILINE).group(1)
+        if re.search(r"^application: label='([^']*)'", output, re.MULTILINE) else None,
         "version_name": package_match.group(2) if package_match else None,
         "leanback": "uses-feature: name='android.software.leanback'" in output,
         "touchscreen_optional": "uses-feature-not-required: name='android.hardware.touchscreen'" in output,
@@ -46,11 +48,15 @@ def parse_badging(output: str) -> dict:
     }
 
 
-def artifact_checks(output: str) -> list[dict]:
+def artifact_checks(output: str, beta: bool = False) -> list[dict]:
     parsed = parse_badging(output)
+    expected_id = "com.sundayroom.app.tv.beta" if beta else "com.sundayroom.app.tv"
+    expected_suffix = "-tv-beta" if beta else "-tv"
+    expected_label = "Sunday Room Beta" if beta else "Sunday Room"
     return [
-        _check("android_tv_application_id", parsed["package"] == "com.sundayroom.app.tv"),
-        _check("android_tv_version_suffix", isinstance(parsed["version_name"], str) and parsed["version_name"].endswith("-tv")),
+        _check("android_tv_application_id", parsed["package"] == expected_id),
+        _check("android_tv_version_suffix", isinstance(parsed["version_name"], str) and parsed["version_name"].endswith(expected_suffix)),
+        _check("android_tv_application_label", parsed["label"] == expected_label),
         _check("android_tv_leanback_feature", parsed["leanback"]),
         _check("android_tv_touchscreen_feature", parsed["touchscreen_optional"]),
         _check("android_tv_launcher", parsed["launchable"] and parsed["leanback_launchable"]),
@@ -95,7 +101,7 @@ def find_aapt2(explicit: str | None = None) -> Path | None:
     return None
 
 
-def apk_checks(apk: Path, aapt2: Path | None) -> list[dict]:
+def apk_checks(apk: Path, aapt2: Path | None, beta: bool = False) -> list[dict]:
     if not apk.is_file():
         return [_check("android_tv_apk_exists", False)]
     if aapt2 is None:
@@ -112,13 +118,13 @@ def apk_checks(apk: Path, aapt2: Path | None) -> list[dict]:
         return [_check("android_tv_apk_inspectable", False)]
     if result.returncode != 0:
         return [_check("android_tv_apk_inspectable", False)]
-    return artifact_checks(result.stdout)
+    return artifact_checks(result.stdout, beta)
 
 
-def run_contract(root: Path = ROOT, apk: Path | None = None, aapt2: str | None = None) -> dict:
+def run_contract(root: Path = ROOT, apk: Path | None = None, aapt2: str | None = None, beta: bool = False) -> dict:
     checks = source_checks(root)
     if apk is not None:
-        checks.extend(apk_checks(apk, find_aapt2(aapt2)))
+        checks.extend(apk_checks(apk, find_aapt2(aapt2), beta))
     return {
         "ok": all(item["ok"] for item in checks),
         "checks": checks,
@@ -131,9 +137,10 @@ def main() -> int:
     parser.add_argument("--repo", type=Path, default=ROOT)
     parser.add_argument("--apk", type=Path)
     parser.add_argument("--aapt2")
+    parser.add_argument("--beta", action="store_true", help="Validate an isolated TV beta APK")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
-    report = run_contract(args.repo, args.apk, args.aapt2)
+    report = run_contract(args.repo, args.apk, args.aapt2, args.beta)
     print(json.dumps(report, separators=(",", ":") if args.json else None, sort_keys=True))
     return 0 if report["ok"] else 1
 

@@ -25,6 +25,13 @@ android {
             isDebuggable = true
             matchingFallbacks += listOf("debug")
         }
+        // Side-by-side TV testing when the original package signing key is unavailable.
+        create("androidTvBeta") {
+            initWith(getByName("androidTv"))
+            applicationIdSuffix = ".tv.beta"
+            versionNameSuffix = "-tv-beta"
+            resValue("string", "app_name", "Sunday Room Beta")
+        }
         create("mobile") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".mobile"
@@ -40,6 +47,8 @@ android {
             )
         }
     }
+
+    sourceSets.getByName("androidTvBeta").manifest.srcFile("src/androidTv/AndroidManifest.xml")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -24,6 +24,16 @@ class AndroidTvContractTests(unittest.TestCase):
         self.assertEqual("com.sundayroom.app.tv", parse_badging(GOOD_BADGING)["package"])
         self.assertTrue(all(check["ok"] for check in artifact_checks(GOOD_BADGING)))
 
+    def test_beta_requires_separate_identity_and_visible_label(self):
+        beta = (
+            GOOD_BADGING.replace("com.sundayroom.app.tv", "com.sundayroom.app.tv.beta")
+            .replace("0.1.0-tv", "0.1.0-tv-beta")
+            .replace("label='Sunday Room'", "label='Sunday Room Beta'")
+        )
+        self.assertTrue(all(check["ok"] for check in artifact_checks(beta, beta=True)))
+        self.assertFalse(all(check["ok"] for check in artifact_checks(beta)))
+        self.assertFalse(all(check["ok"] for check in artifact_checks(GOOD_BADGING, beta=True)))
+
     def test_badging_contract_rejects_non_tv_package(self):
         checks = artifact_checks(GOOD_BADGING.replace("com.sundayroom.app.tv", "com.sundayroom.app"))
         self.assertFalse(next(check["ok"] for check in checks if check["name"] == "android_tv_application_id"))

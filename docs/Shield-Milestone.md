@@ -169,3 +169,16 @@ to switch channels, then Select to tune; verify focus and preview on return
 from Game Day. In both libraries, test search, category, pagination, title
 details, playback and Back to the same title. Verify the watched label,
 progress bar, and team-theme focus contrast, and repeat on a narrow phone.
+
+### Parallel Shield beta installation
+
+If a previously installed TV build uses a different signing key, Android
+rejects an in-place update. Never uninstall it to bypass that safeguard.
+Build a parallel app using `./gradlew.bat :app:assembleAndroidTvBeta`; its
+package is `com.sundayroom.app.tv.beta`, labeled **Sunday Room Beta**. The
+usual TV package remains `com.sundayroom.app.tv`. Both can be installed
+without changing each other's private data. Beta starts with its own
+preferences, provider connections and watch history. Use sample fixtures
+first; stop playback in the other version before connecting to a provider
+with a connection limit. To update either app in place, retain the same
+signing key for subsequent builds; never commit private signing keys.
