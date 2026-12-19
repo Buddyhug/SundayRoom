@@ -295,3 +295,13 @@ saved size keys, corner placement and caption reserve are unchanged.
 Select Island → Size → Mini / Compact / Expanded. Test all sizes and
 corners, source labels, focus, restart persistence, and no change in
 prepare/media-item counts when choosing a size.
+
+### Commissioner board navigation
+
+The user reported that Mini Island looks good on the physical Shield. The
+commissioner screen now has a board chooser alongside previous/next controls.
+Offline board exports include the selected guillotine range and valid Week 3
+and Week 4 starts. Tied low scores pause eliminations; a champion is labeled
+as champion, never chopped. Shield transfer requires an explicit package when
+multiple SundayRoom installations are present. Existing exported JSON files
+must be regenerated to pick up the corrected labels and extra start options.

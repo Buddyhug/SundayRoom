@@ -11,8 +11,9 @@ BOARD = json.dumps({"pages": [{"title": "Fixture", "lines": ["A", "B"]}]}).encod
 
 
 class TransferTest(unittest.TestCase):
-    def fake(self, tv=True, device_list=b"List of devices attached\nfixture\tdevice\n", model=b"SHIELD Android TV", failed=False):
+    def fake(self, tv=True, device_list=b"List of devices attached\nfixture\tdevice\n", model=b"SHIELD Android TV", failed=False, packages=None):
         calls = []
+        installed = packages if packages is not None else [install.PACKAGES[0] if tv else install.PACKAGES[-1]]
         def run(args, data=None):
             calls.append((args, data))
             if args == ["devices"]:
@@ -20,7 +21,7 @@ class TransferTest(unittest.TestCase):
             elif args[-1] == "ro.product.model":
                 out = model
             elif "pm" in args:
-                out = b"package:/fixture/base.apk" if tv or args[-1] == install.PACKAGES[1] else b""
+                out = b"package:/fixture/base.apk" if args[-1] in installed else b""
             else:
                 return SimpleNamespace(returncode=1 if failed else 0, stdout=b"")
             return SimpleNamespace(returncode=0, stdout=out)
@@ -38,7 +39,15 @@ class TransferTest(unittest.TestCase):
 
     def test_fallback_to_existing_debug(self):
         _, run = self.fake(tv=False)
-        self.assertEqual(install.PACKAGES[1], install.transfer(run, BOARD))
+        self.assertEqual(install.PACKAGES[-1], install.transfer(run, BOARD))
+
+    def test_multiple_installed_requires_explicit_target_and_preview_supported(self):
+        calls, run = self.fake(packages=install.PACKAGES)
+        with self.assertRaises(OSError):
+            install.transfer(run, BOARD)
+        self.assertTrue(all(data is None for _, data in calls))
+        self.assertEqual("com.sundayroom.app.tv.preview", install.transfer(run, BOARD, package="com.sundayroom.app.tv.preview"))
+        self.assertIn("com.sundayroom.app.tv.preview", calls[-1][0][-1])
 
     def test_reject_other_device_and_multiple_without_selection(self):
         for kwargs in ({"model": b"Phone"}, {"device_list": b"one device\ntwo device\n"}):

@@ -224,3 +224,7 @@ FAN-04 partial checkpoint: the manually imported Yahoo source now produces
 a temporary score-change banner in eligible modes from a newer same-matchup
 snapshot. Native automatic refresh and approved event-level attribution
 remain unaccepted; a score difference is not interpreted as a touchdown.
+
+Commissioner checkpoint: direct Shield board selection, corrected guillotine
+champion labels, and Week 3/4 export variants are implemented locally.
+Refresh and publication remain manual; tied eliminations pause for review.

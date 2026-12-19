@@ -31,10 +31,12 @@ use a smaller snapshot if necessary. No automatic publishing or live refresh.
 ### Update an already installed Shield board (no APK required)
 
 Run `python tools/commissioner/install_board.py commissioner.json`
-from a PC with ADB connected to your Shield. The helper chooses the TV
-package first, checks the model and board bounds, and streams the new JSON
-to private app storage. It refuses ambiguous device selection; use
-`--serial` or `--adb` if needed. This requires a debuggable SundayRoom build
+from a PC with ADB connected to your Shield. The helper checks the model and board bounds, and streams the new JSON
+to private app storage. It refuses ambiguous device or package selection; use
+`--serial` or `--adb` if needed, and `--package com.sundayroom.app.tv.preview`
+when multiple SundayRoom packages are installed. This requires a debuggable SundayRoom build
 which already contains the Commissioner screen. It does not install or
 uninstall an app, start playback, or expose the board on shared device
 storage. Close and reopen the Commissioner screen to see the update.
+
+TV exports include the selected guillotine window plus valid week 3 and week 4 start options. The board chooser on Shield opens any imported page directly. Scores are snapshots, and tied eliminations require commissioner review.

@@ -3238,8 +3238,18 @@ class MainActivity : Activity() {
         }
         val dialog = AlertDialog.Builder(this).setView(panel).create()
         if (pages.size > 1) {
-            actions.addView(button("Previous") { render(page - 1) })
-            actions.addView(button("Next") { render(page + 1) })
+            actions.addView(button("Choose board") {
+                AlertDialog.Builder(this)
+                    .setTitle("Choose commissioner board")
+                    .setSingleChoiceItems(pages.map { it.title }.toTypedArray(), page) { chooser, selected ->
+                        chooser.dismiss()
+                        render(selected)
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }, LinearLayout.LayoutParams(0, dp(52), 1f))
+            actions.addView(button("Previous") { render(page - 1) }, LinearLayout.LayoutParams(0, dp(52), 1f))
+            actions.addView(button("Next") { render(page + 1) }, LinearLayout.LayoutParams(0, dp(52), 1f))
         }
         actions.addView(button("Import board") {
             try {
@@ -3249,8 +3259,8 @@ class MainActivity : Activity() {
                 pendingImport = null
                 toast("No file picker. Use the Windows installer to load boards.")
             }
-        })
-        actions.addView(button("Close") { dialog.dismiss() })
+        }, LinearLayout.LayoutParams(0, dp(52), 1f))
+        actions.addView(button("Close") { dialog.dismiss() }, LinearLayout.LayoutParams(0, dp(52), 1f))
         panel.addView(heading)
         panel.addView(actions)
         panel.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))

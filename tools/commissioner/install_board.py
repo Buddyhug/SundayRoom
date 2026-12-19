@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-PACKAGES = ("com.sundayroom.app.tv", "com.sundayroom.app")
+PACKAGES = ("com.sundayroom.app.tv.preview", "com.sundayroom.app.tv.beta", "com.sundayroom.app.tv", "com.sundayroom.app")
 LIMIT = 128 * 1024
 
 
@@ -57,14 +57,16 @@ def transfer(run, blob, serial=None, package=None):
     if package is not None and package not in PACKAGES:
         raise ValueError("Unsupported Android package")
     candidates = (package,) if package else PACKAGES
-    selected = None
+    installed = []
     for candidate in candidates:
         result = device(["shell", "pm", "path", candidate])
         if not result.returncode and result.stdout.startswith(b"package:"):
-            selected = candidate
-            break
-    if not selected:
+            installed.append(candidate)
+    if not installed:
         raise OSError("No SundayRoom TV or debug package is installed")
+    if len(installed) > 1:
+        raise OSError("Multiple SundayRoom packages are installed; choose explicitly with --package")
+    selected = installed[0]
     # Stage inside private app storage. Check exact size on device before
     # renaming, so interrupted input cannot overwrite the existing board.
     script = ("umask 077; mkdir -p files && "
@@ -94,7 +96,7 @@ def main():
             return subprocess.run([args.adb, *command], input=data, capture_output=True, timeout=30)
         selected = transfer(run, blob, args.serial, args.package)
     except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
-        print("Board not transferred. Check valid JSON, authorized Shield, matching debug package and ADB.", file=sys.stderr)
+        print("Board not transferred. Check the JSON, authorized Shield and ADB; if multiple packages exist, specify --package com.sundayroom.app.tv.preview (or the exact target).", file=sys.stderr)
         return 1
     print(f"Saved board to {selected}. Open Game Day > Commissioner boards.")
     return 0

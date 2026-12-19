@@ -153,3 +153,7 @@ persistence. Next fantasy presentation slice: transient observed-total
 changes, persisted alert preferences, and Cinema opt-in. Test independent
 of the authorized play-event feed; actual play streaming still requires
 the existing external acceptance gates.
+
+Commissioner usability: navigate snapshot pages directly on Shield and
+export configurable guillotine results with Week 3 and Week 4 alternatives.
+The commissioner must regenerate and import a board to update its data.

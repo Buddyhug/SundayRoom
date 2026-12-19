@@ -136,3 +136,9 @@ Confirm three-character team labels, both scores, a readable provenance
 label, corner move, restart persistence, and a direct size chooser.
 Confirm the existing media item keeps playing; inspect the playback
 timeline before/after if focus or timing regresses.
+
+For the debuggable preview, the commissioner transfer helper supports
+`--package com.sundayroom.app.tv.preview`; it requires explicit selection
+when several SundayRoom packages are installed. Validate board chooser focus
+and playback continuity on physical Shield. Regenerate older exports to
+replace their previously incorrect champion labels.

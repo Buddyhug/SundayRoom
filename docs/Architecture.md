@@ -161,3 +161,7 @@ Mini Island is a presentation-only third size in the existing persisted
 `FantasyIslandSettings` model. Short team/source labels retain distinct
 data provenance and full accessible names. The new key does not change
 existing saved Compact or Expanded keys, player slots, or data sources.
+
+Commissioner boards remain offline, manually imported snapshots. The TV
+chooser selects an existing page; calculations stay in the commissioner
+builder. Multiple app installations require an explicit transfer target.

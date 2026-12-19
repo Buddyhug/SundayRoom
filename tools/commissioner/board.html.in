@@ -59,7 +59,7 @@ function pool(start,through){
   for(const id of alive)rows.push(['IN',name(id),'Surviving'])
  }
  const title='Guillotine  /  W'+start+(last>start?'–'+last:'')+(paused?' · Review needed':'');
- return {title,rows,lines:rows.map(([a,b,c])=>(a.startsWith('W')&&!c.startsWith('Tie')&&c!=='Pending'?a+' chopped':a)+'   '+b+'   ·   '+c)}
+ return {title,rows,lines:rows.map(([a,b,c])=>(/^W[0-9]+$/.test(a)&&!c.startsWith('Tie')&&c!=='Pending'?a+' chopped':a)+'   '+b+'   ·   '+c)}
 }
 function power(){
  const table=teams.map(([id,n])=>{
@@ -161,7 +161,14 @@ function save(blob,file){let a=document.createElement('a');a.href=URL.createObje
 function bundle(){
  const k=$('kind').selectedIndex;
  const pages=(k===7&&!$('allowLedger').checked)?[]:[current];
- if(k!==5)pages.push(board(5,lastWeek));
+ const selectedStart=+$('start').value,selectedEnd=+$('end').value;
+ const poolKeys=new Set(k===5?[selectedStart+':'+selectedEnd]:[]);
+ for(const [start,end] of [[selectedStart,selectedEnd],[3,lastWeek],[4,lastWeek]]){
+  const key=start+':'+end;
+  if(start>=1&&start<=end&&end<=lastWeek&&!poolKeys.has(key)){
+   pages.push(pool(start,end));poolKeys.add(key);
+  }
+ }
  for(const mode of [1,6,8,3,4])if(mode!==k)pages.push(board(mode,lastWeek));
  for(let w=lastWeek;w>0;w--)for(const mode of [0,2]){
   if(k!==mode||+$('week').value!==w)pages.push(board(mode,w));
