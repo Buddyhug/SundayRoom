@@ -1614,10 +1614,11 @@ class MainActivity : Activity() {
                 .show()
             return
         }
-        val conflicts = RecordingPlanner.conflicts(requests)
+        val conflicts = RecordingPlanner.conflicts(requests, limit = 5)
+        val conflictCount = RecordingPlanner.countConflicts(requests)
         val selected = RecordingPlanner.choose(requests, maxTuners = 1)
         val titlesById = requests.associateBy { it.id }
-        val selectedText = selected.take(8).joinToString("\n") { "• ${it.title} · ${it.sourceGroup}" }
+        val selectedText = selected.take(8).joinToString("\n") { "• ${it.title} · ${it.displayGroup}" }
         val conflictText = conflicts.take(5).joinToString("\n") { conflict ->
             val first = titlesById[conflict.requestId]?.title ?: conflict.requestId
             val second = titlesById[conflict.conflictingRequestId]?.title ?: conflict.conflictingRequestId
@@ -1625,7 +1626,7 @@ class MainActivity : Activity() {
         }
         val details = buildString {
             append("${requests.size} guide windows in the next 24 hours.\n")
-            append("One-tuner preview selects ${selected.size} window(s) and finds ${conflicts.size} conflict(s).\n\n")
+            append("Shared one-tuner preview selects ${selected.size} window(s) and finds $conflictCount conflict(s).\n\n")
             append("SELECTED\n")
             append(selectedText)
             if (conflicts.isNotEmpty()) {

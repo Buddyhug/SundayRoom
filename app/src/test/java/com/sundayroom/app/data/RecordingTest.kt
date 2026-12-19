@@ -25,7 +25,7 @@ class RecordingTest {
     }
 
     @Test
-    fun guidePreviewKeepsSameGroupConflictsForTunerPlanning() {
+    fun guidePreviewSharesOneTunerAcrossCategories() {
         val now = 1_700_000_000_000L
         val guide = XmlTvGuide(
             channelNames = emptyMap(),
@@ -36,7 +36,7 @@ class RecordingTest {
         )
         val channels = listOf(
             PlaylistChannel("one", "One", "https://example.test/one", group = "Sports"),
-            PlaylistChannel("two", "Two", "https://example.test/two", group = "Sports")
+            PlaylistChannel("two", "Two", "https://example.test/two", group = "Movies")
         )
 
         val preview = RecordingPlanner.fromGuide(guide, channels, nowMs = now)
@@ -76,4 +76,23 @@ class RecordingTest {
         assertEquals(10_000L, RecordingPlanner.extendEnd(request, 5_000L).endAtMs)
         assertTrue(RecordingPlanner.extendEnd(request, 15_000L).endAtMs > request.endAtMs)
     }
+
+    @Test
+    fun multipleTunersCountActualConcurrentUse() {
+        val first = RecordingRequest("a", "A", "pool", 0, 10, priority = 2)
+        val second = RecordingRequest("b", "B", "pool", 10, 20, priority = 2)
+        val long = RecordingRequest("c", "C", "pool", 0, 20)
+        assertEquals(setOf("a", "b", "c"), RecordingPlanner.choose(listOf(first, second, long), 2).map { it.id }.toSet())
+        assertEquals(2L, RecordingPlanner.countConflicts(listOf(first, second, long)))
+        assertEquals(1, RecordingPlanner.conflicts(listOf(first, second, long), limit = 1).size)
+    }
+
+    @Test
+    fun conflictSummaryIsBoundedForLargeGuides() {
+        val requests = (1..1000).map { RecordingRequest("id$it", "Show", "pool", 0, 10) }
+        assertEquals(499500L, RecordingPlanner.countConflicts(requests))
+        assertEquals(5, RecordingPlanner.conflicts(requests, limit = 5).size)
+        assertEquals(1, RecordingPlanner.choose(requests, 1).size)
+    }
+
 }

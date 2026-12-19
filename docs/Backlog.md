@@ -207,3 +207,9 @@ Phase 3 personal-channel planning now supports cyclic deterministic shuffle
 and bounded time-window guide previews, including late-join offsets. This
 is a portable scheduling slice only; native editing, actual playback and
 history isolation remain pending.
+
+ADV-01 DVR preview now treats all imported categories as a single shared tuner
+pool until verified source inventory is available. The conflict summary counts
+overlaps without allocating all pairs; the one-tuner selection is bounded by
+time-indexed lookups. This is still a read-only guide preview, not recording
+authorization or an estimate of actual provider capacity.
