@@ -142,3 +142,8 @@ For the debuggable preview, the commissioner transfer helper supports
 when several SundayRoom packages are installed. Validate board chooser focus
 and playback continuity on physical Shield. Regenerate older exports to
 replace their previously incorrect champion labels.
+
+Yahoo refresh tests use a simulated monotonic clock and fake outcomes only.
+Do not put Yahoo consumer secrets or tokens into source, APKs or diagnostics.
+Verify public-client PKCE and the Fantasy read permission against the actual
+registered app before implementing a provider login.

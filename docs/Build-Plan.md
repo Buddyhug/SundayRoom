@@ -157,3 +157,8 @@ the existing external acceptance gates.
 Commissioner usability: navigate snapshot pages directly on Shield and
 export configurable guillotine results with Week 3 and Week 4 alternatives.
 The commissioner must regenerate and import a board to update its data.
+
+Yahoo automatic refresh starts with a provider-neutral, single-flight refresh
+coordinator with cancellation generations and bounded retry backoff. The
+component is intentionally not wired to the UI or a live provider; native
+registration and real authorized test data remain required.

@@ -305,3 +305,7 @@ and Week 4 starts. Tied low scores pause eliminations; a champion is labeled
 as champion, never chopped. Shield transfer requires an explicit package when
 multiple SundayRoom installations are present. Existing exported JSON files
 must be regenerated to pick up the corrected labels and extra start options.
+
+Yahoo auto-refresh preparation includes a tested single-flight scheduler with
+session invalidation and backoff. It does not connect to Yahoo or change
+playback; current imported Yahoo scores remain manually refreshed snapshots.

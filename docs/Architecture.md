@@ -165,3 +165,10 @@ existing saved Compact or Expanded keys, player slots, or data sources.
 Commissioner boards remain offline, manually imported snapshots. The TV
 chooser selects an existing page; calculations stay in the commissioner
 builder. Multiple app installations require an explicit transfer target.
+
+The provider-agnostic `FantasyRefreshCoordinator` is a scheduling foundation,
+not a connected Yahoo adapter. It limits requests to one at a time, rejects
+callbacks from replaced/stopped sessions, backs off bounded transient errors,
+and stops on authorization failure. A future transport must integrate it with
+foreground lifecycle, secure authentication, immutable responses and the
+existing source gate before enabling automatic updates.

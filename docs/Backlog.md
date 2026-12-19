@@ -228,3 +228,8 @@ remain unaccepted; a score difference is not interpreted as a touchdown.
 Commissioner checkpoint: direct Shield board selection, corrected guillotine
 champion labels, and Week 3/4 export variants are implemented locally.
 Refresh and publication remain manual; tied eliminations pause for review.
+
+Yahoo refresh foundation: scheduling and stale-response isolation are tested
+in `FantasyRefreshCoordinator`. No network request or automatic refresh is
+wired yet. Yahoo app registration, Fantasy read permission, secure sign-in,
+provider response mapping and physical acceptance remain open.
