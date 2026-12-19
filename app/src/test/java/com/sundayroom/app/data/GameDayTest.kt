@@ -61,7 +61,31 @@ class GameDayTest {
         assertEquals(2, selected.size)
         assertEquals("game-live", selected.first().gameId)
         assertTrue(selected.first().hasAuthorizedFeed)
+        assertEquals("Player Three", selected.first().playerName)
         assertFalse(selected.any { it.gameId == "redzone" })
+    }
+
+    @Test
+    fun aLaterAuthorizedTargetIsNotLostToAnEarlierUnmappedPlayer() {
+        val unknown = FantasyWatchTarget("game", "Game", "Player A", FantasyRecapTeam.MY_TEAM,
+            FantasyGameStatus.LIVE, "Live", priority = 100)
+        val mapped = unknown.copy(playerName = "Player B", authorizedChannelId = "channel", priority = 1)
+        assertEquals(listOf(mapped), FantasyWatchNextSelector.select(listOf(unknown, mapped)))
+        assertTrue(FantasyWatchNextSelector.select(listOf(unknown, mapped), currentGameId = "game").isEmpty())
+    }
+
+    @Test
+    fun watchReasonsDistinguishBothRostersAndBenchPlayers() {
+        val base = FantasyFixtures.currentMatchup
+        val mine = base.myTeam.players.first().copy(gameState = FantasyPlayerGameState(
+            gameId = "mine", status = FantasyGameStatus.LIVE, isActive = false))
+        val theirs = base.opponent.players.first().copy(gameState = FantasyPlayerGameState(
+            gameId = "theirs", status = FantasyGameStatus.LIVE, isActive = true))
+        val targets = FantasyWatchTargetBuilder.fromMatchup(base.copy(
+            myTeam = base.myTeam.copy(players = listOf(mine)),
+            opponent = base.opponent.copy(players = listOf(theirs))))
+        assertTrue(targets.first().reason.startsWith("Your bench"))
+        assertTrue(targets.last().reason.startsWith("Opponent active"))
     }
 
     @Test

@@ -15,6 +15,20 @@ class FantasyInsightsTest {
     }
 
     @Test
+    fun connectedDeficitDistinguishesTieFromLeadAndDoesNotClaimSampleData() {
+        val base = FantasyFixtures.currentMatchup
+        val connected = base.copy(status = FantasyDataStatus.CONNECTED,
+            myTeam = base.myTeam.copy(score = 100.0), opponent = base.opponent.copy(score = 103.25))
+        val need = FantasyInsights.whatDoINeed(connected)
+        assertEquals(3.25, need.pointsNeeded, 0.001)
+        assertTrue(need.summary.contains("3.25 points to tie"))
+        assertTrue(need.summary.contains("more to take the lead"))
+        assertTrue(need.assumptions.first().contains("connected"))
+        assertTrue(FantasyInsights.whatDoINeed(connected.copy(status = FantasyDataStatus.STALE))
+            .assumptions.first().contains("may have changed"))
+    }
+
+    @Test
     fun recapKeepsOnlyPlayersFromTheCurrentMatchup() {
         val matchup = FantasyFixtures.currentMatchup
         val recap = FantasyFixtures.currentRecap.copy(

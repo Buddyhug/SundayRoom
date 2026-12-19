@@ -1,5 +1,7 @@
 package com.sundayroom.app.data
 
+import java.util.Locale
+
 data class FantasyNeed(
     val pointsNeeded: Double,
     val summary: String,
@@ -13,17 +15,21 @@ object FantasyInsights {
         val state = MatchupStateResolver.resolve(matchup.myTeam.score, matchup.opponent.score)
         val pointsNeeded = (-margin).coerceAtLeast(0.0)
         val summary = when (state) {
-            MatchupState.LEADING -> "You are currently leading by ${"%.2f".format(margin)} points."
-            MatchupState.TRAILING -> "You need at least ${"%.2f".format(pointsNeeded)} more points to take the lead."
-            MatchupState.TIED -> "Tied at ${"%.2f".format(matchup.myTeam.score)} points."
+            MatchupState.LEADING -> "You are currently leading by ${"%.2f".format(Locale.US, margin)} points."
+            MatchupState.TRAILING -> "You need ${"%.2f".format(Locale.US, pointsNeeded)} points to tie, and more to take the lead if the opponent score stays unchanged."
+            MatchupState.TIED -> "Tied at ${"%.2f".format(Locale.US, matchup.myTeam.score)} points."
         }
         return FantasyNeed(
             pointsNeeded = pointsNeeded,
             summary = summary,
             assumptions = listOf(
-                "Uses the displayed sample scores.",
-                "Exact receptions, yards, bonuses, and tiebreakers require league data.",
-                "Yahoo/Sleeper approval is required before live scoring is shown."
+                when (matchup.status) {
+                    FantasyDataStatus.SAMPLE -> "Uses the displayed sample scores."
+                    FantasyDataStatus.CONNECTED -> "Uses connected matchup totals, not a live play feed."
+                    FantasyDataStatus.STALE -> "Uses the last available matchup totals; scores may have changed."
+                },
+                "Exact receptions, yards, bonuses, and tiebreakers require league scoring rules.",
+                "This is the current score gap, not a win probability or final outcome."
             ),
             state = state
         )

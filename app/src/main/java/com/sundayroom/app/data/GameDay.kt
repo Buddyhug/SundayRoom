@@ -63,14 +63,14 @@ object FantasyWatchNextSelector {
         limit: Int = 3
     ): List<FantasyWatchTarget> = targets
         .asSequence()
-        .filter { it.gameId != currentGameId }
-        .distinctBy { it.gameId }
+        .filter { it.gameId.isNotBlank() && it.gameId != currentGameId }
         .sortedWith(
             compareByDescending<FantasyWatchTarget> { it.hasAuthorizedFeed }
                 .thenByDescending { statusRank(it.gameStatus) }
                 .thenByDescending { it.priority }
                 .thenBy { it.title }
         )
+        .distinctBy { it.gameId }
         .take(limit.coerceAtLeast(0))
         .toList()
 
@@ -90,7 +90,7 @@ object FantasyWatchTargetBuilder {
         ).flatMap { (team, players) ->
             players.mapNotNull { player ->
                 val state = player.gameState
-                val gameId = state.gameId ?: return@mapNotNull null
+                val gameId = state.gameId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 FantasyWatchTarget(
                     gameId = gameId,
                     title = player.matchup,
@@ -99,8 +99,10 @@ object FantasyWatchTargetBuilder {
                     gameStatus = state.status,
                     reason = when {
                         state.isOnScreen -> "On screen now"
-                        state.status == FantasyGameStatus.LIVE && state.isActive -> "Your active player is live"
-                        state.status == FantasyGameStatus.LIVE -> "Opponent game is live"
+                        state.status == FantasyGameStatus.LIVE && state.isActive ->
+                            if (team == FantasyRecapTeam.MY_TEAM) "Your active player is live" else "Opponent active player is live"
+                        state.status == FantasyGameStatus.LIVE ->
+                            if (team == FantasyRecapTeam.MY_TEAM) "Your bench player's game is live" else "Opponent bench player's game is live"
                         state.status == FantasyGameStatus.UPCOMING -> "Upcoming player game"
                         state.status == FantasyGameStatus.FINAL -> "Player game finished"
                         else -> "Player game status unavailable"
