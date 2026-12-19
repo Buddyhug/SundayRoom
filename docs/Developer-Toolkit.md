@@ -163,3 +163,8 @@ Enter the public Client ID locally; never log the browser URL, callback, code,
 verifier, responses or tokens. The process-only session is discarded at
 activity destruction or explicit sign-out. A missing browser or a process death
 requires starting over. Test on an actual Shield before claiming compatibility.
+
+On the Yahoo preview use Enter Yahoo Client ID to open the remote-friendly
+entry dialog, then save and select Test Yahoo sign-in. Verify the dialog,
+keyboard visibility, cancellation and focus on hardware; no client identifier
+or token is included in app resources or diagnostic output.

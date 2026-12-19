@@ -382,7 +382,7 @@ class MainActivity : Activity() {
     private lateinit var sleeperRosterInput: EditText
     private lateinit var fantasyConnectButton: Button
     private lateinit var fantasyStatusLabel: TextView
-    private lateinit var yahooClientInput: EditText
+    private var yahooClientId: String? = null
     private lateinit var yahooAuthStatus: TextView
     private var yahooAuthMessage = "Not signed in"
     private var yahooAttempt: YahooAuthorizationAttempt? = null
@@ -1674,8 +1674,7 @@ class MainActivity : Activity() {
         fantasyPanel.addView(button("Import Yahoo matchup snapshot") { launchImport(ImportType.YAHOO_SNAPSHOT) }, LinearLayout.LayoutParams(-1, dp(54)))
         fantasyPanel.addView(label("Import Yahoo scores from a private JSON export. Manual updates only; automatic refresh requires approved Yahoo authorization.", 13f, mutedColor, false))
         if (applicationContext.packageName == "com.sundayroom.app.tv.preview") {
-            yahooClientInput = inputField("Yahoo Client ID / Consumer Key").apply { isSaveEnabled = false }
-            fantasyPanel.addView(yahooClientInput, LinearLayout.LayoutParams(-1, dp(56)))
+            fantasyPanel.addView(button("Enter Yahoo Client ID") { showYahooClientIdDialog() }, LinearLayout.LayoutParams(-1, dp(54)))
             fantasyPanel.addView(button("Test Yahoo sign-in") { startYahooSignIn() }, LinearLayout.LayoutParams(-1, dp(54)))
             fantasyPanel.addView(button("Clear Yahoo sign-in") { clearYahooSignIn() }, LinearLayout.LayoutParams(-1, dp(54)))
             yahooAuthStatus = label(yahooAuthMessage, 13f, mutedColor, false)
@@ -5516,12 +5515,42 @@ class MainActivity : Activity() {
         yahooAttempt = null
         yahooPendingClientId = null
         yahooSession = null
-        if (::yahooClientInput.isInitialized) yahooClientInput.text.clear()
+        yahooClientId = null
         setYahooAuthMessage("Not signed in")
     }
 
+    private fun showYahooClientIdDialog() {
+        val input = inputField("Yahoo Client ID / Consumer Key").apply {
+            isSaveEnabled = false
+            setText(yahooClientId.orEmpty())
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Yahoo Client ID")
+            .setMessage("Enter the public Client ID or Consumer Key, not the App ID or Client Secret.")
+            .setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                yahooClientId = input.text.toString().trim().takeIf { it.isNotEmpty() }
+                setYahooAuthMessage(if (yahooClientId == null) "Enter a Yahoo Client ID" else "Client ID ready · select Test Yahoo sign-in")
+            }
+            .create()
+        dialog.setOnShowListener {
+            input.requestFocus()
+            input.postDelayed({
+                if (dialog.isShowing && input.hasFocus()) {
+                    val keyboard = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                    keyboard?.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                }
+            }, 250L)
+        }
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dialog.show()
+    }
+
     private fun startYahooSignIn() {
-        val client = yahooClientInput.text.toString().trim()
+        val client = yahooClientId.orEmpty()
         val attempt = runCatching { YahooAuthorizationAttempt.create(client, SystemClock.elapsedRealtime()) }.getOrNull()
         if (attempt == null) {
             setYahooAuthMessage("Enter a valid Yahoo Client ID")

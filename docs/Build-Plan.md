@@ -176,3 +176,6 @@ Preview-only Yahoo sign-in opens an external browser and validates a single-use
 callback before a public-client exchange. It does not persist tokens or connect
 the fantasy feed. Real-account acceptance and authorized API mapping remain
 open before implementing automatic Yahoo refresh.
+
+Yahoo preview hardware testing must include entering the Client ID using the
+Shield remote, completing a browser handoff and observing callback status.

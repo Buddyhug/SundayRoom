@@ -192,3 +192,7 @@ callbacks are not logged or retained in the activity intent. Sign-out, activity
 destruction and process death clear the session; no provider token is saved.
 It does not fetch Yahoo fantasy data. Real provider compatibility, browser
 availability, deep-link handling, and platform security remain to be tested.
+
+Yahoo preview Client ID entry is mediated by a focusable TV button and a
+dialog, with the entered public ID held in memory only. This does not alter
+provider authentication or player lifecycle.

@@ -324,3 +324,9 @@ preview-only custom-scheme callback and in-memory token exchange. It is not a
 Yahoo fantasy data connection, does not refresh scores, and must be verified
 with Yahoo and a Shield browser. The sign-in session is not stored and does not
 survive process death. Existing playback and imported snapshots remain separate.
+
+DT reported that the Yahoo Client ID field could not be selected on the
+Shield. The preview now uses a focusable Enter Yahoo Client ID button and a
+separate dialog that requests keyboard focus. The ID stays only in memory and
+is cleared on sign-out or activity destruction. Physical D-pad focus and
+keyboard behavior still require verification on that Shield.

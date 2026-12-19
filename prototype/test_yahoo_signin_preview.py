@@ -19,6 +19,15 @@ class YahooSignInPreviewTest(unittest.TestCase):
         self.assertEqual('/yahoo',data.get(ANDROID+'path'))
         self.assertNotIn('com.sundayroom.app.tv.preview://oauth/yahoo', (ROOT / 'app/src/main/AndroidManifest.xml').read_text())
 
+    def test_tv_client_entry_is_explicit_and_session_only(self):
+        self.assertIn('button("Enter Yahoo Client ID") { showYahooClientIdDialog() }', SOURCE)
+        dialog = function('showYahooClientIdDialog')
+        self.assertIn('input.requestFocus()', dialog)
+        self.assertIn('showSoftInput(input', dialog)
+        self.assertIn('isSaveEnabled = false', dialog)
+        self.assertIn('yahooClientId = null', function('clearYahooSignIn'))
+        self.assertNotIn('saveLocalPreference(', dialog)
+
     def test_callback_clears_intent_and_never_controls_playback(self):
         callback=function('handleYahooCallback')
         self.assertIn('intent.data = null', callback)

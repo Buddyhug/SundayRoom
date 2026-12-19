@@ -247,3 +247,6 @@ Yahoo sign-in is now an experimental session-only Shield preview flow. It
 has not been tested with Yahoo or on a physical Shield; it does not fetch
 matchups or automatically refresh. Current project instructions prohibit token
 persistence, so sign-in must be repeated after process death.
+
+The reported Yahoo Client ID selection issue has a preview dialog fix;
+physical Shield keyboard/focus acceptance remains pending.
