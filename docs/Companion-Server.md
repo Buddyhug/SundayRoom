@@ -83,3 +83,7 @@ Pairing is intended for a trusted home LAN. The current local service uses HTTP 
 The local companion now retains up to 20 sanitized catalog revisions and supports room-token restore with optimistic concurrency. Playlist Studio covers the local catalog-refresh and device-revocation flows; its device list never returns one-time tokens. The private-export slice now supports scoped catalog JSON plus validated M3U/XMLTV payloads: all exports accept 1-hour-to-7-day lifetimes, return a bearer token once, store only its hash, support room-token revocation, and retain bounded create/access/revoke/deny/expire/unavailable audit events. M3U/XMLTV bytes are memory-only and are unavailable after a companion restart; this local alpha is not a hosted account or Internet-facing export service.
 
 The browser-local M3U export rejects URLs with URL userinfo or common authentication query keys and reports skipped rows. This is a safety filter, not private-export revocation; downloaded files remain outside the companion's control.
+
+### Filtered guide exports
+
+When a playlist is loaded, XMLTV downloads and private guide exports use the current visible, unhidden mappings. Filters apply at export time. Guide-only sessions retain all channels. A missing match produces no file. The first visible row wins when names share a guide ID. Common signed links and provider login paths are filtered from logos and export URLs. Review files before sharing because arbitrary provider-specific path secrets cannot be recognized reliably.

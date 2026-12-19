@@ -15,7 +15,7 @@ import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlsplit, unquote
 from xml.etree import ElementTree
 
 from SyncService import SyncServiceError, SyncStore, sync_state_path
@@ -55,7 +55,8 @@ MAX_BACKUP_ENVELOPE_BYTES = (512 * 1024 + 16) * 2
 MAX_BACKUP_BODY_BYTES = MAX_BACKUP_ENVELOPE_BYTES + 4 * 1024
 EXPORT_URL_KEYS = {
     'username', 'password', 'user', 'pass', 'token', 'auth', 'apikey',
-    'api_key', 'access_token', 'refresh_token',
+    'api_key', 'access_token', 'refresh_token', 'signature', 'sig', 'key',
+    'x-amz-signature', 'x-goog-signature', 'authorization',
 }
 events = deque(maxlen=500)
 lock = threading.Lock()
@@ -195,7 +196,11 @@ def validate_metadata_url(value):
     parsed = urlsplit(value)
     if parsed.scheme.lower() not in {'http', 'https'} or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError()
-    return value
+    # Drop legacy signed logos without invalidating unrelated saved household data.
+    try:
+        return validate_export_url(value)
+    except ValueError:
+        return None
 
 
 def validate_catalog_channel(item):
@@ -573,8 +578,10 @@ def validate_export_url(value):
     for key in parse_qs(parsed.query, keep_blank_values=True):
         if key.lower() in EXPORT_URL_KEYS:
             raise ValueError()
-    path_segments = [segment for segment in parsed.path.split('/') if segment]
-    if len(path_segments) >= 4 and path_segments[0].lower() in {'live', 'movie', 'series'}:
+    if parsed.fragment or any(c in value for c in '\r\n\t'):
+        raise ValueError()
+    path_segments = [segment for segment in unquote(parsed.path).split('/') if segment]
+    if any(segment.lower() in {'live', 'movie', 'series'} for segment in path_segments[:-3]):
         raise ValueError()
     return value
 
@@ -612,6 +619,10 @@ def validate_private_xmltv(content):
         raise ValueError()
     if root.tag != 'tv':
         raise ValueError()
+    for node in root.iter():
+        for value in (*node.attrib.values(), node.text or '', node.tail or ''):
+            if value.strip().lower().startswith(('http://', 'https://')):
+                validate_export_url(value)
     for value in re.findall(r'https?://[^\s"\'<>]+', content, re.IGNORECASE):
         validate_export_url(value)
     return content

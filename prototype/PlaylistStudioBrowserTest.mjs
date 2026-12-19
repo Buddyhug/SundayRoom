@@ -221,6 +221,27 @@ async function run() {
     await waitFor(page, "document.querySelector('#rows tr[data-id] .name').value === 'Sunday Room RedZone'");
     check('refresh_reapplies_name_overlay', await page.evaluate("document.querySelector('#rows tr[data-id] .name').value === 'Sunday Room RedZone'"));
 
+    await setValue(page, '#search', 'RedZone', 'input');
+    check('guide_follows_channel_filter', await page.evaluate(`(async () => {
+      const create = URL.createObjectURL;
+      const click = HTMLAnchorElement.prototype.click;
+      let file;
+      try {
+        URL.createObjectURL = blob => { file = blob; return 'blob:fixture'; };
+        HTMLAnchorElement.prototype.click = () => {};
+        document.querySelector('#exportXmltv').click();
+        const doc = new DOMParser().parseFromString(await file.text(), 'application/xml');
+        return doc.querySelectorAll('channel').length === 1 &&
+          doc.querySelector('channel').getAttribute('id') === 'redzone' &&
+          doc.querySelector('display-name').textContent === 'Sunday Room RedZone' &&
+          doc.querySelectorAll('programme').length > 0 &&
+          [...doc.querySelectorAll('programme')].every(p => p.getAttribute('channel') === 'redzone');
+      } finally {
+        URL.createObjectURL = create;
+        HTMLAnchorElement.prototype.click = click;
+      }
+    })()`));
+    await setValue(page, '#search', '', 'input');
     await click(page, '#selectAll');
     await setValue(page, '#bulkGroup', 'Sunday Sports');
     await click(page, '#applyBulkGroup');

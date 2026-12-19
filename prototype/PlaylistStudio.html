@@ -147,7 +147,7 @@
           <p>Exports include only the rows currently visible after filters and overlays.</p>
           <div class="actions">
             <button id="exportM3u" type="button" disabled>Export M3U</button>
-            <button id="exportXmltv" class="secondary" type="button" disabled>Export XMLTV</button>
+            <button id="exportXmltv" class="secondary" type="button" disabled>Export XMLTV</button><small>With a playlist loaded, the guide includes only visible, unhidden channel mappings.</small>
           </div>
           <p class="notice">Private companion exports expire automatically and can be revoked. Catalog metadata is persisted; M3U/XMLTV bytes are held in companion memory only and are discarded on restart.</p>
           <label for="privateExportScope">Private export type</label>
@@ -908,23 +908,17 @@
         if (!response.ok) throw new Error(body.error || `Companion request failed (${response.status})`);
         return body;
       };
-      const safeMetadataUrl = value => {
-        if (!value) return null;
-        try {
-          const parsed = new URL(value);
-          if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return null;
-          return value;
-        } catch (_) { return null; }
-      };
-      const exportSensitiveKeys = new Set(['username', 'password', 'user', 'pass', 'token', 'auth', 'apikey', 'api_key', 'access_token', 'refresh_token']);
+      const safeMetadataUrl = value => safeExportPlaybackUrl(value);
+      const exportSensitiveKeys = new Set(['username', 'password', 'user', 'pass', 'token', 'auth', 'apikey', 'api_key', 'access_token', 'refresh_token', 'signature', 'sig', 'x-amz-signature', 'x-goog-signature', 'key', 'authorization']);
       const safeExportPlaybackUrl = value => {
         if (!value) return null;
         try {
           const parsed = new URL(value);
           if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return null;
           for (const key of parsed.searchParams.keys()) if (exportSensitiveKeys.has(key.toLowerCase())) return null;
-          const pathSegments = parsed.pathname.split('/').filter(Boolean);
-          if (pathSegments.length >= 4 && ['live', 'movie', 'series'].includes(pathSegments[0].toLowerCase())) return null;
+          if (parsed.hash || /[\r\n\t]/.test(value)) return null;
+          const pathSegments = decodeURIComponent(parsed.pathname).split('/').filter(Boolean);
+          if (pathSegments.length >= 4 && pathSegments.slice(0,-3).some(part => ['live', 'movie', 'series'].includes(part.toLowerCase()))) return null;
           return value;
         } catch (_) { return null; }
       };
@@ -941,7 +935,7 @@
             sourceId,
             name: row.original.name,
             group: row.original.group,
-            logoUrl: safeMetadataUrl(row.original.logo),
+            logoUrl: safeMetadataUrl(row.logo || row.original.logo),
             guideChannelId: row.original.tvgId || null,
             language: String(row.language || 'unknown').toUpperCase(),
             hasEnglishSubtitles: row.hasEnglishSubtitles === true,
@@ -1158,7 +1152,7 @@
         } else if (scope === 'GUIDE') {
           content = buildXmltvExport();
           if (!content) {
-            $('privateExportStatus').textContent = 'Load an XMLTV guide before creating a private guide export.';
+            $('privateExportStatus').textContent = 'Load a safe XMLTV guide with matching visible channels.';
             return;
           }
           exportFormat = 'XMLTV';
@@ -1229,7 +1223,7 @@
           if (row.language !== 'unknown') attributes.push(`tvg-language="${row.language}"`);
           if (row.hasEnglishSubtitles) attributes.push('tvg-subtitles="English"');
           const logo = row.logo || row.original.logo;
-          if (logo) attributes.push(`tvg-logo="${logo.replaceAll('"', '')}"`);
+          if (safeMetadataUrl(logo)) attributes.push(`tvg-logo="${logo.replaceAll('"', '')}"`);
           output.push(`#EXTINF:-1 ${attributes.join(' ')},${row.name}`);
           output.push(playbackUrl);
           exported += 1;
@@ -1237,17 +1231,44 @@
         return { text: `${output.join('\n')}\n`, exported, skipped };
       };
       const buildXmltvExport = () => {
-        if (!state.guideText) return '';
-        const document = new DOMParser().parseFromString(state.guideText, 'application/xml');
-        document.querySelectorAll('channel').forEach(channel => {
-          const id = channel.getAttribute('id') || '';
-          const row = state.channels.find(item => item.guideId === id || item.original.tvgId === id);
-          if (row) {
-            const display = channel.querySelector('display-name');
-            if (display) display.textContent = row.name;
+        if (!state.guideText || /<!DOCTYPE|<!ENTITY/i.test(state.guideText)) return '';
+        const doc = new DOMParser().parseFromString(state.guideText, 'application/xml');
+        if (doc.documentElement.nodeName !== 'tv' || doc.querySelector('parsererror')) return '';
+        const selection = new Map();
+        for (const row of visibleRows()) {
+          const id = row.guideId || row.original.tvgId;
+          if (id && !row.hidden && !selection.has(id)) selection.set(id, row.name);
+        }
+        const scoped = state.channels.length > 0;
+        let count = 0;
+        for (const node of Array.from(doc.documentElement.children)) {
+          const channel = node.nodeName === 'channel';
+          const programme = node.nodeName === 'programme';
+          const id = node.getAttribute(channel ? 'id' : 'channel');
+          if ((!channel && !programme) || (scoped && !selection.has(id))) {
+            node.remove();
+            continue;
           }
-        });
-        return new XMLSerializer().serializeToString(document);
+          count++;
+          if (channel && scoped) {
+            let display = node.querySelector('display-name');
+            if (!display) display = node.appendChild(doc.createElement('display-name'));
+            display.textContent = selection.get(id);
+          }
+        }
+        if (!count) return '';
+        for (const node of doc.querySelectorAll('*')) {
+          for (const attr of Array.from(node.attributes)) {
+            if (/^https?:/i.test(attr.value.trim()) && !safeExportPlaybackUrl(attr.value)) {
+              if (node.nodeName === 'icon') node.remove();
+              else node.removeAttribute(attr.name);
+            }
+          }
+          if (node.nodeName === 'url' && !safeExportPlaybackUrl(node.textContent.trim())) node.remove();
+        }
+        const xml = new XMLSerializer().serializeToString(doc.documentElement);
+        const urls = xml.match(/https?:\/\/[^\s"'<>]+/gi) || [];
+        return urls.every(url => safeExportPlaybackUrl(url.replaceAll('&amp;', '&'))) ? xml : '';
       };
       const exportM3u = () => {
         const result = buildM3uExport();
@@ -1260,7 +1281,10 @@
       };
       const exportXmltv = () => {
         const xml = buildXmltvExport();
-        if (!xml) return;
+        if (!xml) {
+          $('status').textContent = 'No matching guide entries or unsafe guide data. Check filters and guide mappings.';
+          return;
+        }
         download('sunday-room-guide.xmltv', xml, 'application/xml');
       };
       $('m3uFile').addEventListener('change', event => { const file = event.target.files[0]; if (file) { lastM3uFile = file; $('refreshM3u').disabled = false; configureScheduledRefresh(); readFile(file, text => { try { applyM3u(text, file.name); } catch (error) { $('status').textContent = error.message; } }); } });
