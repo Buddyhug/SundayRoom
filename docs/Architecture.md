@@ -18,6 +18,7 @@ Local-first repositories and encrypted credential adapters
 Optional sync transport and versioned cloud API
 ```
 
+- **Viewing modes.** The Shield's expanded matchup view, Cinema and Fantasy Island reuse the existing persistent Media3 surface host. Cinema and Island target the same full-screen slot; Island position/size are non-secret per-device preferences, and changing them never prepares or replaces media. The overlay displays the available matchup snapshot with its sample/connected/stale label. Source-backed event notifications and timed spoiler protection remain separate acceptance gates.
 - **Team themes.** Android and tvOS bundle the same palette file from `app/src/main/assets/room-themes.json`. The standalone HTML embeds an identical copy. The stable team ID is local to each client. Android reads the original Boolean theme preference and reuses its existing backup key. Applying a palette repaints the current controls without rebuilding the player hierarchy.
 - **Playback.** A device owns its player, provider connection, buffering policy, and current stream. Cloud never relays television streams in the initial design.
 - **PC companion.** The optional Windows home server can host the phone companion, Playlist Studio, and token-protected playback metadata on the LAN. Its bounded metadata store can persist across restarts, but it does not proxy live streams, receive provider credentials, or become a prerequisite for Shield playback. See `docs/Companion-Server.md` for the local deployment contract.

@@ -88,6 +88,9 @@ import com.sundayroom.app.data.CompanionEndpoint
 import com.sundayroom.app.data.CompanionEndpointParser
 import com.sundayroom.app.data.CompanionPlaybackState
 import com.sundayroom.app.data.FantasyDataSource
+import com.sundayroom.app.data.FantasyIslandSettings
+import com.sundayroom.app.data.IslandCorner
+import com.sundayroom.app.data.IslandSize
 import com.sundayroom.app.data.FantasyDataStatus
 import com.sundayroom.app.data.FantasyMatchup
 import com.sundayroom.app.data.FantasyTeam
@@ -185,7 +188,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 
 class MainActivity : Activity() {
-    private enum class Screen { GAME_DAY, GUIDE, MOVIES, SERIES, SETTINGS, EXPANDED, CINEMA, MEDIA_PLAYER }
+    private enum class Screen { GAME_DAY, GUIDE, MOVIES, SERIES, SETTINGS, EXPANDED, CINEMA, ISLAND, MEDIA_PLAYER }
 
     private val preferences by lazy { getSharedPreferences("sunday_room", Context.MODE_PRIVATE) }
     private val localStateDatabase by lazy { LocalStateDatabase(this) }
@@ -312,6 +315,8 @@ class MainActivity : Activity() {
     private lateinit var settingsScreen: View
     private lateinit var expandedScreen: View
     private lateinit var cinemaScreen: FrameLayout
+    private lateinit var islandOverlay: LinearLayout
+    private var islandSettings = FantasyIslandSettings()
     private lateinit var expandedPlaybackStatus: TextView
     private lateinit var expandedRetryButton: Button
     private lateinit var mediaPlayerScreen: View
@@ -444,6 +449,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         activityDestroyed = false
         activeRoom = roomThemes.resolve(readLocalPreference(LOCAL_THEME, KEY_THEME))
+        islandSettings = FantasyIslandSettings.decode(readLocalPreference(LOCAL_ISLAND_SETTINGS, KEY_ISLAND_SETTINGS))
         window.statusBarColor = backgroundColor
         window.navigationBarColor = backgroundColor
         val encryptedHouseholdSnapshot = runCatching { localHouseholdStore.load() }.getOrNull()
@@ -1145,14 +1151,28 @@ class MainActivity : Activity() {
         listOf(gameScreen, guideScreen, moviesScreen, seriesScreen, settingsScreen, expandedScreen, cinemaScreen, mediaPlayerScreen).forEach { view ->
             content.addView(view, FrameLayout.LayoutParams(-1, -1))
         }
-        playerHost = FrameLayout(this).apply {
-            setBackgroundColor(Color.TRANSPARENT)
-            isFocusable = false
-            isFocusableInTouchMode = false
-            isClickable = false
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            addView(playerView, FrameLayout.LayoutParams(-1, -1))
-            addView(externalSubtitleView, FrameLayout.LayoutParams(-1, -1))
+        if (::playerHost.isInitialized) {
+            (playerHost.parent as? ViewGroup)?.removeView(playerHost)
+        } else {
+            playerHost = FrameLayout(this).apply {
+                setBackgroundColor(Color.TRANSPARENT)
+                isFocusable = false
+                isFocusableInTouchMode = false
+                isClickable = false
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                addView(playerView, FrameLayout.LayoutParams(-1, -1))
+                addView(externalSubtitleView, FrameLayout.LayoutParams(-1, -1))
+                islandOverlay = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+                    isClickable = true
+                    visibility = View.GONE
+                    setOnClickListener { showIslandMenu() }
+                }
+                addView(islandOverlay, FrameLayout.LayoutParams(-2, -2))
+            }
         }
         content.addView(playerHost, FrameLayout.LayoutParams(1, 1))
     }
@@ -2735,13 +2755,15 @@ class MainActivity : Activity() {
         tools.addView(expandedPlaybackStatus, LinearLayout.LayoutParams(0, -2, 1f))
         expandedRetryButton = button("Retry feed") { retryExistingPlayback() }.apply { visibility = View.GONE }
         tools.addView(expandedRetryButton, LinearLayout.LayoutParams(-2, dp(44)))
+        tools.addView(button("Fantasy Island") { showScreen(Screen.ISLAND) }, LinearLayout.LayoutParams(-2, dp(44)))
+        tools.addView(space(6))
         tools.addView(button("Cinema · full screen") { showScreen(Screen.CINEMA) }, LinearLayout.LayoutParams(-2, dp(44)))
         left.addView(tools)
         left.addView(space(6))
         expandedVideoSlot = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         left.addView(expandedVideoSlot, LinearLayout.LayoutParams(-1, 0, 1f))
         left.addView(space(4))
-        left.addView(label("Back to Game Day  ·  Cinema hides the sidebar", 12f, mutedColor, false))
+        left.addView(label("Back to Game Day  ·  Island overlays the broadcast", 12f, mutedColor, false))
         frame.addView(left, LinearLayout.LayoutParams(0, -1, 0.73f))
 
         val sidebarScroll = ScrollView(this)
@@ -2852,8 +2874,11 @@ class MainActivity : Activity() {
         settingsScreen.visibility = if (next == Screen.SETTINGS) View.VISIBLE else View.GONE
         expandedScreen.visibility = if (next == Screen.EXPANDED) View.VISIBLE else View.GONE
         mediaPlayerScreen.visibility = if (next == Screen.MEDIA_PLAYER) View.VISIBLE else View.GONE
-        cinemaScreen.visibility = if (next == Screen.CINEMA) View.VISIBLE else View.GONE
-        nav.visibility = if (next == Screen.EXPANDED || next == Screen.CINEMA || next == Screen.MEDIA_PLAYER) View.GONE else View.VISIBLE
+        val fullBroadcast = next == Screen.CINEMA || next == Screen.ISLAND
+        cinemaScreen.visibility = if (fullBroadcast) View.VISIBLE else View.GONE
+        cinemaScreen.contentDescription = if (next == Screen.ISLAND) "Fantasy Island view" else "Cinema view"
+        islandOverlay.visibility = if (next == Screen.ISLAND) View.VISIBLE else View.GONE
+        nav.visibility = if (next == Screen.EXPANDED || fullBroadcast || next == Screen.MEDIA_PLAYER) View.GONE else View.VISIBLE
         playerView.isFocusable = next == Screen.CINEMA
         playerView.isFocusableInTouchMode = next == Screen.CINEMA
 
@@ -2888,16 +2913,117 @@ class MainActivity : Activity() {
                 attachPlayer(expandedVideoSlot, expanded = true)
                 scheduleExpandedFocus()
             }
-            Screen.CINEMA -> {
-                attachPlayer(cinemaScreen, expanded = true)
+            Screen.CINEMA, Screen.ISLAND -> {
+                // Both modes share the exact same full-screen slot. Switching
+                // between them only changes overlay visibility and focus.
+                attachPlayer(cinemaScreen, expanded = next == Screen.CINEMA)
                 playerView.hideController()
-                playerView.requestFocus()
+                if (next == Screen.ISLAND) {
+                    renderFantasyIsland()
+                    islandOverlay.requestFocus()
+                } else {
+                    playerView.requestFocus()
+                }
             }
             Screen.MEDIA_PLAYER -> {
                 attachPlayer(mediaPlayerSlot, expanded = true)
                 mediaPlayerScreen.post { mediaPlayerScreen.requestFocus() }
             }
         }
+    }
+
+    private fun renderFantasyIsland() {
+        if (!::islandOverlay.isInitialized || screen != Screen.ISLAND) return
+        val matchup = fantasyDataSource.currentMatchup()
+        val expanded = islandSettings.size == IslandSize.EXPANDED
+        val smallScreen = resources.configuration.screenHeightDp < 420
+        val width = minOf(dp(if (expanded) 342 else 272), (resources.displayMetrics.widthPixels * 0.46f).toInt())
+        val corner = islandSettings.corner
+        val bottom = corner == IslandCorner.BOTTOM_LEFT || corner == IslandCorner.BOTTOM_RIGHT
+        val left = corner == IslandCorner.TOP_LEFT || corner == IslandCorner.BOTTOM_LEFT
+        val params = FrameLayout.LayoutParams(width.coerceAtLeast(1), -2,
+            (if (left) Gravity.START else Gravity.END) or (if (bottom) Gravity.BOTTOM else Gravity.TOP))
+        params.setMargins(dp(18), dp(18), dp(18),
+            if (bottom) maxOf(dp(24), (resources.displayMetrics.heightPixels * 0.18f).toInt()) else dp(18))
+        islandOverlay.layoutParams = params
+        islandOverlay.setPadding(dp(12), dp(9), dp(12), dp(9))
+        islandOverlay.background = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), roomPanel(color("#E9111821"), 14, selected = true))
+            addState(intArrayOf(), roomPanel(color("#E9111821"), 14))
+        }
+        islandOverlay.removeAllViews()
+        val status = label(matchup.status.label, 10f, warmColor, true).apply { maxLines = 1 }
+        islandOverlay.addView(status)
+        val scores = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun points(value: Double): String = if (value.isFinite()) scoreLabel(value) else "—"
+        listOf(matchup.myTeam to myTeamColor, matchup.opponent to opponentColor).forEach { (team, ink) ->
+            val teamCell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(3), dp(3), dp(3), dp(3))
+                addView(label(team.name, 12f, textColor, true).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+                addView(label(points(team.score), if (expanded) 25f else 21f, ink, true).apply {
+                    maxLines = 1
+                    if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(13, if (expanded) 25 else 21, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                }, LinearLayout.LayoutParams(-1, dp(32)))
+                if (expanded && matchup.status == FantasyDataStatus.SAMPLE) {
+                    addView(label("Proj. ${points(team.projectedScore)}", 11f, mutedColor, false))
+                }
+            }
+            scores.addView(teamCell, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        islandOverlay.addView(scores)
+        val margin = if (matchup.myTeam.score.isFinite() && matchup.opponent.score.isFinite())
+            matchupMarginLabel(matchup.myTeam.score, matchup.opponent.score) else "Score unavailable"
+        islandOverlay.addView(label(margin, 12f, textColor, true))
+        if (expanded && !smallScreen) {
+            islandOverlay.addView(roster(matchup.myTeam, myTeamColor, limit = 1))
+            islandOverlay.addView(roster(matchup.opponent, opponentColor, limit = 1))
+        }
+        islandOverlay.addView(label("Select · island controls", 10f, mutedColor, false))
+        islandOverlay.contentDescription = "${matchup.status.label}. ${matchup.myTeam.name} ${points(matchup.myTeam.score)}, " +
+            "${matchup.opponent.name} ${points(matchup.opponent.score)}. $margin. Select for island controls."
+    }
+
+    private fun updateIslandSettings(settings: FantasyIslandSettings) {
+        islandSettings = settings
+        saveLocalPreference(LOCAL_ISLAND_SETTINGS, KEY_ISLAND_SETTINGS, settings.encode())
+        renderFantasyIsland()
+        islandOverlay.requestFocus()
+    }
+
+    private fun chooseIslandCorner() {
+        val corners = IslandCorner.entries
+        AlertDialog.Builder(this).setTitle("Move Fantasy Island")
+            .setSingleChoiceItems(corners.map { it.label }.toTypedArray(), corners.indexOf(islandSettings.corner)) { dialog, which ->
+                updateIslandSettings(islandSettings.copy(corner = corners[which]))
+                dialog.dismiss()
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun showIslandMenu() {
+        if (screen != Screen.ISLAND) return
+        val choices = arrayOf(
+            "Move · ${islandSettings.corner.label}",
+            "Size · ${islandSettings.size.label} (change)",
+            "Both rosters",
+            "Open Live Guide",
+            "Audio, captions & stream info",
+            "Cinema · hide Island"
+        )
+        AlertDialog.Builder(this).setTitle("Fantasy Island")
+            .setItems(choices) { _, which ->
+                when (which) {
+                    0 -> chooseIslandCorner()
+                    1 -> updateIslandSettings(islandSettings.copy(size = islandSettings.size.toggle()))
+                    2 -> showFullMatchupRosters()
+                    3 -> openGuide()
+                    4 -> showPlaybackOptions()
+                    5 -> showScreen(Screen.CINEMA)
+                }
+            }.setNegativeButton("Close", null).show()
     }
 
     private fun scheduleExpandedFocus() {
@@ -3237,7 +3363,7 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         when (screen) {
             Screen.EXPANDED -> showScreen(Screen.GAME_DAY)
-            Screen.CINEMA -> showScreen(Screen.EXPANDED)
+            Screen.CINEMA, Screen.ISLAND -> showScreen(Screen.EXPANDED)
             Screen.GUIDE -> showScreen(guideReturnScreen)
             Screen.MOVIES, Screen.SERIES, Screen.SETTINGS -> showScreen(Screen.GAME_DAY)
             Screen.MEDIA_PLAYER -> showScreen(mediaPlayerReturnScreen)
@@ -3246,6 +3372,11 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (screen == Screen.ISLAND && event.action == KeyEvent.ACTION_UP &&
+            (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_INFO)) {
+            showIslandMenu()
+            return true
+        }
         if (screen == Screen.CINEMA) {
             if ((event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) &&
                 !playerView.isControllerFullyVisible) {
@@ -3576,7 +3707,7 @@ class MainActivity : Activity() {
             "Translate loaded captions",
             "Clear loaded subtitles",
             "Retry current feed"
-        )
+        ) + if (screen == Screen.CINEMA) arrayOf("Show Fantasy Island") else emptyArray()
         AlertDialog.Builder(this)
             .setTitle("Playback options · no retune")
             .setMessage("Audio and caption changes apply to the current Media3 player without restarting the stream. Local subtitle files are bounded and used only in memory.")
@@ -3592,6 +3723,7 @@ class MainActivity : Activity() {
                         translateLoadedCaptions()
                     }
                     8 -> retryExistingPlayback()
+                    9 -> if (screen == Screen.CINEMA) showScreen(Screen.ISLAND)
                     7 -> {
                         if (externalCaptionTimeline.hasCues) {
                             clearExternalCaptionCues()
@@ -6048,6 +6180,8 @@ class MainActivity : Activity() {
         private const val LOCAL_FAVORITE_URL_ID = "favorite_url"
         private const val LOCAL_FAVORITE_NAME_ID = "favorite_name"
         private const val LOCAL_FAVORITE_URLS_ID = "favorite_urls"
+        private const val LOCAL_ISLAND_SETTINGS = "fantasy_island_settings"
+        private const val KEY_ISLAND_SETTINGS = "fantasy_island_settings"
         private const val LOCAL_THEME = "theme"
         private const val LOCAL_RESIZE_MODE = "resize_mode"
         private const val LOCAL_EXCLUDE_ADULT = "exclude_adult_channels"

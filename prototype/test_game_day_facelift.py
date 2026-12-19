@@ -23,13 +23,33 @@ class GameDayFaceliftTest(unittest.TestCase):
 
     def test_cinema_changes_only_the_visible_player_slot(self):
         show = function("showScreen")
-        self.assertIn("attachPlayer(cinemaScreen, expanded = true)", show)
-        self.assertIn("cinemaScreen.visibility = if (next == Screen.CINEMA)", show)
+        self.assertIn("attachPlayer(cinemaScreen, expanded = next == Screen.CINEMA)", show)
+        self.assertIn("val fullBroadcast = next == Screen.CINEMA || next == Screen.ISLAND", show)
+        self.assertIn("cinemaScreen.visibility = if (fullBroadcast)", show)
+        self.assertIn("islandOverlay.visibility = if (next == Screen.ISLAND)", show)
         self.assertIn("playerView.hideController()", show)
-        self.assertIn("Screen.CINEMA -> showScreen(Screen.EXPANDED)", SOURCE)
+        self.assertIn("Screen.CINEMA, Screen.ISLAND -> showScreen(Screen.EXPANDED)", SOURCE)
         for op in ("setMediaItem(", "player.prepare(", "player.stop(", "ExoPlayer.Builder("):
             self.assertNotIn(op, show)
             self.assertNotIn(op, function("attachPlayer"))
+
+    def test_island_moves_and_resizes_without_attaching_or_retuning(self):
+        island = function("renderFantasyIsland")
+        self.assertIn("matchup.status.label", island)
+        self.assertIn("islandOverlay.layoutParams = params", island)
+        self.assertIn("IslandCorner.BOTTOM_LEFT", island)
+        self.assertIn("IslandSize.EXPANDED", island)
+        self.assertIn("saveLocalPreference(LOCAL_ISLAND_SETTINGS", function("updateIslandSettings"))
+        self.assertIn("addView(islandOverlay", function("buildUi"))
+        for name in ("renderFantasyIsland", "updateIslandSettings", "chooseIslandCorner", "showIslandMenu"):
+            for op in ("setMediaItem(", "player.prepare(", "player.stop(", "attachPlayer(", "ExoPlayer.Builder("):
+                self.assertNotIn(op, function(name), name)
+
+    def test_fantasy_rebuild_reuses_player_host(self):
+        body = function("buildUi")
+        self.assertIn("if (::playerHost.isInitialized)", body)
+        self.assertIn("(playerHost.parent as? ViewGroup)?.removeView(playerHost)", body)
+        self.assertEqual(1, body.count("addView(playerView,"))
 
     def test_retry_resets_existing_item_without_replacing_media(self):
         retry = function("retryExistingPlayback")
