@@ -100,3 +100,13 @@ The physical remote journey is `py prototype/ShieldJourney.py --adb path/to/adb.
 3. Build Network Simulator before declaring provider recovery reliable.
 4. Build Cloud Sync Tester and Cloud Backup Tester before Supabase or another cloud transport.
 5. Add Automated Regression Tester to GitHub Actions after local and physical Shield flows are deterministic.
+
+### Offline caption experiment · API-04
+
+Run the optional PC utility with a trusted local whisper.cpp executable, a multilingual model and an authorized 16 kHz mono PCM16 WAV of up to 30 minutes. Consent is per run. Use es or nl for the source. Translation targets English. Omit --output for metrics only. An optional short UTF-8 English reference enables word error rate. Neither transcripts nor paths appear in the JSON report. The tool never downloads weights, contacts a translation API, or updates the player.
+
+```sh
+python prototype/LocalCaptions.py --consent --cli ./whisper-cli --model ./ggml-base.bin --audio ./clip.wav --language es --reference ./expected.txt --output ./review.en.srt
+```
+
+Review the SRT before choosing it in playback options. An existing output is never overwritten. A successful command means a structurally valid file was produced. Translation accuracy still requires review. See External-Integration-Acceptance.md for the initial CPU results.
