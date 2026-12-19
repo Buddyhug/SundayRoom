@@ -1,13 +1,16 @@
 <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>SundayRoom • Commissioner</title>
 <style>
 *{box-sizing:border-box}body{background:#070e19;color:#eff5ff;margin:0;font:15px system-ui}header{display:flex;align-items:center;gap:14px;padding:22px 5%;border-bottom:1px solid #273346;letter-spacing:1.5px;font-size:13px}b{color:#c1fa70}header strong{font-size:20px;letter-spacing:-.7px}main{display:grid;grid-template-columns:300px minmax(0,740px);gap:4vw;max-width:1200px;margin:auto;padding:32px 4%}aside{display:flex;gap:11px;flex-direction:column}label,small,p{color:#abc0d9;font-size:14px;line-height:1.55}h2,p{margin:0}button,select,textarea,input{font:inherit;background:#162339;border:1px solid #344760;border-radius:9px;padding:12px;color:inherit;width:100%}button{cursor:pointer;font-weight:650}button:hover,button:focus-visible{border-color:#c1fa70}button:first-of-type{color:#101b13;background:#c1fa70}input[type=checkbox]{width:auto;accent-color:#c1fa70}canvas{width:100%;border-radius:16px;border:1px solid #29384d}section{min-width:0}#options{display:grid;grid-template-columns:1fr 1fr}textarea{resize:vertical}#status{color:#c1fa70}details{padding:10px 0}summary{cursor:pointer}pre{white-space:pre-wrap;font:14px/1.6 system-ui}@media(max-width:760px){main{display:flex;flex-direction:column}aside{gap:7px}header{font-size:10px}header strong{font-size:17px}}
-</style>
+.money{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px}.money input{min-width:0;padding:7px;font-size:13px}#fees{max-height:310px;overflow:auto}#fees label{display:block;margin:8px 0}section{align-self:start;position:sticky;top:12px}</style>
 <header><strong>Sunday<b>Room</b></strong> / COMMISSIONER</header>
-<main><aside><h2>Build a post</h2><p>Yahoo football · 2026<br>Final results through Week 14</p>
-<label>Board<select id="kind"><option>Weekly awards</option><option>Standings</option><option>Matchup results</option><option>Season awards</option><option>Weekly highs & lows</option><option selected>Guillotine</option></select></label>
-<div id="poolSettings"><label>First elimination<select id="start"><option value="3">Week 3</option><option value="4">Week 4</option></select></label>
+<main><aside><h2>Build a post</h2><p id="snapshot"></p>
+<label>Board<select id="kind"><option>Weekly awards</option><option>Standings</option><option>Matchup results</option><option>Season awards</option><option>Weekly highs & lows</option><option selected>Guillotine</option><option>All-play rankings</option><option>Commissioner ledger</option><option>Awards tally</option></select></label>
+<div id="poolSettings"><label>First elimination<select id="start"></select></label>
 <label>Show results through<select id="end"></select></label><small>Only surviving teams count. The lowest score is chopped each week. A tie pauses eliminations for review.</small></div>
 <label id="wk">Scoring week<select id="week"></select></label>
+<p hidden id="powerHint">Each week, compare each score with every other team. Ties count as half a win. Equal totals share a rank.</p>
+<div hidden id="moneyPanel"><p>$5 per billable move. Enter confirmed counts, payments received and prizes owed. Blank payments and prizes count as zero. Entries last until reload. PNG and copied text include your visible ledger; share only when intended.</p>
+<div id="fees"></div><b id="summary"></b><br><label><input type="checkbox" id="allowLedger">Include this ledger on the Shield</label></div>
 <div id="options"></div>
 <label>Headline<input id="league" maxlength=45 value="Fantasy League"></label>
 <label>Commissioner's note<textarea id="note" maxlength=150 rows=2 placeholder="Add a message for the league"></textarea></label>
@@ -15,7 +18,8 @@
 <p>Shield export includes your current post and the full set of boards. This snapshot works offline. Results do not refresh automatically.</p></aside>
 <section><canvas id="art" width="1200" aria-label="Board preview"></canvas><details><summary>View post text</summary><pre id="out"></pre></details></section></main>
 <script>
-const {teams,games}=DATAHERE;
+const {teams,games,year,league:leagueName}=DATAHERE;
+const lastWeek=games.length;
 const $=id=>document.getElementById(id), name=id=>teams.find(t=>t[0]===id)[1],fmt=x=>(x/100).toFixed(2);
 const weeks=games.map((g,w)=>g.map(([a,b,x,y])=>({a,b,x:Math.round(100*x),y:Math.round(100*y),w:w+1})));
 const scores=g=>g.flatMap(({a,b,x,y,w})=>[{id:a,s:x,w},{id:b,s:y,w}]);
@@ -57,17 +61,71 @@ function pool(start,through){
  const title='Guillotine  /  W'+start+(last>start?'–'+last:'')+(paused?' · Review needed':'');
  return {title,rows,lines:rows.map(([a,b,c])=>(a.startsWith('W')&&!c.startsWith('Tie')&&c!=='Pending'?a+' chopped':a)+'   '+b+'   ·   '+c)}
 }
+function power(){
+ const table=teams.map(([id,n])=>{
+  let wins=0,ties=0,losses=0;
+  for(const g of weeks){
+   const group=scores(g),mine=group.find(x=>x.id===id);
+   for(const other of group){
+    if(other.id===id)continue;
+    if(mine.s>other.s)wins++;else if(mine.s===other.s)ties++;else losses++;
+   }
+  }
+  return {n,points:2*wins+ties,record:[wins,losses,ties].join('–')};
+ }).sort((a,b)=>b.points-a.points);
+ return table.map(t=>['#'+(table.findIndex(r=>r.points===t.points)+1),t.n,t.record]);
+}
+const fields=teams.map(([id,n])=>{
+ const row=document.createElement('label');
+ row.textContent=n;
+ const inputs=['Moves','Paid ($)','Prizes ($)'].map((key,i)=>{
+  const input=document.createElement('input');
+  input.type='number';input.min=0;input.max=99999;input.step=i?'0.01':'1';input.placeholder=key;
+  input.setAttribute('aria-label',n+' '+key);
+  return input;
+ });
+ const grid=document.createElement('div');grid.className='money';grid.append(...inputs);row.append(grid);$('fees').append(row);
+ return {n,inputs};
+});
+function ledger(){
+ let total=0,missing=0;
+ const rows=fields.map(({n,inputs})=>{
+  const [moves,paid,prizes]=inputs.map(el=>Number(el.value));
+  if(!inputs[0].value||inputs.some(el=>!el.validity.valid)){missing++;return ['—',n,'Unconfirmed']}
+  const balance=moves*500-Math.round(paid*100)-Math.round(prizes*100);
+  total+=balance;
+  return [String(moves),n,balance===0?'Settled':(balance<0?'Credit $':'Due $')+fmt(Math.abs(balance))];
+ });
+ $('summary').textContent=missing?missing+' teams need confirmed counts.':(total<0?'Total credit $':'Net due $')+fmt(Math.abs(total));
+ return rows;
+}
+function awardTally(){
+ const counts=new Map(teams.map(([id,n])=>[id,{n,high:0,low:0}]));
+ for(const g of weeks){
+  const sc=scores(g);
+  for(const h of [true,false])for(const z of edge(sc,z=>z.s,h))counts.get(z.id)[h?'high':'low']++;
+ }
+ const sorted=[...counts.values()].sort((a,b)=>b.high-a.high||a.low-b.low);
+ return sorted.map(({n,high,low})=>['',n,high+' high  /  '+low+' low']);
+}
 function board(k,w,custom=false){
  if(k===5)return pool(+$('start').value,+$('end').value);
  let g=weeks[w-1],r,title;
+ if(k===6){title='All-play rankings';r=power()}
+ if(k===7){title='Moves at $5 each';r=ledger()}
+ if(k===8){title='Weekly awards tally';r=awardTally()}
  if(k===0||k===3){title=k?'Season awards':'Week '+w+' awards';r=awards(k?weeks.flat():g,!!k);if(custom)r=r.filter(a=>checks[labels.indexOf(a[0])].checked)}
- if(k===1){title='Standings • Week 14';r=teams.map(([id,n,rank,rec,p,a])=>['#'+rank,n+'   ·   '+rec,p.toFixed(2)+' PF   /   '+a.toFixed(2)+' PA'])}
+ if(k===1){title='Standings • Week '+lastWeek;r=teams.map(([id,n,rank,rec,p,a])=>['#'+rank,n+'   ·   '+rec,p.toFixed(2)+' PF   /   '+a.toFixed(2)+' PA'])}
  if(k===2){title='Week '+w+' results';r=g.map(({a,b,x,y})=>[x===y?'Tie':'Final',name(x>=y?a:b)+(x===y?' vs ':' over ')+name(x>=y?b:a),fmt(Math.max(x,y))+' – '+fmt(Math.min(x,y))])}
  if(k===4){title='Highs & lows';r=weeks.map((gg,i)=>{let sc=scores(gg);let side=h=>edge(sc,z=>z.s,h).map(z=>name(z.id)+' '+fmt(z.s)).join(' & ');return ['W'+(i+1),side(true),side(false)]})}
  return {title,rows:r,lines:r.map(([a,b,c])=>a+'   '+b+'   ·   '+c)}
 }
-for(let i=14;i>=3;i--)$('end').add(new Option('Week '+i,i));
-for(let i=14;i>0;i--)$('week').add(new Option('Week '+i,i));
+$('league').value=leagueName;
+$('snapshot').textContent=year+' • Final results through Week '+lastWeek;
+for(let i=1;i<=lastWeek;i++)$('start').add(new Option('Week '+i,i));
+$('start').value=String(Math.min(3,lastWeek));
+for(let i=lastWeek;i>=1;i--)$('end').add(new Option('Week '+i,i));
+for(let i=lastWeek;i>0;i--)$('week').add(new Option('Week '+i,i));
 const checks=labels.map(s=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=true;l.append(c,s);$('options').append(l);return c});
 const art=$('art'),ctx=art.getContext('2d'),lime='#c1fa70',white='#f3f7ff',gray='#a4b8d1',violet='#c4afff';
 function text(s,x,y,size,color=white,weight=600,width=1080,right=false){ctx.textAlign=right?'right':'left';ctx.fillStyle=color;ctx.font=weight+' '+size+'px Arial';ctx.fillText(s,x,y,width)}
@@ -75,7 +133,9 @@ let current;
 function render(){
  let k=$('kind').selectedIndex,w=+$('week').value;
  $('poolSettings').hidden=k!==5;
- $('end').options[11].disabled=$('start').value==='4';
+ $('moneyPanel').hidden=k!==7;
+ $('powerHint').hidden=k!==6;
+ for(const o of $('end').options)o.disabled=+o.value<+$('start').value;
  if(+$('end').value< +$('start').value)$('end').value=$('start').value;
  $('wk').hidden=k!==0&&k!==2;$('options').style.display=k===0||k===3?'grid':'none';
  if(!checks.some(c=>c.checked))checks[0].checked=true;
@@ -84,7 +144,7 @@ function render(){
  let y=280;art.height=y+step*rows.length+105+notes.length*41;
  let bg=ctx.createLinearGradient(0,0,1100,art.height);bg.addColorStop(0,'#172e49');bg.addColorStop(.53,'#0b192d');bg.addColorStop(1,'#121a30');ctx.fillStyle=bg;ctx.fillRect(0,0,1200,art.height);
  for(let i=0;i<10;i++){ctx.fillStyle='#ffffff0a';ctx.fillRect(855+i*38,0,3,68+i%2*35)}
- text('SUNDAYROOM    /    COMMISSIONER',56,68,25,lime,700);text(league,53,154,66);text(title,56,219,39,gray);text(k===5?'2026    •    CHOP LOG':k===4?'HIGH     /     LOW':'2026    •    FINAL',1140,218,23,violet,700,350,true)
+ text('SUNDAYROOM    /    COMMISSIONER',56,68,25,lime,700);text(league,53,154,66);text(title,56,219,39,gray);text(k===6?'W    /    L    /    T':k===8?'TIES COUNT FOR EACH':k===7?'MANUAL    •    NET':k===5?year+'    •    CHOP LOG':k===4?'HIGH     /     LOW':year+'    •    FINAL',1140,218,23,violet,700,350,true)
  rows.forEach(([a,b,c],i)=>{ctx.fillStyle=i%2?'#ffffff06':'#ffffff0e';ctx.fillRect(34,y,1132,step-5);
  if(step>100){text(a.toUpperCase(),59,y+42,24,i%2?violet:lime);text(b,59,y+93,40,white,700,850);text(c,1137,y+87,50,i%2?violet:lime,700,200,true)}
  else if(k===5){
@@ -93,13 +153,30 @@ function render(){
   text(a,56,y+49,26,color,700,85);text(b,154,y+49,32,white,650,594);text(c,1140,y+49,29,color,650,375,true)
  }
  else{text(a,56,y+49,26,lime,700,85);text(b,154,y+49,30,white,600,k===4?468:k===1?550:700);text(c,1140,y+49,k===1?25:30,violet,600,k===4?484:k===1?410:253,true)}y+=step});
- notes.forEach(s=>{text(s,56,y+42,31,white,500);y+=41});text('YAHOO FANTASY    /    '+(k===5?'LOWEST ACTIVE SCORE OUT EACH WEEK':k===0||k===2?'WEEK '+w:'WEEKS 1–14'),56,y+67,23,gray);
- $('out').textContent=[league+' • 2026',title,...lines,note].filter(Boolean).join('\n');$('status').textContent='';
+ notes.forEach(s=>{text(s,56,y+42,31,white,500);y+=41});text('SUNDAYROOM    /    '+(k===5?'LOWEST ACTIVE SCORE OUT EACH WEEK':k===0||k===2?'WEEK '+w:'WEEKS 1–'+lastWeek),56,y+67,23,gray);
+ $('out').textContent=[league+' • '+year,title,...lines,note].filter(Boolean).join('\n');$('status').textContent='';
  current={title:league+' · '+title,lines:[...lines,...(note?[note]:[])]}
 }
 function save(blob,file){let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=file;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
-function bundle(){return {pages:[current,...($('kind').selectedIndex===5?[]:[board(5,14)]),board(1,14),board(3,14),board(4,14),...weeks.flatMap((_,i)=>[board(0,14-i),board(2,14-i)])].map(({title,lines})=>({title,lines}))}}
-$('tv').onclick=()=>save(new Blob([JSON.stringify(bundle())],{type:'application/json'}),'commissioner.json');
+function bundle(){
+ const k=$('kind').selectedIndex;
+ const pages=(k===7&&!$('allowLedger').checked)?[]:[current];
+ if(k!==5)pages.push(board(5,lastWeek));
+ for(const mode of [1,6,8,3,4])if(mode!==k)pages.push(board(mode,lastWeek));
+ for(let w=lastWeek;w>0;w--)for(const mode of [0,2]){
+  if(k!==mode||+$('week').value!==w)pages.push(board(mode,w));
+ }
+ return {pages:pages.map(({title,lines})=>({title,lines}))};
+}
+$('tv').onclick=()=>{
+ const {pages}=bundle();
+ const payload=JSON.stringify({pages});
+ if(pages.some(p=>!p.lines.length||p.lines.length>80||p.lines.some(l=>l.length>300)||p.title.length>120)||new Blob([payload]).size>131072){
+  $('status').textContent='Board exceeds TV limits. Shorten names or reduce the number of weeks.';return
+ }
+ save(new Blob([payload],{type:'application/json'}),'commissioner.json');
+ $('status').textContent=$('kind').selectedIndex===7&&!$('allowLedger').checked?'Saved without the private ledger.':'Saved '+pages.length+' TV boards.';
+};
 $('png').onclick=()=>art.toBlob(b=>save(b,$('kind').selectedIndex===5?'Guillotine-W'+$('start').value+'-to-'+$('end').value+'.png':'SundayRoom-'+$('kind').selectedIndex+'-'+$('week').value+'.png'));
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('out').textContent);$('status').textContent='Recap copied.'}catch{$('out').parentNode.open=true;getSelection().selectAllChildren($('out'));$('status').textContent='Text selected. Press Ctrl+C.'}}
 document.addEventListener('input',render);render()
