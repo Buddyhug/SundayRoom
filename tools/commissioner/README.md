@@ -27,3 +27,14 @@ Save a PNG for league chat, copy recap text, or export JSON for the Shield's
 Commissioner Boards import. Exports are checked against the TV import size
 and row limits. Extremely large tied-score boards may exceed those limits;
 use a smaller snapshot if necessary. No automatic publishing or live refresh.
+
+### Update an already installed Shield board (no APK required)
+
+Run `python tools/commissioner/install_board.py commissioner.json`
+from a PC with ADB connected to your Shield. The helper chooses the TV
+package first, checks the model and board bounds, and streams the new JSON
+to private app storage. It refuses ambiguous device selection; use
+`--serial` or `--adb` if needed. This requires a debuggable SundayRoom build
+which already contains the Commissioner screen. It does not install or
+uninstall an app, start playback, or expose the board on shared device
+storage. Close and reopen the Commissioner screen to see the update.
