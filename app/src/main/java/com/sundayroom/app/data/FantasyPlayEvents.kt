@@ -25,19 +25,17 @@ class NormalizedFantasyPlayEventParser(
     ): List<FantasyEventRecord> {
         require(eligiblePlayers.isNotEmpty()) { "eligiblePlayers must not be empty" }
         val events = JSONObject(response).optJSONArray("events") ?: return emptyList()
-        val seenIds = mutableSetOf<String>()
         return (0 until minOf(events.length(), maxEvents))
-            .mapNotNull { index -> parseEvent(events.optJSONObject(index), eligiblePlayers, seenIds) }
+            .mapNotNull { index -> parseEvent(events.optJSONObject(index), eligiblePlayers) }
+            .settledRecords()
     }
 
     private fun parseEvent(
         item: JSONObject?,
-        eligiblePlayers: Map<String, FantasyRecapTeam>,
-        seenIds: MutableSet<String>
+        eligiblePlayers: Map<String, FantasyRecapTeam>
     ): FantasyEventRecord? {
         val event = item ?: return null
         val eventId = event.optString("event_id").trim().takeIf { it.isSafeIdentifier() } ?: return null
-        if (!seenIds.add(eventId)) return null
         val playerId = event.optString("player_id").trim().takeIf { it.isSafeIdentifier() } ?: return null
         val team = eligiblePlayers[playerId] ?: return null
         val playerName = event.optString("player_name").trim().takeIf { it.isSafeText() } ?: return null

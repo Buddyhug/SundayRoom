@@ -19,9 +19,9 @@ data class FantasyPlayStats(
     val fumblesLost: Int = 0
 ) {
     init {
-        require(passingYards >= 0.0) { "passingYards must not be negative" }
-        require(rushingYards >= 0.0) { "rushingYards must not be negative" }
-        require(receivingYards >= 0.0) { "receivingYards must not be negative" }
+        require(passingYards.isFinite()) { "passingYards must be finite" }
+        require(rushingYards.isFinite()) { "rushingYards must be finite" }
+        require(receivingYards.isFinite()) { "receivingYards must be finite" }
         require(receptions >= 0) { "receptions must not be negative" }
         require(passingTouchdowns >= 0) { "passingTouchdowns must not be negative" }
         require(rushingTouchdowns >= 0) { "rushingTouchdowns must not be negative" }
@@ -115,7 +115,7 @@ class FantasyPlayEventAdapter(
             status = status,
             sourceLabel = sourceLabel,
             updatedLabel = updatedLabel,
-            plays = events.associateBy(FantasyPlayEvent::eventId).values.mapNotNull { event ->
+            plays = events.settledCredits({ it.eventId }, { it.playerId }, { it.state }).mapNotNull { event ->
                 val attribution = roster[event.playerId] ?: return@mapNotNull null
                 val points = rules.pointsFor(event.stats)
                 FantasyPlayRecap(

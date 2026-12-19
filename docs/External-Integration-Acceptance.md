@@ -43,3 +43,7 @@ Record provider, test date, device, app build, and pass/fail result here. Do not
 - Provider/test: _pending_
 - Device/build: _pending_
 - Result: _pending_
+
+### Fixture coverage for shared football plays
+
+The normalized parser validates a record before giving it a place in the recap. A quarterback and receiver can both earn points on the same event. Within a snapshot, later valid records for the same event and player replace earlier records, with final status taking precedence over active status. Provider delivery order must be confirmed before enabling live events. Score corrections between snapshots must be tested against an authorized source. Standard and PPR scoring accept finite negative yardage.

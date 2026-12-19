@@ -95,22 +95,48 @@ data class FantasyPlayerAttribution(
     val fantasyImpactPoints: Double
 )
 
+// One play may credit several rostered players. Keep source order, replace
+// corrections in place, and never downgrade a settled play on a late retry.
+internal fun <T> Iterable<T>.settledCredits(
+    id: (T) -> String?, player: (T) -> String?, state: (T) -> FantasyPlayState
+): List<T> {
+    val positions = mutableMapOf<Pair<String, String>, Int>()
+    val result = mutableListOf<T>()
+    for (event in this) {
+        val playId = id(event)
+        val playerId = player(event)
+        if (playId.isNullOrBlank() || playerId.isNullOrBlank()) {
+            result.add(event)
+            continue
+        }
+        val index = positions.getOrPut(playId to playerId) { result.size }
+        if (index == result.size) result.add(event)
+        else if (state(event) == FantasyPlayState.FINAL || state(result[index]) != FantasyPlayState.FINAL) {
+            result[index] = event
+        }
+    }
+    return result
+}
+
+internal fun List<FantasyEventRecord>.settledRecords() =
+    settledCredits({ it.eventId }, { it.playerId }, { it.state })
+
 object FantasyPlayEventAttribution {
     /**
      * Summarizes only explicit event records. Matchup totals are deliberately
      * never used to infer a play or a player's event-level score.
      */
     fun summarize(events: List<FantasyEventRecord>): List<FantasyPlayerAttribution> {
-        val seenEventIds = mutableSetOf<String>()
         return events
             .asSequence()
             .filter { event ->
                 val eventId = event.eventId
                 val playerId = event.playerId
-                eventId != null && eventId.isNotBlank() && seenEventIds.add(eventId) &&
+                eventId != null && eventId.isNotBlank() &&
                     playerId != null && playerId.isNotBlank() &&
                     event.fantasyImpactPoints?.isFinite() == true
             }
+            .toList().settledRecords()
             .groupBy { event -> event.playerId!! }
             .map { (playerId, playerEvents) ->
                 FantasyPlayerAttribution(
@@ -145,7 +171,7 @@ class PlayerLinkedFantasyRecapAdapter : FantasyRecapAdapter {
         sourceLabel = sourceLabel,
         updatedLabel = updatedLabel,
         playerAttributions = FantasyPlayEventAttribution.summarize(events),
-        plays = events.map { event ->
+        plays = events.settledRecords().map { event ->
             FantasyPlayRecap(
                 periodLabel = event.periodLabel,
                 clockLabel = event.clockLabel,
