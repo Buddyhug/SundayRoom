@@ -101,3 +101,26 @@ Yahoo and Sleeper are intentionally not required for this milestone; the matchup
 ### Selecting the installed build
 
 Doctor, ShieldJourney and ShieldDiagnostics prefer the TV package when both builds are installed. Set SUNDAY_ROOM_TARGET to debug or tv to pin a build. Use --serial to select a device. UI checks stream a fresh hierarchy from the selected package through ADB. Timeline capture clears the previous device diagnostic before requesting another and validates the new capture before saving it on the PC.
+
+### Current local build checkpoint (December 19, 2026)
+
+The commissioner, Game Day ranking/score-gap, personal schedule, and DVR
+preview changes passed both Android unit variants (282 tests each), all 17
+local regression checks including real browser commissioner checks, and the
+three assembled APK contract checks. Debug, TV, and mobile variants assemble
+successfully with JDK 17, Android SDK 36, and Gradle 8.11.1. The isolated
+build used the same source tree and a temporary dependency cache; no build
+configuration changes are required in the repo.
+
+Physical hardware is still required to accept these changes. Confirm
+Commissioner board-only import, including a ledger-free default export,
+without an app reinstall. Verify the updated What do I need? copy on sample
+and connected data, the recommended authorized watch target, and the shared
+one-tuner preview. Confirm no changes to player identity or provider
+connection count. The personal schedule preview is a portable data slice,
+not a playable 24/7 channel yet.
+
+A newly generated isolated debug key cannot replace a differently signed
+installed TV APK. Build with the original local signing configuration for
+an in-place update; do not uninstall or clear app data to bypass a signature
+mismatch. Board-only import does not require a matching signing key.
