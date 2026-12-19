@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +25,7 @@ function chromePath() {
   return CHROME_CANDIDATES.find(path => existsSync(path)) || null;
 }
 
-function spawnCompanion(stateFile) {
+function spawnCompanion(handoffDirectory) {
   const child = spawn(
     PYTHON,
     [
@@ -37,9 +37,14 @@ function spawnCompanion(stateFile) {
       '--public-host',
       '127.0.0.1',
       '--state-file',
-      stateFile,
+      join(handoffDirectory, 'state.json'),
     ],
-    { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true },
+    {
+      cwd: ROOT,
+      env: { ...process.env, TEMP: handoffDirectory },
+      stdio: ['ignore', 'pipe', 'ignore'],
+      windowsHide: true,
+    },
   );
   return new Promise((resolvePromise, reject) => {
     let output = '';
@@ -50,7 +55,7 @@ function spawnCompanion(stateFile) {
       const match = output.match(/Playlist Studio: (http:\/\/127\.0\.0\.1:\d+\/studio)/);
       if (match) {
         clearTimeout(timer);
-        const roomLink = join(tmpdir(), 'sundayroom-room-link.txt');
+        const roomLink = join(handoffDirectory, 'sundayroom-room-link.txt');
         const roomUrl = existsSync(roomLink) ? readFileSync(roomLink, 'utf8').split(/\r?\n/)[0].trim() : null;
         resolvePromise({ child, url: match[1], roomUrl });
       }
@@ -168,7 +173,7 @@ async function run() {
     return;
   }
 
-  const stateFile = join(tmpdir(), `${TEMP_PREFIX}.json`);
+  const handoffDirectory = mkdtempSync(join(tmpdir(), `${TEMP_PREFIX}-`));
   const userData = join(tmpdir(), `${TEMP_PREFIX}-chrome`);
   const port = 9300 + (process.pid % 500);
   let companion;
@@ -181,7 +186,7 @@ async function run() {
   };
 
   try {
-    companion = await spawnCompanion(stateFile);
+    companion = await spawnCompanion(handoffDirectory);
     browser = await spawnChrome(executable, port, userData);
     const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
     const target = pages.find(item => item.type === 'page');
@@ -254,7 +259,7 @@ async function run() {
     page?.close();
     browser?.child.kill();
     companion?.child.kill();
-    rmSync(stateFile, { force: true });
+    rmSync(handoffDirectory, { recursive: true, force: true });
   }
 }
 
