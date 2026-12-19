@@ -110,3 +110,7 @@ python prototype/LocalCaptions.py --consent --cli ./whisper-cli --model ./ggml-b
 ```
 
 Review the SRT before choosing it in playback options. An existing output is never overwritten. A successful command means a structurally valid file was produced. Translation accuracy still requires review. See External-Integration-Acceptance.md for the initial CPU results.
+
+Personal-channel schedule unit fixtures cover cycle boundaries, late joins,
+deterministic shuffle, invalid/overflowing durations, and bounded guide
+previews. They use metadata-only episodes and require no provider or network.

@@ -131,3 +131,13 @@ Numbers refer to the earliest target phase; later detail can ship independently.
 ### Local verification before further rollout
 
 Exercise the installed TV package and its actual activity with the Shield tools. Verify a shared scoring play, a later final correction, filtered guide export, offline queue retries and favorites surviving a history clear. Keep external play events, OpenSubtitles, local translation quality, Yahoo OAuth and commercial data approval separate from fixture results. The offline caption experiment is documented in Developer-Toolkit.md.
+
+### Personal channel schedule foundation
+
+The portable scheduler now resolves a 24/7 channel to the current episode
+and offset from a shared UTC epoch, including late joiners and deterministic
+cycle-by-cycle shuffle. A bounded guide preview returns full programme windows
+(including the currently running episode) without opening streams or updating
+watch history. The first native channel editor, authorized item playback,
+guide insertion, history-isolation setting, and cross-platform fixture parity
+remain work for phase 3.

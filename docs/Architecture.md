@@ -130,3 +130,12 @@ The installed `com.buddyhug.couchside` Shield build and its public project were 
 ### Local sync durability
 
 The companion stages each batch under its existing lock, writes and flushes a temporary file, then atomically replaces the saved state before advancing the in-memory cursor. Failed writes yield HTTP 503. Retrying the same accepted batch does not append events. Android restores the previous queue and cursor on write failure, except that revocation continues to block writes for the session. History reset markers affect only their matching watch entities. Favorites survive an all-history reset, and an older progress marker cannot override a newer global reset.
+
+Personal-channel schedule contract: share the same ordered positive-duration
+item list, millisecond epoch, and shuffle flag. Cycle index is floor division
+of the time offset by total duration; the position uses floor modulus. Shuffle
+uses the Fisher–Yates permutation from Java's specified Random algorithm seeded
+with the cycle index (including negative cycles); Apple/web implementations must
+match a shared fixture before playback parity. Guide preview includes the full
+interval of the current item, is limited to 500 entries, and does not resolve
+a playback URL or write a history record.
