@@ -69,7 +69,7 @@ fixture or unit suite does not substitute for device validation.
 - Before the device check, run `py prototype/OpenSubtitlesTester.py --fixture prototype/opensubtitles_fixture.json --language en --json`; this is offline and must pass without exposing a title, URL, or key. For live API acceptance, provide an authorized key only through `OPENSUBTITLES_API_KEY` or `--api-key-stdin`, then run `py prototype/OpenSubtitlesTester.py --live --title "<authorized VOD title>" --language en --json`; the output is limited to status and counts. On Shield, enable the OpenSubtitles permission in Settings, enter an API key for the current session, and use **Search OpenSubtitles** from **Audio & captions**. Choose a result and confirm the same player continues while the external captions overlay appears; browsing candidates must not retune, restart, or rebuffer the title. Exit and relaunch, then confirm the session key is gone and no provider key appears in logs or local state. Do not paste a real key into a bug report or test transcript.
 - For an authorized VOD title with Spanish or Dutch captions loaded, enable both AI permissions in Settings, enter a Gemini key for the current session, and use **Translate loaded captions** from **Audio & captions**. Confirm English captions replace only the external overlay while the same player continues without a retune, restart, or rebuffer. Confirm the key is gone after relaunch and never appears in logs, backups, or local state. The session also enforces an in-memory request/character budget and resets it when the Gemini key is cleared. Review Google AI Studio quota and billing before using a real key; do not paste it into a bug report or test transcript.
 - In Settings, paste the PC companion room link printed by `Start_Sunday_Room.py`, choose **Test PC companion**, and confirm the connection status. The app sends only channel/playback metadata asynchronously; a stopped or unreachable PC must not interrupt local playback.
-- Open Movies, mark **Blue Hour** watched from its detail dialog, relaunch, and confirm **Watched on this Shield** remains visible; use Clear local state to reset it.
+- Open Movies, mark **Blue Hour** watched from its detail dialog, relaunch, and confirm **Watched on this device** remains visible; use Clear local state to reset it.
 - After Xtream login, open Movies or Series, choose **Load provider movies & series**, open a provider title, and confirm the detail dialog identifies authorized provider media. Play a movie, press Back to the shelf, reopen it, and confirm local resume state is retained; for a series, load episodes, choose one, and confirm the same player screen opens.
 - After loading a provider library, force-stop and relaunch Sunday Room with the saved Xtream session enabled; confirm the provider shelf restores from the Shield cache before using **Refresh provider library** for fresh metadata. The cache is account-scoped and excludes passwords and playback URLs.
 - In Series, open a title's details and choose **Load TVmaze metadata**; confirm the shelf labels and details show the returned overview, release or genres when available, and explicit TVmaze attribution. Reopen details to confirm the cached result does not retune or interrupt the current live channel.
@@ -148,3 +148,24 @@ local regression checks passed, and debug, dedicated TV and mobile APK
 assembly plus artifact contracts passed. Physical focus, rendering and
 single-connection checks still require the connected Shield and its
 existing signing configuration.
+
+### Live Guide and library visual refresh
+
+The guide keeps the existing single preview slot and tune-on-Select contract.
+Wide layouts show a compact 16:9 preview beside the browse status; each
+channel has its mapping control and a horizontally scrollable programme row.
+The current programme is outlined, and rows initially expose the current or
+next programme without hiding older entries. Movies and Series now use
+three-column title shelves on TV and single-column cards on phones. Each
+title is itself the focusable details action, retaining the card ID used for
+return focus. Local watch progress is shown only when a duration is known;
+sample labels remain explicitly sample. Artwork is typography-first until
+a credential-safe artwork-loading policy is implemented. Provider and
+metadata refresh remain explicit, and the update introduces no network
+requests or playback changes.
+
+Hardware acceptance: use left/right to browse long programme rows, down/up
+to switch channels, then Select to tune; verify focus and preview on return
+from Game Day. In both libraries, test search, category, pagination, title
+details, playback and Back to the same title. Verify the watched label,
+progress bar, and team-theme focus contrast, and repeat on a narrow phone.

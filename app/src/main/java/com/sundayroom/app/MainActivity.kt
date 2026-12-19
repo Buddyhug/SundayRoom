@@ -30,6 +30,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -1329,30 +1330,43 @@ class MainActivity : Activity() {
         scroll.setOnScrollChangeListener { _, _, _, _, _ -> schedulePlayerHostLayout() }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(36), dp(26), dp(36), dp(42))
+            val side = dp(if (isWideGameDay()) 36 else 16)
+            setPadding(side, dp(26), side, dp(42))
         }
         scroll.addView(column)
         val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val headingText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        headingText.addView(label("SUNDAY  ·  SAMPLE XMLTV", 11f, mutedColor, true))
-        headingText.addView(label("Live Guide", 34f, textColor, true))
+        headingText.addView(label("Live Guide", if (isWideGameDay()) 34f else 26f, textColor, true))
         heading.addView(headingText, LinearLayout.LayoutParams(0, -2, 1f))
         heading.addView(button("Import XMLTV") { launchImport(ImportType.XMLTV) }, LinearLayout.LayoutParams(-2, dp(52)))
         column.addView(heading)
         column.addView(space(14))
 
-        val preview = panel()
-        preview.addView(label("PLAYING NOW", 10f, mutedColor, true))
-        guideStatus = label("Browsing the guide will not retune the current channel.", 14f, textColor, false)
-        preview.addView(guideStatus)
+        val wide = isWideGameDay()
+        val preview = panel().apply {
+            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         guideVideoSlot = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        preview.addView(guideVideoSlot, LinearLayout.LayoutParams(-1, dp(190)))
+        val previewHeight = if (wide) 144 else 190
+        preview.addView(guideVideoSlot, LinearLayout.LayoutParams(if (wide) dp(256) else -1, dp(previewHeight)))
+        preview.addView(space(16))
+        val previewCopy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        previewCopy.addView(label("GUIDE PREVIEW", 11f, accentColor, true))
+        guideStatus = label("Browsing the guide will not retune the current channel.", 20f, textColor, true)
+        previewCopy.addView(guideStatus)
+        previewCopy.addView(label("Move focus to browse. Press Select to tune.", 13f, mutedColor, false))
+        preview.addView(previewCopy, if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2))
         column.addView(preview)
         column.addView(space(16))
 
         val guidePanel = panel()
         guidePanel.addView(label("CHANNEL-BY-TIME", 11f, mutedColor, true))
-        guidePanel.addView(label("Move focus to browse. Press Select to tune.", 19f, textColor, true))
+        val guideHeading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        guideHeading.addView(label("Programme schedule", 24f, textColor, true), LinearLayout.LayoutParams(0, -2, 1f))
+        guideHeading.addView(label("←  Browse  →", 12f, mutedColor, false))
+        guidePanel.addView(guideHeading)
+        guidePanel.addView(space(8))
         guideRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         guidePanel.addView(guideRows)
         column.addView(guidePanel)
@@ -1673,11 +1687,12 @@ class MainActivity : Activity() {
         val visibleCount = if (kind == MediaKind.MOVIE) movieLibraryVisibleCount else seriesLibraryVisibleCount
         val cards = filteredCards.take(visibleCount).map(::applyCatalogMetadata)
         val title = if (kind == MediaKind.MOVIE) "Movies" else "Series"
-        val eyebrow = if (kind == MediaKind.MOVIE) "SUNDAY ROOM  /  MOVIE SHELF" else "SUNDAY ROOM  /  SERIES SHELF"
+        val eyebrow = if (providerLibraryLoaded) "YOUR LIBRARY" else "SAMPLE LIBRARY"
         val scroll = ScrollView(this).apply { isFillViewport = true }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(36), dp(26), dp(36), dp(42))
+            val side = dp(if (isWideGameDay()) 36 else 16)
+            setPadding(side, dp(26), side, dp(42))
         }
         scroll.addView(column)
 
@@ -1686,7 +1701,7 @@ class MainActivity : Activity() {
         headingText.addView(label(eyebrow, 11f, mutedColor, true))
         headingText.addView(label(title, 34f, textColor, true))
         heading.addView(headingText, LinearLayout.LayoutParams(0, -2, 1f))
-        heading.addView(button("Game Day") { showScreen(Screen.GAME_DAY) }, LinearLayout.LayoutParams(-2, dp(52)))
+        heading.addView(label("${filteredCards.size} titles", 14f, mutedColor, true))
         column.addView(heading)
         column.addView(space(14))
         column.addView(
@@ -1703,21 +1718,25 @@ class MainActivity : Activity() {
         val browsePanel = panel()
         browsePanel.addView(label("FIND IN ${title.uppercase()}", 11f, mutedColor, true))
         val searchRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = if (isWideGameDay()) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        val searchActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+
         val queryInput = EditText(this).apply {
             hint = if (kind == MediaKind.MOVIE) "Search movies" else "Search series"
             setSingleLine(true)
             setText(query)
-            setTextColor(textColor())
-            setHintTextColor(mutedColor())
+            themed {
+                setTextColor(textColor())
+                setHintTextColor(mutedColor())
+            }
             textSize = 16f
             isFocusable = true
             isFocusableInTouchMode = true
         }
-        searchRow.addView(queryInput, LinearLayout.LayoutParams(0, dp(54), 1f))
-        searchRow.addView(
+        searchRow.addView(queryInput, if (isWideGameDay()) LinearLayout.LayoutParams(0, dp(54), 1f) else LinearLayout.LayoutParams(-1, dp(54)))
+        searchActions.addView(
             button("Apply search") {
                 val newQuery = queryInput.text.toString().trim()
                 if (kind == MediaKind.MOVIE) {
@@ -1731,7 +1750,7 @@ class MainActivity : Activity() {
             },
             LinearLayout.LayoutParams(-2, dp(54))
         )
-        searchRow.addView(
+        searchActions.addView(
             button("Clear") {
                 if (kind == MediaKind.MOVIE) {
                     movieLibraryQuery = ""
@@ -1744,16 +1763,18 @@ class MainActivity : Activity() {
             },
             LinearLayout.LayoutParams(-2, dp(54))
         )
+        searchRow.addView(searchActions, LinearLayout.LayoutParams(-2, -2))
         browsePanel.addView(searchRow)
         browsePanel.addView(space(8))
         browsePanel.addView(
             button(category) { showLibraryCategoryPicker(kind, categories) },
-            LinearLayout.LayoutParams(-1, dp(54))
+            LinearLayout.LayoutParams(-1, dp(50))
         )
+        val metadataPanel = panel()
         if (cards.isNotEmpty()) {
             when (kind) {
                 MediaKind.SERIES -> {
-                    browsePanel.addView(
+                    metadataPanel.addView(
                         button(
                             if (metadataBatchLoading) {
                                 "Refreshing TVmaze for visible series…"
@@ -1765,7 +1786,7 @@ class MainActivity : Activity() {
                         },
                         LinearLayout.LayoutParams(-1, dp(54))
                     )
-                    browsePanel.addView(
+                    metadataPanel.addView(
                         label(
                             "Opt-in refresh · up to $MAX_METADATA_BATCH_SIZE visible titles · cached locally",
                             13f,
@@ -1775,7 +1796,7 @@ class MainActivity : Activity() {
                     )
                 }
                 MediaKind.MOVIE -> {
-                    browsePanel.addView(
+                    metadataPanel.addView(
                         button(
                             if (metadataBatchLoading) {
                                 "Refreshing TMDB for visible movies…"
@@ -1787,7 +1808,7 @@ class MainActivity : Activity() {
                         },
                         LinearLayout.LayoutParams(-1, dp(54))
                     )
-                    browsePanel.addView(
+                    metadataPanel.addView(
                         label(
                             if (hasTmdbSession()) {
                                 "Opt-in refresh · up to $MAX_METADATA_BATCH_SIZE visible titles · cached locally"
@@ -1808,8 +1829,8 @@ class MainActivity : Activity() {
         column.addView(browsePanel)
         column.addView(space(14))
 
+        val providerPanel = panel()
         if (xtreamSessionActive) {
-            val providerPanel = panel()
             providerPanel.addView(label("XTREAM LIBRARY", 11f, mutedColor, true))
             providerPanel.addView(label(providerLibraryStatus, 14f, textColor, false))
             providerPanel.addView(
@@ -1831,8 +1852,10 @@ class MainActivity : Activity() {
                 },
                 LinearLayout.LayoutParams(-1, dp(54))
             )
-            column.addView(providerPanel)
-            column.addView(space(14))
+            if (!providerLibraryLoaded) {
+                column.addView(providerPanel)
+                column.addView(space(14))
+            }
         }
 
         if (cards.isEmpty()) {
@@ -1840,28 +1863,23 @@ class MainActivity : Activity() {
             column.addView(space(12))
         }
 
-        cards.forEach { card ->
-            val cardPanel = panel()
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            val copy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            copy.addView(label(if (card.kind == MediaKind.MOVIE) "MOVIE" else "SERIES", 10f, warmColor, true))
-            copy.addView(label(card.title, 24f, accentColor, true))
-            copy.addView(label(card.subtitle, 14f, textColor, false))
-            copy.addView(label("${card.runtimeLabel}${card.seasonLabel?.let { "  ·  $it" }.orEmpty()}", 13f, mutedColor, false))
-            val watchState = mediaWatchStates[card.id]
-            val localStateLabel = when {
-                watchState?.watched == true -> "Watched on this Shield"
-                watchState != null && watchState.positionMs > 0L -> "Local progress at ${formatWatchPosition(watchState.positionMs)}"
-                card.progressLabel != null -> card.progressLabel
-                else -> "Not started"
+        if (cards.isNotEmpty()) {
+            column.addView(label(if (query.isNotBlank()) "Search results" else category.takeUnless { it == MediaLibraryFilter.ALL_CATEGORIES } ?: "Browse $title", 24f, textColor, true))
+            column.addView(space(10))
+        }
+        val shelfColumns = if (isWideGameDay()) 3 else 1
+        cards.chunked(shelfColumns).forEach { shelf ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            shelf.forEachIndexed { index, card ->
+                if (index > 0) row.addView(space(12))
+                row.addView(libraryTile(card), LinearLayout.LayoutParams(0, -2, 1f))
             }
-            copy.addView(label(localStateLabel, 13f, warmColor, true))
-            row.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
-            val detailsButton = button("Open details") { showMediaDetails(card) }
-            detailsButton.tag = card.id
-            row.addView(detailsButton, LinearLayout.LayoutParams(-2, dp(54)))
-            cardPanel.addView(row)
-            column.addView(cardPanel)
+            // Keep the last row aligned to the same grid without empty focus targets.
+            repeat(shelfColumns - shelf.size) {
+                row.addView(space(12))
+                row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            }
+            column.addView(row)
             column.addView(space(12))
         }
         if (cards.isNotEmpty() && cards.size < filteredCards.size) {
@@ -1879,7 +1897,80 @@ class MainActivity : Activity() {
             )
             column.addView(space(12))
         }
+        if (cards.isNotEmpty()) {
+            column.addView(label("Metadata", 18f, textColor, true))
+            column.addView(metadataPanel)
+            column.addView(space(14))
+        }
+        if (xtreamSessionActive && providerLibraryLoaded) {
+            column.addView(providerPanel)
+            column.addView(space(14))
+        }
         return scroll
+    }
+
+    private fun libraryTile(card: MediaCard): LinearLayout = panel().apply {
+        setPadding(dp(10), dp(10), dp(10), dp(12))
+        val watchState = mediaWatchStates[card.id]
+        val stateLabel = when {
+            watchState?.watched == true -> "Watched on this device"
+            watchState != null && watchState.positionMs > 0L -> "Resume at ${formatWatchPosition(watchState.positionMs)}"
+            card.progressLabel != null -> card.progressLabel
+            else -> "Not started"
+        }
+        // A typography-first tile is intentional when no locally approved artwork is available.
+        // Do not fetch provider artwork URLs automatically: they may embed credentials.
+        val tileText = SpannableString("${card.title}\n${card.runtimeLabel}${card.seasonLabel?.let { "  ·  $it" }.orEmpty()}").apply {
+            if (card.title.isNotEmpty()) setSpan(RelativeSizeSpan(1.55f), 0, card.title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val open = button(card.title) { showMediaDetails(card) }.apply {
+            tag = card.id
+            text = tileText
+            gravity = Gravity.START or Gravity.BOTTOM
+            setPadding(dp(14), dp(12), dp(14), dp(14))
+            maxLines = 5
+            ellipsize = TextUtils.TruncateAt.END
+            contentDescription = "${card.title}, ${card.runtimeLabel}, $stateLabel. Open details"
+            themed {
+                background = android.graphics.drawable.StateListDrawable().apply {
+                    addState(intArrayOf(android.R.attr.state_focused), roomPanel(accentColor(), 10, selected = true))
+                    addState(intArrayOf(), android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                        intArrayOf(surfaceAltColor, backgroundColor)
+                    ).apply {
+                        cornerRadius = dp(10).toFloat()
+                        setStroke(dp(1), Color.argb(70, 255, 255, 255))
+                    })
+                }
+                setTextColor(ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+                    intArrayOf(color("#090E18"), textColor())
+                ))
+            }
+        }
+        addView(open, LinearLayout.LayoutParams(-1, dp(if (isWideGameDay()) 152 else 112)))
+        addView(space(8))
+        addView(label(card.subtitle, 13f, mutedColor, false).apply {
+            maxLines = 2
+            minLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        addView(label(stateLabel, 12f, warmColor, true).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        if (watchState != null && watchState.durationMs > 0L) {
+            val ratio = if (watchState.watched) 1f else
+                (watchState.positionMs.toDouble() / watchState.durationMs.toDouble()).coerceIn(0.0, 1.0).toFloat()
+            addView(ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 1000
+                progress = (ratio * max).toInt()
+                contentDescription = "Watch progress ${(ratio * 100).toInt()} percent"
+                themed { progressTintList = ColorStateList.valueOf(accentColor()) }
+            }, LinearLayout.LayoutParams(-1, dp(5)))
+        } else {
+            addView(space(5))
+        }
     }
 
     private fun showLibraryCategoryPicker(kind: MediaKind, categories: List<String>) {
@@ -4332,17 +4423,40 @@ class MainActivity : Activity() {
                 nextProgram != null -> "NEXT  ·  ${nextProgram.title}"
                 else -> "No current programme"
             }
-            val channelLabel = label("${channel.name}  ·  $guideState", 16f, accentColor, true)
-            channelLabel.setPadding(0, dp(14), 0, dp(6))
-            guideRows.addView(channelLabel)
-            guideRows.addView(
+            val wide = isWideGameDay()
+            val channelRow = LinearLayout(this).apply {
+                orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                themed { background = roomPanel(surfaceColor, 10) }
+            }
+            val channelInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            channelInfo.addView(label(channel.name, 15f, textColor, true).apply {
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            channelInfo.addView(label(guideState, 11f, mutedColor, false).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            channelInfo.addView(
                 button(if (mappedChannelId == null) "Match guide" else "Change guide") {
                     showGuideMatcher(channel)
-                },
-                LinearLayout.LayoutParams(-1, dp(50))
+                }.apply { textSize = 12f },
+                LinearLayout.LayoutParams(-1, dp(48))
             )
+            channelRow.addView(channelInfo, LinearLayout.LayoutParams(if (wide) dp(180) else -1, -2))
+            channelRow.addView(space(10))
+            val timeline = HorizontalScrollView(this).apply {
+                isFillViewport = true
+                isHorizontalScrollBarEnabled = true
+                descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+                isFocusable = false
+            }
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            timeline.addView(row, FrameLayout.LayoutParams(-2, -2))
             val programs = guide.programsFor(channel, mappedChannelId)
+            var currentGuideCell: View? = null
             if (programs.isEmpty()) {
                 val tuneButton = button("No XMLTV data · tune ${channel.name}") {
                     guideFocusedChannelUrl = channel.url
@@ -4358,7 +4472,7 @@ class MainActivity : Activity() {
                 }
                 firstGuideCell = firstGuideCell ?: tuneButton
                 if (channel.url == guideFocusedChannelUrl && guideFocusedProgramTitle == null) focusedGuideCell = tuneButton
-                row.addView(tuneButton, LinearLayout.LayoutParams(-1, dp(54)))
+                row.addView(tuneButton, LinearLayout.LayoutParams(dp(if (wide) 280 else 230), dp(84)))
             } else {
                 programs.forEach { program ->
                     val marker = when {
@@ -4380,14 +4494,33 @@ class MainActivity : Activity() {
                             guideStatus.text = "Browsing ${program.title} · current feed remains ${currentChannel?.name ?: "unchanged"}"
                         }
                     }
-                    firstGuideCell = firstGuideCell ?: programButton
+                    if (program == (currentProgram ?: nextProgram)) currentGuideCell = programButton
+                    if (firstGuideCell == null || (channel == visibleChannels.first() && program == (currentProgram ?: nextProgram))) {
+                        firstGuideCell = programButton
+                    }
                     if (channel.url == guideFocusedChannelUrl && program.title == guideFocusedProgramTitle) focusedGuideCell = programButton
-                    row.addView(programButton, LinearLayout.LayoutParams(0, dp(68), 1f))
+                    programButton.maxLines = 4
+                    programButton.ellipsize = TextUtils.TruncateAt.END
+                    if (program == currentProgram) programButton.themed {
+                        programButton.background = android.graphics.drawable.StateListDrawable().apply {
+                            addState(intArrayOf(android.R.attr.state_focused), rounded(accentColor(), dp(8)))
+                            addState(intArrayOf(), roomPanel(surfaceAltColor, 8, selected = true))
+                        }
+                        programButton.setTextColor(ColorStateList(
+                            arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+                            intArrayOf(color("#090E18"), textColor())
+                        ))
+                    }
+                    row.addView(programButton, LinearLayout.LayoutParams(dp(if (wide) 216 else 196), dp(84)))
                     row.addView(space(8))
                 }
             }
-            guideRows.addView(row)
-            guideRows.addView(space(10))
+            channelRow.addView(timeline, if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2))
+            guideRows.addView(channelRow)
+            guideRows.addView(space(8))
+            if (channel.url != guideFocusedChannelUrl) {
+                currentGuideCell?.let { cell -> timeline.post { if (!timeline.hasFocus()) timeline.scrollTo(cell.left, 0) } }
+            }
         }
         val focusTarget = focusedGuideCell ?: firstGuideCell
         focusTarget?.let { target ->
