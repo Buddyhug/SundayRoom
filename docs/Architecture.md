@@ -126,3 +126,7 @@ Each target owns its player lifecycle, focus model, caption/audio controls, and 
 ## Couchside review
 
 The installed `com.buddyhug.couchside` Shield build and its public project were reviewed for product lessons. Useful patterns to carry forward are source-first navigation, category shelves, an explicit source selector, clear pairing/connection status, and local-first operation. SundayRoom will borrow those interaction principles only; it will not copy code, branding, assets, or license-dependent implementation. Couchside remains a separate product and is not a SundayRoom runtime dependency.
+
+### Local sync durability
+
+The companion stages each batch under its existing lock, writes and flushes a temporary file, then atomically replaces the saved state before advancing the in-memory cursor. Failed writes yield HTTP 503. Retrying the same accepted batch does not append events. Android restores the previous queue and cursor on write failure, except that revocation continues to block writes for the session. History reset markers affect only their matching watch entities. Favorites survive an all-history reset, and an older progress marker cannot override a newer global reset.

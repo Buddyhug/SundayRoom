@@ -127,3 +127,7 @@ Numbers refer to the earliest target phase; later detail can ship independently.
 - IPTV Deck manual, platforms and sports: https://iptv-deck.com/docs/ and https://iptv-deck.com/docs/watching/sports/
 - IPTV Deck integrations, DVR and updates: https://iptv-deck.com/docs/services/integrations/ and https://iptv-deck.com/docs/releases/
 - Fantasy access: https://sports.yahoo.com/developer/access/ and https://docs.sleeper.com/
+
+### Local verification before further rollout
+
+Exercise the installed TV package and its actual activity with the Shield tools. Verify a shared scoring play, a later final correction, filtered guide export, offline queue retries and favorites surviving a history clear. Keep external play events, OpenSubtitles, local translation quality, Yahoo OAuth and commercial data approval separate from fixture results. The offline caption experiment is documented in Developer-Toolkit.md.

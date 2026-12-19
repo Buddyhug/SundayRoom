@@ -49,7 +49,7 @@ class OfflineSyncQueue<T>(
 
     fun enqueue(change: SyncEntity<T>): Boolean {
         requireLocalChange(change)
-        if (revoked) return false
+        if (revoked || (!change.isDeleted && isSuppressed(change))) return false
         val key = change.key()
         val winner = SyncConflictResolver.merge(entities[key], change) ?: return false
         if (winner != change) return false
@@ -121,13 +121,13 @@ class OfflineSyncQueue<T>(
         entities[SyncEntityKey(profileId, entityType, entityId)]
 
     fun visibleEntities(): List<SyncEntity<T>> = entities.values
-        .filterNot { entity -> isSuppressed(entity) }
+        .filterNot { entity -> entity.isDeleted || isSuppressed(entity) }
         .sortedWith(compareBy<SyncEntity<T>> { it.entityType.name }.thenBy { it.entityId })
 
     fun queuedChanges(): List<SyncEntity<T>> = if (revoked) {
         emptyList()
     } else {
-        pendingChanges.values.sortedWith(compareBy<SyncEntity<T>> { it.entityType.name }.thenBy { it.entityId })
+        pendingChanges.values.filter { it.isDeleted || !isSuppressed(it) }.sortedWith(compareBy<SyncEntity<T>> { it.entityType.name }.thenBy { it.entityId })
     }
 
     fun queuedResets(): List<HistoryReset> = if (revoked) {
@@ -140,7 +140,7 @@ class OfflineSyncQueue<T>(
 
     fun snapshot(): SyncQueueSnapshot<T> = SyncQueueSnapshot(
         entities = entities.values.sortedWith(compareBy<SyncEntity<T>> { it.entityType.name }.thenBy { it.entityId }),
-        pendingChanges = pendingChanges.values.sortedWith(compareBy<SyncEntity<T>> { it.entityType.name }.thenBy { it.entityId }),
+        pendingChanges = pendingChanges.values.filter { it.isDeleted || !isSuppressed(it) }.sortedWith(compareBy<SyncEntity<T>> { it.entityType.name }.thenBy { it.entityId }),
         resets = resets.values.sortedBy { it.scope.name },
         pendingResets = pendingResets.values.sortedBy { it.scope.name },
         cursor = cursor,
@@ -182,9 +182,11 @@ class OfflineSyncQueue<T>(
         val reset = when (entity.entityType) {
             SyncEntityType.WATCH_STATE -> resets[HistoryResetScope.WATCH_PROGRESS]
             SyncEntityType.WATCH_HISTORY -> resets[HistoryResetScope.WATCH_HISTORY]
-            else -> null
-        } ?: resets[HistoryResetScope.ALL_PROFILE_HISTORY]
-        return SyncConflictResolver.isSuppressedByReset(entity.version.changedAtMs, reset)
+            else -> return false
+        }
+        val changed = entity.version.changedAtMs
+        return SyncConflictResolver.isSuppressedByReset(changed, reset) ||
+            SyncConflictResolver.isSuppressedByReset(changed, resets[HistoryResetScope.ALL_PROFILE_HISTORY])
     }
 
     private fun applyReset(reset: HistoryReset) {
@@ -271,8 +273,15 @@ class DurableOfflineSyncQueue<T>(
     fun snapshot(): SyncQueueSnapshot<T> = queue.snapshot()
 
     private inline fun <R> persist(operation: () -> R): R {
-        val result = operation()
-        storage.save(profileId, deviceId, queue.snapshot())
-        return result
+        val before = queue.snapshot()
+        try {
+            val result = operation()
+            storage.save(profileId, deviceId, queue.snapshot())
+            return result
+        } catch (failure: Exception) {
+            // A failed revocation write must still block this session.
+            if (!queue.isRevoked()) queue.restore(before)
+            throw failure
+        }
     }
 }

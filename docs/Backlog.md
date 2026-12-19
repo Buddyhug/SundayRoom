@@ -200,3 +200,5 @@ The provider boundary now includes `SubtitleConsent`, a consent-aware search wra
 ## Cost and approval gate
 
 Prefer free/open-source libraries and local processing. Hosted services, paid API tiers, commercial sports data, AI translation credits, and production cloud plans require explicit approval, usage caps, and a documented data-handling decision before implementation.
+
+Local follow-up for CLD-04 and CLD-05 covers failed writes, retries after restart, deletion visibility, and independent history and favorite scopes. Hosted acceptance is still open. Playlist Studio now scopes guide exports to filtered channel mappings. API-04 has a measured desktop baseline with the decision to keep automatic translation disabled. See External-Integration-Acceptance.md.

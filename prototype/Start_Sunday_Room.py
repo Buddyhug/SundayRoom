@@ -1214,7 +1214,9 @@ class Handler(BaseHTTPRequestHandler):
                 200,
                 json_bytes(sync_store.push(profile_id, item.get('changes'), item.get('resets'))),
             )
-        except (SyncServiceError, TypeError, json.JSONDecodeError):
+        except OSError:
+            return self.respond(503, json_bytes({'error': 'sync_storage_unavailable'}))
+        except (SyncServiceError, TypeError, ValueError, RecursionError):
             return self.respond(400)
 
     def do_GET(self):

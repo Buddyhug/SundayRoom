@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from SyncService import SyncServiceError, SyncStore
@@ -17,6 +18,38 @@ class SyncServiceTests(unittest.TestCase):
             'payload': payload,
             'deletedAtMs': deleted_at,
         }
+
+    def test_disk_error_rolls_back_batch_cursor_and_acknowledgements(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'sync.json'
+            store = SyncStore(path)
+            store.push('profile-1', [self.change()], [])
+            before = store.pull('profile-1')
+            change = self.change(revision=2, changed_at=200)
+            reset = dict(profileId='profile-1', scope='WATCH_HISTORY', resetAtMs=200,
+                         issuedAtMs=200, deviceId='tv')
+            with patch('SyncService.os.replace', side_effect=OSError()):
+                with self.assertRaises(OSError):
+                    store.push('profile-1', [change], [reset])
+            self.assertEqual(before, store.pull('profile-1'))
+            self.assertEqual(before, SyncStore(path).pull('profile-1'))
+            self.assertEqual([path], list(path.parent.iterdir()))
+            for _ in range(2):
+                store.push('profile-1', [change], [reset])
+            page = SyncStore(path).pull('profile-1', '1')
+            self.assertEqual('3', page['cursor'])
+            self.assertEqual([change], page['changes'])
+            self.assertEqual([reset], page['resets'])
+
+    def test_nested_secrets_and_invalid_cursors_are_refused(self):
+        store = SyncStore()
+        for payload in ('{"rows":[{"apiKey":"x"}]}', '{"id":"https:\\/\\/fixture.invalid"}',
+                        '{"auth":"Bearer fixture"}', '{"refreshToken":"x"}'):
+            with self.assertRaises(SyncServiceError):
+                store.push('profile-1', [self.change(payload=payload)], [])
+        for bad in (True, 0.5, '-1', '0.0', '1'):
+            with self.assertRaises(SyncServiceError):
+                store.pull('profile-1', bad)
 
     def test_equal_version_tombstone_wins(self):
         store = SyncStore()

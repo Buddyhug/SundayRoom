@@ -3,6 +3,7 @@ import json
 import os
 import re
 import threading
+import tempfile
 from pathlib import Path
 
 
@@ -55,14 +56,23 @@ def _non_negative_int(value):
     return value
 
 
+def _sensitive_key(key):
+    normalized = re.sub(r'[-_\s]', '', key.casefold())
+    return normalized in {'url', 'uri', 'token', 'apikey', 'authorization', 'bearer',
+                          'secret', 'accesstoken', 'refreshtoken', 'password',
+                          'username', 'stream', 'streamurl', 'playlisturl', 'playbackurl'}
+
+
 def _contains_sensitive(value):
     if isinstance(value, dict):
         return any(
-            str(key).lower() in SENSITIVE_KEYS or _contains_sensitive(child)
+            _sensitive_key(str(key)) or _contains_sensitive(child)
             for key, child in value.items()
         )
     if isinstance(value, list):
         return any(_contains_sensitive(child) for child in value)
+    if isinstance(value, str):
+        return '://' in value or value.strip().casefold().startswith('bearer ')
     return False
 
 
@@ -91,6 +101,8 @@ def _normalize_entity(entity, profile_id):
     if entity_type not in ENTITY_TYPES:
         raise SyncServiceError()
     entity_id = _required_text(entity.get('entityId'), MAX_ENTITY_ID)
+    if '://' in entity_id or entity_id.casefold().startswith('bearer '):
+        raise SyncServiceError()
     entity_profile = _required_text(entity.get('profileId'), MAX_PROFILE_ID, r'[A-Za-z0-9._-]+')
     if entity_profile != profile_id:
         raise SyncServiceError()
@@ -190,21 +202,7 @@ class SyncStore:
             profile = self._profile_locked(profile_id)
             if start > profile['cursor']:
                 raise SyncServiceError()
-            changes = []
-            resets = []
-            for event in profile['events']:
-                if event['sequence'] <= start:
-                    continue
-                if event['kind'] == 'change':
-                    changes.append(_copy(event['value']))
-                else:
-                    resets.append(_copy(event['value']))
-            return {
-                'apiVersion': API_VERSION,
-                'cursor': str(profile['cursor']),
-                'changes': changes,
-                'resets': resets,
-            }
+            return self._page_locked(profile, start)
 
     def push(self, profile_id, changes, resets):
         profile_id = _required_text(profile_id, MAX_PROFILE_ID, r'[A-Za-z0-9._-]+')
@@ -215,7 +213,15 @@ class SyncStore:
         normalized_changes = [_normalize_entity(change, profile_id) for change in changes]
         normalized_resets = [_normalize_reset(reset, profile_id) for reset in resets]
         with self.lock:
-            profile = self._profile_locked(profile_id)
+            # Values are immutable once normalized. Stage the new containers
+            # separately so a failed disk write cannot advance any live cursor.
+            old = self.state['profiles'].get(profile_id)
+            profile = {
+                'cursor': old['cursor'] if old else 0,
+                'entities': dict(old['entities']) if old else {},
+                'resets': dict(old['resets']) if old else {},
+                'events': list(old['events']) if old else [],
+            }
             acknowledgements = []
             reset_acknowledgements = []
             for change in normalized_changes:
@@ -233,7 +239,10 @@ class SyncStore:
                     profile['resets'][reset['scope']] = _copy(winner)
                     self._append_event_locked(profile, 'reset', winner)
                 reset_acknowledgements.append(_copy(profile['resets'][reset['scope']]))
-            self._persist()
+            if profile['cursor'] != (old['cursor'] if old else 0):
+                candidate = {'profiles': {**self.state['profiles'], profile_id: profile}}
+                self._persist(candidate)
+                self.state = candidate
             return {
                 'apiVersion': API_VERSION,
                 'acknowledgedChanges': acknowledgements,
@@ -269,7 +278,7 @@ class SyncStore:
     def _cursor(self, cursor):
         if cursor in (None, ''):
             return 0
-        if isinstance(cursor, bool):
+        if isinstance(cursor, bool) or not isinstance(cursor, (int, str)) or not re.fullmatch(r"[0-9]{1,20}", str(cursor)):
             raise SyncServiceError()
         try:
             value = int(cursor)
@@ -332,16 +341,19 @@ class SyncStore:
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             return {'profiles': {}}
 
-    def _persist(self):
+    def _persist(self, candidate):
         if self.path is None:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self.path.with_name(f'.{self.path.name}.{os.getpid()}.tmp')
-        try:
-            temporary.write_text(json.dumps(self.state, separators=(',', ':')), encoding='utf-8')
-            os.replace(temporary, self.path)
-        finally:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=self.path.parent,
+                                         prefix='.sync-', delete=False) as output:
+            temporary = Path(output.name)
             try:
-                temporary.unlink()
-            except FileNotFoundError:
-                pass
+                json.dump(candidate, output, separators=(',', ':'))
+                output.flush()
+                os.fsync(output.fileno())
+                output.close()
+                os.replace(temporary, self.path)
+            finally:
+                output.close()
+                temporary.unlink(missing_ok=True)
