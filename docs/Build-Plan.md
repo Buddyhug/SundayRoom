@@ -164,10 +164,15 @@ component is intentionally not wired to the UI or a live provider; native
 registration and real authorized test data remain required.
 
 Yahoo sign-in uses a public-client PKCE attempt model with a preview-specific
-redirect. Complete the Android callback, secure token handling and real Yahoo
-verification before connecting refresh or marking API-05 accepted.
+redirect. The experimental Android callback is implemented in preview;
+complete real Yahoo verification before connecting refresh or accepting API-05.
 
 The Yahoo public-client token exchange is a standalone transport/parser slice;
-its response handling and failure cases are fixture tested. The Shield UI and
-live integration must wait for lifecycle-safe callback handling and secure
-session persistence. A successful local test is not Yahoo acceptance.
+its response handling and failure cases are fixture tested. A session-only
+preview sign-in is implemented; live integration requires validation. Project
+rules prohibit token persistence. A local test is not Yahoo acceptance.
+
+Preview-only Yahoo sign-in opens an external browser and validates a single-use
+callback before a public-client exchange. It does not persist tokens or connect
+the fantasy feed. Real-account acceptance and authorized API mapping remain
+open before implementing automatic Yahoo refresh.

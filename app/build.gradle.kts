@@ -68,7 +68,7 @@ android {
     }
 
     sourceSets.getByName("androidTvBeta").manifest.srcFile("src/androidTv/AndroidManifest.xml")
-    sourceSets.getByName("androidTvPreview").manifest.srcFile("src/androidTv/AndroidManifest.xml")
+    sourceSets.getByName("androidTvPreview").manifest.srcFile("src/androidTvPreview/AndroidManifest.xml")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

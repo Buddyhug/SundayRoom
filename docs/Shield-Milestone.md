@@ -312,9 +312,15 @@ playback; current imported Yahoo scores remain manually refreshed snapshots.
 
 A Yahoo public-client authorization attempt model now validates a preview
 callback with a single-use state and expiry. It is not yet connected to the
-Shield UI, Android deep links, token exchange or live scores. No new login
-experience is available in this checkpoint.
+Shield UI, Android deep links, token exchange or live scores at that point.
+The following preview checkpoint adds an experimental sign-in test.
 
-The Yahoo token-exchange boundary now has fixture-tested public-client code
-and refresh requests. It is not connected to sign-in, encrypted storage or
-fantasy refresh and has not been tested against Yahoo or on Shield.
+The Yahoo token-exchange boundary has fixture-tested public-client code and
+refresh requests; the preview sign-in test below uses it in memory. Fantasy
+refresh has not been tested against Yahoo or on Shield.
+
+The preview adds a Yahoo sign-in test under Settings, using the device browser,
+preview-only custom-scheme callback and in-memory token exchange. It is not a
+Yahoo fantasy data connection, does not refresh scores, and must be verified
+with Yahoo and a Shield browser. The sign-in session is not stored and does not
+survive process death. Existing playback and imported snapshots remain separate.

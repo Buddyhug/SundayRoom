@@ -157,3 +157,9 @@ YahooTokenExchange is tested using synthetic responses and a fake transport;
 never log HTTP forms, callback URLs, bodies or token fields. Its fixed token
 endpoint refuses redirects, and 64 KiB is the maximum response body. No
 client ID or secret is committed. Tests are not evidence of live Yahoo access.
+
+The experimental Yahoo sign-in UI is available only in the preview build.
+Enter the public Client ID locally; never log the browser URL, callback, code,
+verifier, responses or tokens. The process-only session is discarded at
+activity destruction or explicit sign-out. A missing browser or a process death
+requires starting over. Test on an actual Shield before claiming compatibility.

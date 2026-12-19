@@ -236,10 +236,14 @@ provider response mapping and physical acceptance remain open.
 
 Yahoo authorization checkpoint: the registered Shield preview redirect and a
 single-use, time-limited public-client authorization attempt are modeled and
-tested. Browser launch, deep-link handling, token exchange and secure storage
-are not wired; native Yahoo login and automatic refresh remain incomplete.
+tested. This earlier checkpoint was followed by the experimental preview
+flow below; automatic refresh remains incomplete.
 
-Yahoo checkpoint: a tested, unwired public-client token exchange boundary now
-supports authorization-code and refresh requests with bounded responses.
-Device sign-in, encrypted token storage, rotation recovery, provider API
-mapping, actual Yahoo compatibility and automatic refresh remain open.
+Yahoo token exchange supports authorization-code and refresh requests with
+bounded responses. Provider API mapping, actual Yahoo compatibility and
+automatic refresh remain open; project rules prohibit token persistence.
+
+Yahoo sign-in is now an experimental session-only Shield preview flow. It
+has not been tested with Yahoo or on a physical Shield; it does not fetch
+matchups or automatically refresh. Current project instructions prohibit token
+persistence, so sign-in must be repeated after process death.

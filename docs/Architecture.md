@@ -181,7 +181,14 @@ provider validation remain open and must not log callback URLs or secrets.
 
 Yahoo's isolated public-client token exchange uses a fixed HTTPS endpoint,
 bounded response bodies and disabled redirect following. It reports sanitized
-outcomes and redacts token objects from string representations. It is not
-wired to browser callbacks, token storage, the UI or automatic refresh. The
-caller must keep a replacement refresh token only in memory, as required by
+outcomes and redacts token objects from string representations. The preview sign-in test wires it to an in-memory callback; it is not connected
+to token storage or automatic refresh. The caller must keep a replacement refresh token only in memory, as required by
 AGENTS.md; no automatic retry after an ambiguous exchange is performed.
+
+The Android TV preview provides an experimental external-browser Yahoo sign-in
+flow using an in-memory attempt and tokens. Its preview-only deep link matches
+the registered custom scheme; state validation precedes token exchange, and
+callbacks are not logged or retained in the activity intent. Sign-out, activity
+destruction and process death clear the session; no provider token is saved.
+It does not fetch Yahoo fantasy data. Real provider compatibility, browser
+availability, deep-link handling, and platform security remain to be tested.

@@ -94,6 +94,10 @@ import com.sundayroom.app.data.IslandSize
 import com.sundayroom.app.data.MiniIslandLabels
 import com.sundayroom.app.data.FantasyScoreAlertMode
 import com.sundayroom.app.data.FantasyScoreChange
+import com.sundayroom.app.data.YahooAuthorizationAttempt
+import com.sundayroom.app.data.YahooTokenExchange
+import com.sundayroom.app.data.YahooTokenResult
+import com.sundayroom.app.data.YahooTokens
 import com.sundayroom.app.data.YahooMatchupSnapshot
 import com.sundayroom.app.data.FantasyDataStatus
 import com.sundayroom.app.data.FantasyMatchup
@@ -378,6 +382,13 @@ class MainActivity : Activity() {
     private lateinit var sleeperRosterInput: EditText
     private lateinit var fantasyConnectButton: Button
     private lateinit var fantasyStatusLabel: TextView
+    private lateinit var yahooClientInput: EditText
+    private lateinit var yahooAuthStatus: TextView
+    private var yahooAuthMessage = "Not signed in"
+    private var yahooAttempt: YahooAuthorizationAttempt? = null
+    private var yahooPendingClientId: String? = null
+    private var yahooSession: YahooTokens? = null
+    private val yahooAuthGate = RequestGate()
     private var selectedChannelGroup = ChannelFilter.ALL_GROUP
     private var excludeAdultChannels = true
     private var playerHostTarget: FrameLayout? = null
@@ -524,12 +535,14 @@ class MainActivity : Activity() {
         restoreXtreamSession()
         restoreSleeperConnection()
         handleAutomationIntent(intent)
+        handleYahooCallback(intent)
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleAutomationIntent(intent)
+        handleYahooCallback(intent)
     }
 
     private fun createPlayer() {
@@ -1660,6 +1673,15 @@ class MainActivity : Activity() {
         fantasyPanel.addView(fantasyStatusLabel)
         fantasyPanel.addView(button("Import Yahoo matchup snapshot") { launchImport(ImportType.YAHOO_SNAPSHOT) }, LinearLayout.LayoutParams(-1, dp(54)))
         fantasyPanel.addView(label("Import Yahoo scores from a private JSON export. Manual updates only; automatic refresh requires approved Yahoo authorization.", 13f, mutedColor, false))
+        if (applicationContext.packageName == "com.sundayroom.app.tv.preview") {
+            yahooClientInput = inputField("Yahoo Client ID / Consumer Key").apply { isSaveEnabled = false }
+            fantasyPanel.addView(yahooClientInput, LinearLayout.LayoutParams(-1, dp(56)))
+            fantasyPanel.addView(button("Test Yahoo sign-in") { startYahooSignIn() }, LinearLayout.LayoutParams(-1, dp(54)))
+            fantasyPanel.addView(button("Clear Yahoo sign-in") { clearYahooSignIn() }, LinearLayout.LayoutParams(-1, dp(54)))
+            yahooAuthStatus = label(yahooAuthMessage, 13f, mutedColor, false)
+            fantasyPanel.addView(yahooAuthStatus)
+            fantasyPanel.addView(label("Sign-in test only; scores still require a snapshot. Session is cleared when the app process ends.", 13f, mutedColor, false))
+        }
         scoreAlertButton = button("Score alerts · ${scoreAlertMode.label}") { chooseScoreAlertMode() }
         fantasyPanel.addView(scoreAlertButton, LinearLayout.LayoutParams(-1, dp(54)))
         column.addView(fantasyPanel)
@@ -5484,6 +5506,85 @@ class MainActivity : Activity() {
         toast("Sample fantasy fixtures active")
     }
 
+    private fun setYahooAuthMessage(message: String) {
+        yahooAuthMessage = message
+        if (::yahooAuthStatus.isInitialized) yahooAuthStatus.text = message
+    }
+
+    private fun clearYahooSignIn() {
+        yahooAuthGate.begin()
+        yahooAttempt = null
+        yahooPendingClientId = null
+        yahooSession = null
+        if (::yahooClientInput.isInitialized) yahooClientInput.text.clear()
+        setYahooAuthMessage("Not signed in")
+    }
+
+    private fun startYahooSignIn() {
+        val client = yahooClientInput.text.toString().trim()
+        val attempt = runCatching { YahooAuthorizationAttempt.create(client, SystemClock.elapsedRealtime()) }.getOrNull()
+        if (attempt == null) {
+            setYahooAuthMessage("Enter a valid Yahoo Client ID")
+            return
+        }
+        yahooAuthGate.begin()
+        yahooAttempt = attempt
+        yahooPendingClientId = client
+        yahooSession = null
+        val browser = Intent(Intent.ACTION_VIEW, Uri.parse(attempt.authorizationUrl())).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+        }
+        try {
+            startActivity(browser)
+            setYahooAuthMessage("Complete Yahoo sign-in in your browser")
+        } catch (_: android.content.ActivityNotFoundException) {
+            yahooAttempt = null
+            yahooPendingClientId = null
+            setYahooAuthMessage("No browser available on this device")
+        }
+    }
+
+    private fun handleYahooCallback(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW || intent.data?.scheme != "com.sundayroom.app.tv.preview") return
+        val callback = intent.dataString
+        intent.data = null // Do not retain authorization responses in the activity intent.
+        val attempt = yahooAttempt
+        val client = yahooPendingClientId
+        if (callback == null || attempt == null || client == null) {
+            setYahooAuthMessage("Sign-in expired; start again")
+            return
+        }
+        when (val result = attempt.receive(callback, SystemClock.elapsedRealtime())) {
+            null -> setYahooAuthMessage("Invalid or expired Yahoo sign-in response")
+            YahooAuthorizationAttempt.Result.Declined -> {
+                yahooAttempt = null
+                yahooPendingClientId = null
+                setYahooAuthMessage("Yahoo sign-in was declined")
+            }
+            is YahooAuthorizationAttempt.Result.Code -> {
+                yahooAttempt = null
+                yahooPendingClientId = null
+                val request = yahooAuthGate.begin()
+                setYahooAuthMessage("Checking Yahoo sign-in…")
+                executeNetwork {
+                    val response = YahooTokenExchange().exchangeCode(client, result.authorizationCode, result.codeVerifier)
+                    mainHandler.post {
+                        if (activityDestroyed || !yahooAuthGate.isCurrent(request)) return@post
+                        when (response) {
+                            is YahooTokenResult.Success -> {
+                                yahooSession = response.tokens
+                                setYahooAuthMessage("Yahoo sign-in succeeded · scores still use snapshot")
+                            }
+                            YahooTokenResult.AuthorizationRequired -> setYahooAuthMessage("Yahoo authorization failed; start again")
+                            YahooTokenResult.TemporaryFailure -> setYahooAuthMessage("Yahoo unavailable; start sign-in again")
+                            YahooTokenResult.InvalidResponse -> setYahooAuthMessage("Yahoo sign-in response unavailable")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private fun yahooSnapshotFile() = android.util.AtomicFile(java.io.File(noBackupFilesDir, "yahoo-snapshot.json"))
 
     private fun clearYahooSnapshot(source: String) {
@@ -6357,6 +6458,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         activityDestroyed = true
+        clearYahooSignIn()
         clearScoreAlert()
         cancelBufferingWatchdog()
         mainHandler.removeCallbacks(mediaWatchTicker)
