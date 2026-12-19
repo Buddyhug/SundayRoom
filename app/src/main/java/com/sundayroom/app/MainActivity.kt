@@ -1,6 +1,7 @@
 package com.sundayroom.app
 
 import com.sundayroom.app.data.RedZoneFeed
+import com.sundayroom.app.data.Commissioner
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
@@ -393,7 +394,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private enum class ImportType { M3U, XMLTV, EXTERNAL_CAPTIONS, LOCAL_WATCH_STATE, LOCAL_METADATA, HOUSEHOLD_BACKUP }
+    private enum class ImportType { COMMISSIONER, M3U, XMLTV, EXTERNAL_CAPTIONS, LOCAL_WATCH_STATE, LOCAL_METADATA, HOUSEHOLD_BACKUP }
 
     private data class PendingTextExport(
         val fileName: String,
@@ -1257,6 +1258,8 @@ class MainActivity : Activity() {
         matchupSidebar.addView(button("What do I need?") { showWhatDoINeed() }, LinearLayout.LayoutParams(-1, dp(50)))
         matchupSidebar.addView(space(6))
         matchupSidebar.addView(button("Recap relevant plays") { showFantasyRecap() }, LinearLayout.LayoutParams(-1, dp(50)))
+        matchupSidebar.addView(space(6))
+        matchupSidebar.addView(button("Commissioner boards") { showCommissionerBoard() }, LinearLayout.LayoutParams(-1, dp(50)))
         dashboard.addView(matchupSidebar, LinearLayout.LayoutParams(0, -2, 0.32f))
 
         column.addView(dashboard)
@@ -2880,6 +2883,88 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun showCommissionerBoard() {
+        val pages = runCatching {
+            openFileInput("commissioner.json").bufferedReader().use { Commissioner.parse(it.readText()) }
+        }.getOrDefault(emptyList())
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(14), dp(22), dp(14))
+            setBackgroundColor(Color.rgb(10, 20, 35))
+        }
+        val heading = label("Commissioner boards", 20f, accentColor, true)
+        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(rows) }
+        val actions = LinearLayout(this)
+        var page = 0
+        fun render(index: Int) {
+            if (pages.isEmpty()) {
+                rows.addView(label("Import the JSON file from SundayRoom Commissioner, or run the Windows installer with your board.", 16f, textColor, false))
+                return
+            }
+            page = (index + pages.size) % pages.size
+            val item = pages[page]
+            heading.text = "${page + 1} / ${pages.size}    ${item.title}"
+            rows.removeAllViews()
+            item.lines.forEachIndexed { i, line ->
+                val row = label(line, 16f, textColor, i == 0)
+                row.setPadding(dp(8), dp(6), dp(8), dp(6))
+                if (i % 2 == 0) row.setBackgroundColor(Color.rgb(23, 37, 56))
+                rows.addView(row)
+            }
+            scroll.scrollTo(0, 0)
+        }
+        val dialog = AlertDialog.Builder(this).setView(panel).create()
+        if (pages.size > 1) {
+            actions.addView(button("Previous") { render(page - 1) })
+            actions.addView(button("Next") { render(page + 1) })
+        }
+        actions.addView(button("Import board") {
+            try {
+                launchImport(ImportType.COMMISSIONER)
+                dialog.dismiss()
+            } catch (_: android.content.ActivityNotFoundException) {
+                pendingImport = null
+                toast("No file picker. Use the Windows installer to load boards.")
+            }
+        })
+        actions.addView(button("Close") { dialog.dismiss() })
+        panel.addView(heading)
+        panel.addView(actions)
+        panel.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        render(0)
+        dialog.show()
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.86).toInt(),
+            (resources.displayMetrics.heightPixels * 0.88).toInt())
+    }
+
+    private fun importCommissionerBoard(uri: android.net.Uri) {
+        executeNetwork {
+            val result = runCatching {
+                val bytes = contentResolver.openInputStream(uri)!!.use { input ->
+                    val out = ByteArrayOutputStream()
+                    val block = ByteArray(4096)
+                    while (true) {
+                        val n = input.read(block)
+                        if (n < 0) break
+                        require(out.size() + n <= Commissioner.LIMIT)
+                        out.write(block, 0, n)
+                    }
+                    out.toByteArray()
+                }
+                Commissioner.parse(String(bytes, Charsets.UTF_8))
+                openFileOutput("commissioner.tmp", MODE_PRIVATE).use { it.write(bytes) }
+                check(getFileStreamPath("commissioner.tmp").renameTo(getFileStreamPath("commissioner.json")))
+            }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    if (result.isFailure) toast("Could not import board. Choose a SundayRoom board JSON file.")
+                    showCommissionerBoard()
+                }
+            }
+        }
+    }
+
     private fun showFantasyRecap() {
         val matchup = fantasyDataSource.currentMatchup()
         val recap = fantasyDataSource.currentRecap()
@@ -4343,7 +4428,7 @@ class MainActivity : Activity() {
         pendingImport = type
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            this.type = if (type == ImportType.LOCAL_WATCH_STATE ||
+            this.type = if (type == ImportType.COMMISSIONER || type == ImportType.LOCAL_WATCH_STATE ||
                 type == ImportType.LOCAL_METADATA ||
                 type == ImportType.HOUSEHOLD_BACKUP
             ) "*/*" else "text/*"
@@ -4709,6 +4794,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
+            ImportType.COMMISSIONER -> importCommissionerBoard(uri)
             ImportType.EXTERNAL_CAPTIONS -> importExternalCaptions(uri)
             ImportType.LOCAL_WATCH_STATE -> importLocalWatchState(uri)
             ImportType.LOCAL_METADATA -> importLocalMetadata(uri)
