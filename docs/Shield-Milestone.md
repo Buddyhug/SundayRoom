@@ -124,3 +124,27 @@ A newly generated isolated debug key cannot replace a differently signed
 installed TV APK. Build with the original local signing configuration for
 an in-place update; do not uninstall or clear app data to bypass a signature
 mismatch. Board-only import does not require a matching signing key.
+
+### Game Day visual refresh
+
+The classic palette is now deep pine with the existing lime and lavender
+team accents. The native Game Day layout uses a measured 16:9 broadcast
+card, a compact scorecard with separate actual scores, sample-only
+projections, a points-share bar (not win probability), compact player rows,
+a full-roster dialog, and remote-focusable Watch Next tiles. Wide screens use
+two columns; narrow screens stack the cards. Active navigation and expanded
+sidebar tabs retain visible selection. The broadcast and guide resource IDs,
+single player host, Select-to-expand and Back restoration paths are unchanged.
+
+On the Shield, confirm the focused outline remains visible in every team
+theme, the broadcast fits without clipping, the active tab is distinct from
+remote focus, all action buttons and both rosters are reachable, and the
+existing Shield journey remains green. Verify the sample labels and lack of
+unavailable odds or projections in connected mode. Browser visual references
+are illustrative only, not physical device screenshots.
+
+Facelift checkpoint: both Android unit variants passed 284 tests, all 17
+local regression checks passed, and debug, dedicated TV and mobile APK
+assembly plus artifact contracts passed. Physical focus, rendering and
+single-connection checks still require the connected Shield and its
+existing signing configuration.

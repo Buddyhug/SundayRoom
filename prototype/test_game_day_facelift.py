@@ -1,0 +1,41 @@
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = (ROOT / "app/src/main/java/com/sundayroom/app/MainActivity.kt").read_text()
+
+
+def function(name):
+    return SOURCE.split(f"private fun {name}(", 1)[1].split("\n    }", 1)[0]
+
+
+class GameDayFaceliftTest(unittest.TestCase):
+    def test_player_slots_keep_existing_identity_and_focus(self):
+        game = function("buildGameScreen")
+        self.assertIn("id = R.id.shield_broadcast_surface", game)
+        self.assertIn("onSelect = { enterExpanded() }", game)
+        self.assertIn("cardVideoSlot = BroadcastVideoSlot", game)
+        self.assertIn("R.id.shield_open_live_guide", game)
+        self.assertIn("attachPlayer(cardVideoSlot, expanded = false)", function("showScreen"))
+        self.assertIn("attachPlayer(expandedVideoSlot, expanded = true)", function("showScreen"))
+        self.assertIn("broadcastFocus.requestFocus()", function("showScreen"))
+        self.assertIn("Broadcast expanded", function("buildExpandedScreen"))
+
+    def test_presentation_never_tunes_or_builds_player(self):
+        for name in ("matchupScorecard", "roster", "showFullMatchupRosters"):
+            body = function(name)
+            for operation in ("playChannel(", "prepare(", "setMediaItem(", "attachPlayer(", "ExoPlayer.Builder("):
+                self.assertNotIn(operation, body, name)
+
+    def test_scorecard_is_clear_about_data_and_does_not_fake_win_probability(self):
+        card = function("matchupScorecard")
+        self.assertIn("matchup.status.label", card)
+        self.assertIn("matchup.status == FantasyDataStatus.SAMPLE", card)
+        self.assertIn("GameDayPresentation.scoreShare", card)
+        self.assertNotIn("winProbability", card)
+        self.assertIn("limit = 3", function("buildGameScreen"))
+        self.assertIn("showFullMatchupRosters()", function("buildGameScreen"))
+
+
+if __name__ == "__main__":
+    unittest.main()

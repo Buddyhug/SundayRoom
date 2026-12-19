@@ -18,6 +18,10 @@ import android.os.SystemClock
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.text.TextUtils
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -84,6 +88,8 @@ import com.sundayroom.app.data.CompanionEndpointParser
 import com.sundayroom.app.data.CompanionPlaybackState
 import com.sundayroom.app.data.FantasyDataSource
 import com.sundayroom.app.data.FantasyDataStatus
+import com.sundayroom.app.data.FantasyMatchup
+import com.sundayroom.app.data.FantasyTeam
 import com.sundayroom.app.data.FantasyInsights
 import com.sundayroom.app.data.MatchupState
 import com.sundayroom.app.data.MatchupStateResolver
@@ -287,6 +293,7 @@ class MainActivity : Activity() {
     private var recapFilter = FantasyRecapFilter.ALL
     private var recapMode = FantasyRecapMode.LIVE
     private var expandedTab = GameDayTab.MATCHUP
+    private val expandedTabControls = mutableMapOf<GameDayTab, Button>()
 
     private lateinit var player: ExoPlayer
     private lateinit var playerView: PlayerView
@@ -294,6 +301,7 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var content: FrameLayout
     private lateinit var nav: LinearLayout
+    private val navDestinations = mutableMapOf<Screen, Button>()
     private lateinit var gameScreen: View
     private lateinit var guideScreen: View
     private lateinit var moviesScreen: View
@@ -1109,7 +1117,7 @@ class MainActivity : Activity() {
             themed { setBackgroundColor(backgroundColor) }
         }
         nav = buildNavigation()
-        root.addView(nav, LinearLayout.LayoutParams(-1, dp(76)))
+        root.addView(nav, LinearLayout.LayoutParams(-1, dp(64)))
         content = FrameLayout(this).apply {
             themed { setBackgroundColor(backgroundColor) }
         }
@@ -1141,21 +1149,30 @@ class MainActivity : Activity() {
     private fun buildNavigation(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(28), dp(10), dp(28), dp(10))
-        themed { setBackgroundColor(surfaceColor) }
-        addView(View(this@MainActivity).apply {
-            themed { setBackgroundColor(activeRoom.primary) }
-        }, LinearLayout.LayoutParams(dp(6), dp(22)))
-        addView(View(this@MainActivity).apply {
-            themed { setBackgroundColor(activeRoom.secondary) }
-        }, LinearLayout.LayoutParams(dp(6), dp(22)).apply { marginStart = dp(3); marginEnd = dp(9) })
-        roomWordmark = label(roomTitle(), 18f, accentColor, true)
-        addView(roomWordmark, LinearLayout.LayoutParams(0, -1, 1f))
-        addView(navButton("Game Day") { showScreen(Screen.GAME_DAY) }, navButtonParams())
-        addView(navButton("Live Guide") { openGuide() }, navButtonParams())
-        addView(navButton("Movies") { showScreen(Screen.MOVIES) }, navButtonParams())
-        addView(navButton("Series") { showScreen(Screen.SERIES) }, navButtonParams())
-        addView(navButton("Settings") { showScreen(Screen.SETTINGS) }, navButtonParams())
+        val wide = isWideGameDay()
+        setPadding(dp(if (wide) 24 else 8), dp(7), dp(if (wide) 24 else 8), dp(7))
+        themed { background = roomPanel(backgroundColor, 0) }
+        navDestinations.clear()
+        roomWordmark = label(roomTitle(), 19f, accentColor, true).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        if (wide) addView(roomWordmark, LinearLayout.LayoutParams(0, -1, 1f))
+        // Keep the brand available for theme updates when the small screen has
+        // only enough horizontal space for navigation.
+        listOf(
+            Triple(Screen.GAME_DAY, "Game Day", { showScreen(Screen.GAME_DAY) }),
+            Triple(Screen.GUIDE, "Live Guide", { openGuide() }),
+            Triple(Screen.MOVIES, "Movies", { showScreen(Screen.MOVIES) }),
+            Triple(Screen.SERIES, "Series", { showScreen(Screen.SERIES) }),
+            Triple(Screen.SETTINGS, "Settings", { showScreen(Screen.SETTINGS) })
+        ).forEach { (destination, title, action) ->
+            val control = navButton(title, action)
+            navDestinations[destination] = control
+            val params = if (wide) navButtonParams() else LinearLayout.LayoutParams(0, -1, 1f)
+            addView(control, params)
+        }
     }
 
     private fun buildGameScreen(): View {
@@ -1164,110 +1181,106 @@ class MainActivity : Activity() {
         scroll.setOnScrollChangeListener { _, _, _, _, _ -> schedulePlayerHostLayout() }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(36), dp(26), dp(36), dp(42))
+            setPadding(dp(if (isWideGameDay()) 24 else 12), dp(12), dp(if (isWideGameDay()) 24 else 12), dp(28))
         }
         scroll.addView(column)
 
+        val wide = isWideGameDay()
         val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val headingText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        headingText.addView(label(matchup.weekLabel, 11f, mutedColor, true))
-        headingText.addView(label("Game Day", 34f, textColor, true))
+        if (!wide) headingText.addView(label("Game Day", 24f, textColor, true))
+        headingText.addView(label("${matchup.weekLabel} · ${matchup.leagueName}", 13f, mutedColor, false).apply {
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        })
         heading.addView(headingText, LinearLayout.LayoutParams(0, -2, 1f))
-        heading.addView(button("Open Live Guide", R.id.shield_open_live_guide) { openGuide() }, LinearLayout.LayoutParams(-2, dp(52)))
+        heading.addView(button("Open Live Guide", R.id.shield_open_live_guide) { openGuide() }, LinearLayout.LayoutParams(-2, dp(46)))
         column.addView(heading)
-        column.addView(space(16))
+        column.addView(space(10))
 
         val dashboard = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            themed { background = rounded(surfaceColor, dp(18)) }
+            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            gravity = Gravity.TOP
         }
-        val cardHeading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val matchupTitle = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        matchupTitle.addView(label("MY MATCHUP", 11f, mutedColor, true))
-        matchupTitle.addView(label(matchup.myTeam.name, 25f, myTeamColor, true))
-        matchupTitle.addView(label("vs. ${matchup.opponent.name}", 15f, opponentColor, false))
-        cardHeading.addView(matchupTitle, LinearLayout.LayoutParams(0, -2, 1f))
-        val score = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
-        score.addView(label(if (matchup.status == FantasyDataStatus.SAMPLE) "SAMPLE SCORES" else "${matchup.status.label.uppercase()} SCORES", 10f, warmColor, true))
-        score.addView(label("${scoreLabel(matchup.myTeam.score)}  /  ${scoreLabel(matchup.opponent.score)}", 21f, textColor, true))
-        score.addView(label(matchupMarginLabel(matchup.myTeam.score, matchup.opponent.score), 12f, warmColor, true))
-        score.addView(label("${matchup.leagueName} · $fantasySourceLabel", 11f, mutedColor, false))
-        cardHeading.addView(score)
-
-        val broadcastColumn = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        broadcastColumn.addView(label("CURRENT BROADCAST", 11f, mutedColor, true))
-        broadcastColumn.addView(label("RedZone", 22f, textColor, true))
-        broadcastColumn.addView(space(8))
-
+        val broadcastColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         broadcastFocus = BroadcastFocusFrame(this).apply {
             id = R.id.shield_broadcast_surface
-            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setPadding(dp(3), dp(3), dp(3), dp(3))
             onSelect = { enterExpanded() }
             contentDescription = "RedZone broadcast. Press Select to expand."
+            themed {
+                background = roomPanel(surfaceColor, 12)
+                focusStrokeColor = accentColor()
+            }
         }
-        cardVideoSlot = FrameLayout(this).apply {
+        cardVideoSlot = BroadcastVideoSlot(this).apply {
             setBackgroundColor(Color.BLACK)
             addView(progressOverlay(), FrameLayout.LayoutParams(-1, -1))
         }
-        broadcastFocus.addView(cardVideoSlot, FrameLayout.LayoutParams(-1, dp(360)))
-        broadcastColumn.addView(broadcastFocus, LinearLayout.LayoutParams(-1, dp(368)))
-        broadcastColumn.addView(space(6))
-        val selectHint = label("SELECT TO EXPAND  ·  SAME PLAYER / ONE PROVIDER CONNECTION", 10f, mutedColor, true)
-        selectHint.gravity = Gravity.CENTER
-        broadcastColumn.addView(selectHint, LinearLayout.LayoutParams(-1, dp(32)))
-        broadcastColumn.addView(space(4))
+        broadcastFocus.addView(cardVideoSlot, FrameLayout.LayoutParams(-1, -2))
+        broadcastColumn.addView(broadcastFocus, LinearLayout.LayoutParams(-1, -2))
 
-        val sourceRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        gameStatus = label("Ready to play", 13f, mutedColor, false)
-        sourceRow.addView(gameStatus, LinearLayout.LayoutParams(0, -2, 1f))
+        val sourceRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(5), dp(4), dp(5), dp(4))
+        }
+        val sourceText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        sourceText.addView(label("RedZone", 17f, textColor, true))
+        gameStatus = label("Ready to play", 12f, mutedColor, false).apply {
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        sourceText.addView(gameStatus)
+        sourceRow.addView(sourceText, LinearLayout.LayoutParams(0, -2, 1f))
+        if (wide) sourceRow.addView(label("Select to expand", 12f, accentColor, true))
         retryButton = button("Retry feed") { retryCurrentOrNextFeed() }.apply { visibility = View.GONE }
-        sourceRow.addView(retryButton, LinearLayout.LayoutParams(-2, dp(50)))
+        sourceRow.addView(retryButton, LinearLayout.LayoutParams(-2, dp(48)))
         broadcastColumn.addView(sourceRow)
-        broadcastColumn.addView(space(6))
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        actions.addView(button("▶  Play RedZone") { playRedZone() }, LinearLayout.LayoutParams(-2, dp(54)))
-        actions.addView(space(10))
-        actions.addView(button("Import M3U") { launchImport(ImportType.M3U) }, LinearLayout.LayoutParams(-2, dp(54)))
-        actions.addView(space(10))
-        actions.addView(button("Settings") { showScreen(Screen.SETTINGS) }, LinearLayout.LayoutParams(-2, dp(54)))
+        actions.addView(primaryButton("▶  Play RedZone") { playRedZone() }, LinearLayout.LayoutParams(0, dp(48), 1.25f))
+        actions.addView(space(8))
+        actions.addView(button("Import M3U") { launchImport(ImportType.M3U) }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        actions.addView(space(8))
+        actions.addView(button("Settings") { showScreen(Screen.SETTINGS) }, LinearLayout.LayoutParams(0, dp(48), 0.9f))
         broadcastColumn.addView(actions)
-        dashboard.addView(broadcastColumn, LinearLayout.LayoutParams(0, -2, 0.68f))
+        dashboard.addView(broadcastColumn, if (wide) LinearLayout.LayoutParams(0, -2, 0.66f) else LinearLayout.LayoutParams(-1, -2))
 
         val matchupSidebar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(2), dp(4), dp(2))
+            setPadding(dp(14), dp(10), dp(14), dp(12))
+            themed { background = roomPanel(surfaceColor, 14) }
         }
-        matchupSidebar.addView(label("MATCHUP", 11f, mutedColor, true))
-        matchupSidebar.addView(label(matchup.myTeam.name, 25f, myTeamColor, true).apply {
-            setSingleLine(true)
-        })
-        matchupSidebar.addView(label("vs. ${matchup.opponent.name}", 15f, opponentColor, false).apply {
-            setSingleLine(true)
-        })
-        matchupSidebar.addView(space(10))
-        matchupSidebar.addView(roster(matchup.myTeam.name, myTeamColor, scoreLabel(matchup.myTeam.score), matchup.myTeam.players.map(::fantasyPlayerLabel)))
+        matchupSidebar.addView(matchupScorecard(matchup))
         matchupSidebar.addView(space(8))
-        matchupSidebar.addView(roster(matchup.opponent.name, opponentColor, scoreLabel(matchup.opponent.score), matchup.opponent.players.map(::fantasyPlayerLabel)))
-        matchupSidebar.addView(space(10))
-        matchupSidebar.addView(label("${matchup.status.label} · $fantasySourceStatus", 12f, warmColor, true))
+        matchupSidebar.addView(roster(matchup.myTeam, myTeamColor, limit = 3))
         matchupSidebar.addView(space(6))
-        matchupSidebar.addView(button("What do I need?") { showWhatDoINeed() }, LinearLayout.LayoutParams(-1, dp(50)))
-        matchupSidebar.addView(space(6))
-        matchupSidebar.addView(button("Recap relevant plays") { showFantasyRecap() }, LinearLayout.LayoutParams(-1, dp(50)))
-        matchupSidebar.addView(space(6))
-        matchupSidebar.addView(button("Commissioner boards") { showCommissionerBoard() }, LinearLayout.LayoutParams(-1, dp(50)))
-        dashboard.addView(matchupSidebar, LinearLayout.LayoutParams(0, -2, 0.32f))
+        matchupSidebar.addView(roster(matchup.opponent, opponentColor, limit = 3))
+        matchupSidebar.addView(button("Both rosters") { showFullMatchupRosters() }, LinearLayout.LayoutParams(-1, dp(48)))
+        dashboard.addView(matchupSidebar, if (wide) LinearLayout.LayoutParams(0, -2, 0.34f).apply {
+            marginStart = dp(14)
+        } else LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
 
         column.addView(dashboard)
-        column.addView(space(20))
+        column.addView(space(10))
+        val matchupActions = LinearLayout(this).apply { orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
+        listOf(
+            "What do I need?" to { showWhatDoINeed() },
+            "Recap relevant plays" to { showFantasyRecap() },
+            "Commissioner boards" to { showCommissionerBoard() }
+        ).forEachIndexed { index, (title, action) ->
+            val params = if (wide) LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                if (index > 0) marginStart = dp(8)
+            } else LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(4) }
+            matchupActions.addView(button(title, action = action), params)
+        }
+        column.addView(matchupActions)
+        column.addView(space(14))
 
-        val watchNextPanel = panel()
-        watchNextPanel.addView(label("WATCH NEXT", 11f, mutedColor, true))
-        watchNextPanel.addView(label("Fantasy games and local media without leaving Game Day", 20f, textColor, true))
+        val watchNextPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        watchNextPanel.addView(label("Watch next", 24f, textColor, true))
+        watchNextPanel.addView(space(6))
         watchNextList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         watchNextPanel.addView(watchNextList)
         column.addView(watchNextPanel)
@@ -2617,12 +2630,12 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(30), dp(28), dp(16), dp(28))
         }
-        left.addView(label("GAME DAY  /  REDZONE", 12f, accentColor, true))
-        left.addView(label("Broadcast expanded", 27f, textColor, true))
+        left.addView(label("Broadcast expanded", 25f, textColor, true))
+        left.addView(space(8))
         expandedVideoSlot = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         left.addView(expandedVideoSlot, LinearLayout.LayoutParams(-1, 0, 1f))
         left.addView(space(10))
-        left.addView(label("BACK returns to the Saquon Dis card · playback stays on the same player", 12f, mutedColor, false))
+        left.addView(label("Back to Game Day", 12f, mutedColor, false))
         frame.addView(left, LinearLayout.LayoutParams(0, -1, 0.68f))
 
         val sidebarScroll = ScrollView(this)
@@ -2630,23 +2643,23 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(28), dp(30), dp(28))
         }
-        sidebar.addView(label("MATCHUP SIDEBAR", 11f, mutedColor, true))
+        sidebar.addView(label("Game Day", 20f, textColor, true))
         val tabs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        expandedTabControls.clear()
         listOf(
             GameDayTab.MATCHUP to "Matchup",
             GameDayTab.GUIDE to "Guide",
             GameDayTab.PARTY to "Party"
         ).forEach { (tab, title) ->
-            tabs.addView(
-                button(title) {
-                    expandedTab = tab
-                    renderExpandedSidebarTab()
-                },
-                LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(6) }
-            )
+            val control = navButton(title) {
+                expandedTab = tab
+                renderExpandedSidebarTab()
+            }.apply { setPadding(dp(4), 0, dp(4), 0); setTextSize(13f) }
+            expandedTabControls[tab] = control
+            tabs.addView(control, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(6) })
         }
         sidebar.addView(tabs)
         sidebar.addView(space(10))
@@ -2662,23 +2675,20 @@ class MainActivity : Activity() {
         if (!::expandedSidebarContent.isInitialized) return
         val matchup = fantasyDataSource.currentMatchup()
         expandedSidebarContent.removeAllViews()
+        expandedTabControls.forEach { (tab, control) -> control.isSelected = tab == expandedTab }
         expandedFocusView = null
         when (expandedTab) {
             GameDayTab.MATCHUP -> {
-                expandedSidebarContent.addView(label(matchup.myTeam.name, 27f, myTeamColor, true))
-                expandedSidebarContent.addView(label(scoreLabel(matchup.myTeam.score), 24f, textColor, true))
-                expandedSidebarContent.addView(label(matchupMarginLabel(matchup.myTeam.score, matchup.opponent.score), 13f, warmColor, true))
-                expandedSidebarContent.addView(label("Your active players", 13f, mutedColor, false))
-                expandedSidebarContent.addView(roster(matchup.myTeam.name, myTeamColor, scoreLabel(matchup.myTeam.score), matchup.myTeam.players.map(::fantasyPlayerLabel)))
-                expandedSidebarContent.addView(space(18))
-                expandedSidebarContent.addView(roster(matchup.opponent.name, opponentColor, scoreLabel(matchup.opponent.score), matchup.opponent.players.map(::fantasyPlayerLabel)))
-                expandedSidebarContent.addView(space(18))
-                expandedSidebarContent.addView(label("${matchup.status.label} · $fantasySourceStatus", 13f, mutedColor, false))
-                expandedSidebarContent.addView(space(14))
+                expandedSidebarContent.addView(matchupScorecard(matchup))
+                expandedSidebarContent.addView(space(8))
                 expandedGuideButton = button("Open Live Guide", R.id.shield_open_live_guide) { openGuide() }
                 expandedFocusView = expandedGuideButton
                 expandedSidebarContent.addView(expandedGuideButton, LinearLayout.LayoutParams(-1, dp(54)))
                 expandedSidebarContent.addView(space(8))
+                expandedSidebarContent.addView(roster(matchup.myTeam, myTeamColor))
+                expandedSidebarContent.addView(space(8))
+                expandedSidebarContent.addView(roster(matchup.opponent, opponentColor))
+                expandedSidebarContent.addView(space(14))
                 val needButton = button("What do I need?") { showWhatDoINeed() }
                 expandedSidebarContent.addView(needButton, LinearLayout.LayoutParams(-1, dp(54)))
                 expandedSidebarContent.addView(space(8))
@@ -2728,6 +2738,7 @@ class MainActivity : Activity() {
             saveCurrentMediaWatchState()
         }
         screen = next
+        navDestinations.forEach { (destination, control) -> control.isSelected = destination == next }
         gameScreen.visibility = if (next == Screen.GAME_DAY) View.VISIBLE else View.GONE
         guideScreen.visibility = if (next == Screen.GUIDE) View.VISIBLE else View.GONE
         moviesScreen.visibility = if (next == Screen.MOVIES) View.VISIBLE else View.GONE
@@ -5350,9 +5361,9 @@ class MainActivity : Activity() {
     }
 
     private fun roomTitle(): String = when (activeRoom.id) {
-        "classic" -> "SUNDAY ROOM"
-        "league" -> "SUNDAY ROOM · DOO DOO & CHUCKLES"
-        else -> "SUNDAY ROOM · ${activeRoom.id}"
+        "classic" -> "SundayRoom  //"
+        "league" -> "SundayRoom  //  Doo Doo & Chuckles"
+        else -> "SundayRoom  //  ${activeRoom.id}"
     }
 
     // Bind only app-owned colors. No rebuilding views, resetting inputs, or reattaching the player.
@@ -5441,21 +5452,37 @@ class MainActivity : Activity() {
     private fun renderWatchNext() {
         if (!::watchNextList.isInitialized) return
         watchNextList.removeAllViews()
+        val matchup = fantasyDataSource.currentMatchup()
         val fantasyTargets = FantasyWatchNextSelector.select(
-            FantasyWatchTargetBuilder.fromMatchup(fantasyDataSource.currentMatchup()),
+            FantasyWatchTargetBuilder.fromMatchup(matchup),
             limit = 3
         )
         if (fantasyTargets.isNotEmpty()) {
-            watchNextList.addView(label("FANTASY WATCH NEXT", 10f, mutedColor, true))
-            watchNextList.addView(label("Follow active players and opponent threats.", 13f, mutedColor, false))
-            watchNextList.addView(space(6))
-            fantasyTargets.forEach { target ->
-                watchNextList.addView(
-                    button(fantasyWatchNextTitle(target)) { playFantasyWatchTarget(target) },
-                    LinearLayout.LayoutParams(-1, dp(54))
-                )
-                watchNextList.addView(space(6))
+            val row = LinearLayout(this).apply { orientation = if (isWideGameDay()) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
+            fantasyTargets.forEachIndexed { index, target ->
+                val status = target.gameStatus.name.lowercase().replaceFirstChar { it.uppercase() }
+                val displayStatus = if (matchup.status == FantasyDataStatus.SAMPLE) "Sample · $status" else status
+                val feed = target.authorizedChannelName ?: "No authorized feed"
+                val side = if (target.team == com.sundayroom.app.data.FantasyRecapTeam.MY_TEAM) "Your player" else "Opponent"
+                val tile = button("${target.title}\n${target.playerName} · $side\n$displayStatus · $feed") {
+                    playFantasyWatchTarget(target)
+                }.apply {
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                    setTextSize(14f)
+                    text = SpannableString(text).apply {
+                        setSpan(RelativeSizeSpan(1.28f), 0, target.title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    maxLines = 4
+                    ellipsize = TextUtils.TruncateAt.END
+                    contentDescription = "${matchup.status.label} · ${fantasyWatchNextTitle(target)}"
+                }
+                val params = if (isWideGameDay()) LinearLayout.LayoutParams(0, dp(100), 1f).apply {
+                    if (index > 0) marginStart = dp(8)
+                } else LinearLayout.LayoutParams(-1, dp(82)).apply { topMargin = dp(6) }
+                row.addView(tile, params)
             }
+            watchNextList.addView(row)
             watchNextList.addView(space(8))
         }
         val cards = if (providerLibraryLoaded) libraryMovies + librarySeries else MediaFixtures.movies + MediaFixtures.series
@@ -5468,6 +5495,7 @@ class MainActivity : Activity() {
             }
             return
         }
+        watchNextList.addView(label("Continue watching", 18f, textColor, true))
         items.forEach { item ->
             val action = when {
                 item.media.playbackUrl != null -> { { playMedia(item.media) } }
@@ -5511,10 +5539,9 @@ class MainActivity : Activity() {
         return "${item.media.title}  ·  $progress"
     }
 
-    private fun fantasyPlayerLabel(player: com.sundayroom.app.data.FantasyPlayer): String =
-        "${player.position}  ${player.name}  ${player.matchup}  ${player.impactLabel}"
+    private fun isWideGameDay(): Boolean = resources.configuration.screenWidthDp >= 800
 
-    private fun scoreLabel(score: Double): String = "%.2f".format(score)
+    private fun scoreLabel(score: Double): String = "%.2f".format(java.util.Locale.US, score)
 
     private fun matchupMarginLabel(myScore: Double, opponentScore: Double): String {
         val margin = myScore - opponentScore
@@ -5525,24 +5552,114 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun roster(name: String, nameColor: () -> Int, score: String, players: List<String>): LinearLayout = LinearLayout(this).apply {
+    private fun matchupScorecard(matchup: FantasyMatchup): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(14), dp(14), dp(14), dp(14))
-        themed { background = rounded(surfaceAltColor, dp(12)) }
-        addView(label(name, 12f, nameColor, true))
-        addView(label(score, 27f, nameColor, true))
-        players.forEach { playerLine -> addView(label(playerLine, 12f, mutedColor, false)) }
+        addView(label(matchup.status.label, 12f, warmColor, true))
+        val teams = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(matchup.myTeam to myTeamColor, matchup.opponent to opponentColor).forEachIndexed { index, (team, ink) ->
+            val cell = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(6), dp(4), dp(6), dp(4))
+                if (index == 1) gravity = Gravity.END
+                addView(label(team.name, 15f, textColor, true).apply {
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+                addView(label(scoreLabel(team.score), 30f, ink, true).apply {
+                    maxLines = 1
+                    gravity = if (index == 1) Gravity.END or Gravity.CENTER_VERTICAL else Gravity.START or Gravity.CENTER_VERTICAL
+                    if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(16, 30, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                }, LinearLayout.LayoutParams(-1, dp(43)))
+                if (matchup.status == FantasyDataStatus.SAMPLE) {
+                    addView(label("Proj. ${scoreLabel(team.projectedScore)}", 11f, mutedColor, false))
+                }
+            }
+            teams.addView(cell, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        addView(teams)
+        // This bar visualizes only the displayed points, never win odds.
+        val share = com.sundayroom.app.data.GameDayPresentation.scoreShare(matchup.myTeam.score, matchup.opponent.score)
+        if (share != null) {
+            addView(label("Current point share", 10f, mutedColor, false))
+            val bar = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                addView(View(this@MainActivity).apply {
+                    themed { background = rounded(myTeamColor(), dp(4)) }
+                }, LinearLayout.LayoutParams(0, -1, share))
+                addView(View(this@MainActivity).apply {
+                    themed { background = rounded(opponentColor(), dp(4)) }
+                }, LinearLayout.LayoutParams(0, -1, 1f - share))
+            }
+            addView(bar, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(4); bottomMargin = dp(4) })
+        }
+        addView(label(matchupMarginLabel(matchup.myTeam.score, matchup.opponent.score), 15f, textColor, true))
+    }
+
+    private fun roster(team: FantasyTeam, nameColor: () -> Int, limit: Int = Int.MAX_VALUE): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(9), dp(6), dp(9), dp(6))
+        themed { background = roomPanel(surfaceAltColor, 10) }
+        addView(label(team.name, 13f, nameColor, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        team.players.take(limit).forEach { player ->
+            val row = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(label(player.position, 11f, nameColor, true), LinearLayout.LayoutParams(dp(26), -2))
+            val playerInfo = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+            playerInfo.addView(label(player.name, 13f, textColor, true).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            if (limit == Int.MAX_VALUE) playerInfo.addView(label(player.matchup, 11f, mutedColor, false).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            row.addView(playerInfo, LinearLayout.LayoutParams(0, -2, 1f))
+            val points = player.gameState.currentPoints?.takeIf { it.isFinite() }?.let(::scoreLabel)
+            if (points != null) row.addView(label(points, 14f, nameColor, true))
+            addView(row)
+        }
+    }
+
+    private fun showFullMatchupRosters() {
+        val matchup = fantasyDataSource.currentMatchup()
+        val scroll = ScrollView(this)
+        val rows = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            addView(matchupScorecard(matchup))
+            addView(roster(matchup.myTeam, myTeamColor))
+            addView(space(8))
+            addView(roster(matchup.opponent, opponentColor))
+        }
+        scroll.addView(rows)
+        AlertDialog.Builder(this).setTitle("Both rosters").setView(scroll)
+            .setPositiveButton("Close", null).show()
     }
 
     private fun panel(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(20), dp(18), dp(20), dp(20))
-        themed { background = rounded(surfaceColor, dp(16)) }
+        themed { background = roomPanel(surfaceColor, 14) }
     }
 
     private fun navButton(title: String, action: () -> Unit): Button = button(title, action = action).apply {
-        setTextSize(13f)
-        setPadding(dp(16), 0, dp(16), 0)
+        setTextSize(if (isWideGameDay()) 14f else 11f)
+        setPadding(dp(if (isWideGameDay()) 14 else 2), 0, dp(if (isWideGameDay()) 14 else 2), 0)
+        maxLines = 2
+        themed {
+            background = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), rounded(accentColor(), dp(8)))
+                addState(intArrayOf(android.R.attr.state_selected), roomPanel(surfaceAltColor, 8, selected = true))
+                addState(intArrayOf(), rounded(Color.TRANSPARENT, dp(8)))
+            }
+            setTextColor(ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_selected), intArrayOf()),
+                intArrayOf(color("#090E18"), accentColor(), mutedColor())
+            ))
+        }
     }
 
     private fun button(title: String, stableId: Int? = null, action: () -> Unit): Button = Button(this).apply {
@@ -5567,11 +5684,22 @@ class MainActivity : Activity() {
         setOnClickListener { action() }
     }
 
+    private fun primaryButton(title: String, action: () -> Unit): Button = button(title, action = action).apply {
+        themed {
+            background = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), rounded(Color.WHITE, dp(8)))
+                addState(intArrayOf(), rounded(accentColor(), dp(8)))
+            }
+            setTextColor(color("#090E18"))
+        }
+    }
+
     private fun label(text: String, size: Float, color: () -> Int, bold: Boolean): TextView = TextView(this).apply {
         this.text = text
         themed { setTextColor(color()) }
         setTextSize(size)
-        typeface = Typeface.create("sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
+        typeface = Typeface.create(if (bold) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
+        includeFontPadding = false
         setPadding(0, dp(2), 0, dp(2))
     }
 
@@ -5591,9 +5719,14 @@ class MainActivity : Activity() {
         cornerRadius = radius.toFloat()
     }
 
+    private fun roomPanel(fill: Int, radius: Int, selected: Boolean = false): android.graphics.drawable.GradientDrawable =
+        rounded(fill, dp(radius)).apply {
+            setStroke(dp(1).coerceAtLeast(1), if (selected) accentColor() else Color.argb(38, 255, 255, 255))
+        }
+
     private fun controlBackground(normal: Int, focused: Int): android.graphics.drawable.StateListDrawable = android.graphics.drawable.StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused), rounded(focused, dp(8)))
-        addState(intArrayOf(), rounded(normal, dp(8)))
+        addState(intArrayOf(), roomPanel(normal, 8))
     }
 
     private fun clockLabel(value: String): String {
@@ -5644,15 +5777,28 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    private class BroadcastVideoSlot(context: Context) : FrameLayout(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val width = View.MeasureSpec.getSize(widthMeasureSpec)
+            val height = (width * 9 / 16).coerceAtLeast(1)
+            super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+        }
+    }
+
     private class BroadcastFocusFrame(context: Context) : FrameLayout(context) {
         var onSelect: (() -> Unit)? = null
+        var focusStrokeColor: Int = Color.WHITE
+            set(value) {
+                field = value
+                if (hasFocus()) foreground = roundedForeground(value)
+            }
 
         init {
             isFocusable = true
             isFocusableInTouchMode = true
             descendantFocusability = FOCUS_BLOCK_DESCENDANTS
             setOnFocusChangeListener { _, focused ->
-                foreground = if (focused) roundedForeground(Color.WHITE) else null
+                foreground = if (focused) roundedForeground(focusStrokeColor) else null
             }
             setOnClickListener { onSelect?.invoke() }
         }
@@ -5667,8 +5813,8 @@ class MainActivity : Activity() {
 
         private fun roundedForeground(stroke: Int): android.graphics.drawable.GradientDrawable = android.graphics.drawable.GradientDrawable().apply {
             setColor(Color.TRANSPARENT)
-            setStroke(4, stroke)
-            cornerRadius = 18f
+            setStroke((3 * resources.displayMetrics.density).toInt().coerceAtLeast(2), stroke)
+            cornerRadius = 12 * resources.displayMetrics.density
         }
     }
 
