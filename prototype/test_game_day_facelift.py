@@ -75,6 +75,18 @@ class GameDayFaceliftTest(unittest.TestCase):
         self.assertIn("limit = 3", function("renderGameMatchupSidebar"))
         self.assertIn("showFullMatchupRosters()", function("renderGameMatchupSidebar"))
 
+    def test_score_alert_does_not_focus_or_touch_player(self):
+        alert = function("showScoreAlert")
+        self.assertIn("scoreAlertMode.allows", alert)
+        self.assertIn("isFocusable = false", alert)
+        self.assertIn("isClickable = false", alert)
+        self.assertIn("PREVIEW · SAMPLE SCORE CHANGE", alert)
+        self.assertIn("postDelayed(dismissScoreAlert, 4500L)", alert)
+        self.assertIn("clearScoreAlert()", function("showScreen"))
+        for operation in ("requestFocus(", "playChannel(", "prepare(", "setMediaItem(", "attachPlayer(", "buildUi(", "showScreen("):
+            self.assertNotIn(operation, alert)
+        self.assertIn("if (!isDebuggable) return", function("handleAutomationIntent"))
+
     def test_yahoo_import_updates_only_fantasy_views(self):
         body = function("applyYahooSnapshot")
         for operation in ("playChannel(", "prepare(", "setMediaItem(", "attachPlayer(", "buildUi(", "showScreen("):

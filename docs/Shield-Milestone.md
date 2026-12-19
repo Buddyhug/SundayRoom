@@ -264,3 +264,21 @@ deletes it afterward. Settings also offers Sleeper and sample modes.
 Actual league data is distributed privately, never committed or baked
 into APKs. Automatic Yahoo refresh, approved OAuth, event streaming and
 fantasy-aware tuning remain gated.
+
+### Score-alert checkpoint
+
+Physical Yahoo snapshot acceptance (user-reported): actual Week 15 matchup
+appears in Game Day and Island, and remains selected after app restart.
+The alert layer now displays observed score differences from a newer
+same-matchup snapshot as a transient, non-interactive banner; a score
+correction is also a difference. Favorable movement is green and unfavorable
+movement red, with signed changes and margin text. The banner is dismissed
+after 4.5 seconds or a viewing-mode change, and doesn't request focus or
+interact with Media3. Default mode is Game Day, expanded broadcast and
+Island; an explicit saved setting can include Cinema or disable alerts.
+Preview builds support a labeled synthetic alert using the debug-only
+`com.sundayroom.app.action.PREVIEW_SCORE_ALERT` action. This does not
+modify the Yahoo export or its scores. On hardware, verify the animation,
+auto-dismiss, remote focus, Cinema suppression/default and optional
+Cinema display with the retained player and login. Native Yahoo refresh
+and real play-event attribution remain pending external authorization.

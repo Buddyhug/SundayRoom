@@ -23,12 +23,14 @@ class YahooMatchupSnapshot private constructor(
     fun isNewerThan(previous: YahooMatchupSnapshot): Boolean =
         identity != previous.identity || capturedAtMs > previous.capturedAtMs
 
-    fun scoreChangeFrom(previous: YahooMatchupSnapshot): String? {
+    fun scoreChange(previous: YahooMatchupSnapshot): FantasyScoreChange? {
         if (identity != previous.identity || capturedAtMs <= previous.capturedAtMs) return null
-        val mine = matchup.myTeam.score - previous.matchup.myTeam.score
-        val theirs = matchup.opponent.score - previous.matchup.opponent.score
-        if (mine == 0.0 && theirs == 0.0) return null
-        return String.format(Locale.US, "Yahoo snapshot score change · You %+.2f / Opponent %+.2f", mine, theirs)
+        return FantasyScoreChange.between(previous.matchup.myTeam.score, matchup.myTeam.score,
+            previous.matchup.opponent.score, matchup.opponent.score)
+    }
+
+    fun scoreChangeFrom(previous: YahooMatchupSnapshot): String? = scoreChange(previous)?.let {
+        "Yahoo snapshot score change · You ${it.signed(it.mine)} / Opponent ${it.signed(it.opponent)}"
     }
 
     companion object {

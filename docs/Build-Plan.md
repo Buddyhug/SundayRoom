@@ -147,3 +147,9 @@ actual league totals and rosters on Shield without requiring native OAuth.
 Preserve playback on import; validate no fabricated play-by-play or channel
 mapping, and reject older snapshots for the same matchup. Native automatic
 refresh and play events remain Phase 2 acceptance gates.
+
+The Shield user confirmed real Yahoo snapshot display and restart
+persistence. Next fantasy presentation slice: transient observed-total
+changes, persisted alert preferences, and Cinema opt-in. Test independent
+of the authorized play-event feed; actual play streaming still requires
+the existing external acceptance gates.

@@ -122,3 +122,11 @@ then start MainActivity with
 once, then deleted. Use the Settings document picker for regular builds.
 Use synthetic snapshots in tests; never print or commit real league exports.
 The action is ignored in non-debuggable builds.
+
+To check the transient alert on a running debug preview without changing
+league data or tuning, open Game Day/Island then invoke MainActivity with
+the action `com.sundayroom.app.action.PREVIEW_SCORE_ALERT`. It shows a
+clearly labeled synthetic score-change banner for 4.5 seconds. It respects
+the saved alert mode; Cinema is quiet unless opted in. Confirm focus and
+prepare/media-item counts do not change. The action is ignored by
+non-debuggable packages.

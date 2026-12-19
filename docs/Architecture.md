@@ -149,3 +149,10 @@ mappings are synthesized. Atomic private non-backup persistence is separate
 from playlist/session state, and a successful import updates fantasy views
 without moving the player. Automatic refresh and event attribution remain
 separate external approval gates.
+
+`FantasyScoreChange` compares displayed-precision matchup totals without
+deriving a player or play attribution. The transient presentation layer
+uses an independent persisted `FantasyScoreAlertMode`, defaults to
+fantasy viewing modes only, and never instructs Media3. A debug-only,
+explicitly labeled synthetic notice exercises presentation without
+writing fantasy data or triggering provider activity.

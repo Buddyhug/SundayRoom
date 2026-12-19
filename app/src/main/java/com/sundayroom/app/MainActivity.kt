@@ -91,6 +91,8 @@ import com.sundayroom.app.data.FantasyDataSource
 import com.sundayroom.app.data.FantasyIslandSettings
 import com.sundayroom.app.data.IslandCorner
 import com.sundayroom.app.data.IslandSize
+import com.sundayroom.app.data.FantasyScoreAlertMode
+import com.sundayroom.app.data.FantasyScoreChange
 import com.sundayroom.app.data.YahooMatchupSnapshot
 import com.sundayroom.app.data.FantasyDataStatus
 import com.sundayroom.app.data.FantasyMatchup
@@ -320,6 +322,10 @@ class MainActivity : Activity() {
     private lateinit var cinemaScreen: FrameLayout
     private lateinit var islandOverlay: LinearLayout
     private var islandSettings = FantasyIslandSettings()
+    private var scoreAlertMode = FantasyScoreAlertMode.FANTASY_ONLY
+    private var scoreAlertView: View? = null
+    private lateinit var scoreAlertButton: Button
+    private val dismissScoreAlert = Runnable { clearScoreAlert() }
     private lateinit var expandedPlaybackStatus: TextView
     private lateinit var expandedRetryButton: Button
     private lateinit var mediaPlayerScreen: View
@@ -453,6 +459,7 @@ class MainActivity : Activity() {
         activityDestroyed = false
         activeRoom = roomThemes.resolve(readLocalPreference(LOCAL_THEME, KEY_THEME))
         islandSettings = FantasyIslandSettings.decode(readLocalPreference(LOCAL_ISLAND_SETTINGS, KEY_ISLAND_SETTINGS))
+        scoreAlertMode = FantasyScoreAlertMode.decode(readLocalPreference(LOCAL_SCORE_ALERT_MODE, KEY_SCORE_ALERT_MODE))
         window.statusBarColor = backgroundColor
         window.navigationBarColor = backgroundColor
         val encryptedHouseholdSnapshot = runCatching { localHouseholdStore.load() }.getOrNull()
@@ -1129,6 +1136,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
+        clearScoreAlert()
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             themed { setBackgroundColor(backgroundColor) }
@@ -1651,6 +1659,8 @@ class MainActivity : Activity() {
         fantasyPanel.addView(fantasyStatusLabel)
         fantasyPanel.addView(button("Import Yahoo matchup snapshot") { launchImport(ImportType.YAHOO_SNAPSHOT) }, LinearLayout.LayoutParams(-1, dp(54)))
         fantasyPanel.addView(label("Import Yahoo scores from a private JSON export. Manual updates only; automatic refresh requires approved Yahoo authorization.", 13f, mutedColor, false))
+        scoreAlertButton = button("Score alerts · ${scoreAlertMode.label}") { chooseScoreAlertMode() }
+        fantasyPanel.addView(scoreAlertButton, LinearLayout.LayoutParams(-1, dp(54)))
         column.addView(fantasyPanel)
         column.addView(space(16))
 
@@ -2863,6 +2873,7 @@ class MainActivity : Activity() {
     }
 
     private fun showScreen(next: Screen) {
+        if (next != screen) clearScoreAlert()
         if (screen == Screen.MEDIA_PLAYER && next != Screen.MEDIA_PLAYER) {
             mainHandler.removeCallbacks(mediaWatchTicker)
             saveCurrentMediaWatchState()
@@ -2994,6 +3005,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateIslandSettings(settings: FantasyIslandSettings) {
+        clearScoreAlert()
         islandSettings = settings
         saveLocalPreference(LOCAL_ISLAND_SETTINGS, KEY_ISLAND_SETTINGS, settings.encode())
         renderFantasyIsland()
@@ -3017,7 +3029,8 @@ class MainActivity : Activity() {
             "Both rosters",
             "Open Live Guide",
             "Audio, captions & stream info",
-            "Cinema · hide Island"
+            "Cinema · hide Island",
+            "Score alerts · ${scoreAlertMode.label}"
         )
         AlertDialog.Builder(this).setTitle("Fantasy Island")
             .setItems(choices) { _, which ->
@@ -3028,6 +3041,7 @@ class MainActivity : Activity() {
                     3 -> openGuide()
                     4 -> showPlaybackOptions()
                     5 -> showScreen(Screen.CINEMA)
+                    6 -> chooseScoreAlertMode()
                 }
             }.setNegativeButton("Close", null).show()
     }
@@ -4445,6 +4459,11 @@ class MainActivity : Activity() {
         if (!isDebuggable) return
         when (intent?.action) {
             ACTION_SAVE_PLAYBACK_DIAGNOSTICS -> mainHandler.post { savePlaybackDiagnosticsForAdb() }
+            ACTION_PREVIEW_SCORE_ALERT -> mainHandler.post {
+                FantasyScoreChange.between(100.0, 106.0, 98.0, 100.0)?.let {
+                    showScoreAlert(it, preview = true)
+                }
+            }
             ACTION_IMPORT_YAHOO_SNAPSHOT -> mainHandler.post {
                 val pending = java.io.File(noBackupFilesDir, "yahoo-snapshot.pending")
                 val result = runCatching { pending.inputStream().use(YahooMatchupSnapshot::read) }
@@ -5459,7 +5478,81 @@ class MainActivity : Activity() {
         if (expandedTab == GameDayTab.MATCHUP) renderExpandedSidebarTab()
         renderFantasyIsland()
         renderWatchNext()
-        toast(previous?.let(snapshot::scoreChangeFrom) ?: "Yahoo matchup snapshot imported")
+        val change = previous?.let(snapshot::scoreChange)
+        if (change == null) toast("Yahoo matchup snapshot imported")
+        else if (screen == Screen.SETTINGS) toast("Yahoo matchup snapshot updated")
+        else showScoreAlert(change)
+    }
+
+    private fun chooseScoreAlertMode() {
+        val choices = FantasyScoreAlertMode.entries
+        AlertDialog.Builder(this).setTitle("Fantasy score alerts")
+            .setSingleChoiceItems(choices.map { it.label }.toTypedArray(), choices.indexOf(scoreAlertMode)) { dialog, which ->
+                scoreAlertMode = choices[which]
+                saveLocalPreference(LOCAL_SCORE_ALERT_MODE, KEY_SCORE_ALERT_MODE, scoreAlertMode.key)
+                clearScoreAlert()
+                if (::scoreAlertButton.isInitialized) scoreAlertButton.text = "Score alerts · ${scoreAlertMode.label}"
+                dialog.dismiss()
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun clearScoreAlert() {
+        mainHandler.removeCallbacks(dismissScoreAlert)
+        scoreAlertView?.let { view ->
+            view.animate().cancel()
+            (view.parent as? ViewGroup)?.removeView(view)
+        }
+        scoreAlertView = null
+    }
+
+    private fun showScoreAlert(change: FantasyScoreChange, preview: Boolean = false) {
+        if (activityDestroyed || !::content.isInitialized) return
+        val fantasyViewing = screen in setOf(Screen.GAME_DAY, Screen.EXPANDED, Screen.ISLAND)
+        if (!scoreAlertMode.allows(fantasyViewing, screen == Screen.CINEMA)) return
+        clearScoreAlert()
+        // Opposite vertical edge from Island; reserve bottom caption/control space.
+        val bottom = screen == Screen.ISLAND && islandSettings.corner in setOf(IslandCorner.TOP_LEFT, IslandCorner.TOP_RIGHT)
+        val width = minOf(dp(340), (resources.displayMetrics.widthPixels * 0.50f).toInt())
+        val params = FrameLayout.LayoutParams(width.coerceAtLeast(1), -2,
+            Gravity.CENTER_HORIZONTAL or (if (bottom) Gravity.BOTTOM else Gravity.TOP))
+        params.setMargins(0, dp(12), 0, if (bottom) (resources.displayMetrics.heightPixels * 0.18f).toInt() else dp(12))
+        val green = color("#A7F3A0")
+        val red = color("#FFADAD")
+        val neutral = color("#D6DCE5")
+        fun ink(value: Double, favorable: Boolean) = when {
+            value == 0.0 -> neutral
+            favorable -> green
+            else -> red
+        }
+        val banner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isFocusable = false
+            isClickable = false
+            setPadding(dp(16), dp(9), dp(16), dp(9))
+            background = roomPanel(color("#F2111821"), 12)
+            elevation = dp(8).toFloat()
+            fun line(text: String, size: Float, tint: Int, bold: Boolean = false) = TextView(this@MainActivity).apply {
+                this.text = text
+                setTextSize(size)
+                setTextColor(tint)
+                typeface = Typeface.create(if (bold) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
+                gravity = Gravity.CENTER
+            }
+            addView(line(if (preview) "PREVIEW · SAMPLE SCORE CHANGE" else "YAHOO SNAPSHOT · SCORE CHANGE", 11f, neutral, true))
+            val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(line("You ${change.signed(change.mine)}", 18f, ink(change.mine, change.mine > 0), true),
+                LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(line("Opponent ${change.signed(change.opponent)}", 18f, ink(change.opponent, change.opponent < 0), true),
+                LinearLayout.LayoutParams(0, -2, 1f))
+            addView(row)
+            addView(line(change.marginLabel(), 12f, ink(change.marginChange, change.marginChange > 0)))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            alpha = 0f
+        }
+        scoreAlertView = banner
+        content.addView(banner, params)
+        banner.animate().alpha(1f).setDuration(180L).start()
+        mainHandler.postDelayed(dismissScoreAlert, 4500L)
     }
 
     private fun renderGameMatchupSidebar() {
@@ -6206,6 +6299,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         activityDestroyed = true
+        clearScoreAlert()
         cancelBufferingWatchdog()
         mainHandler.removeCallbacks(mediaWatchTicker)
         mainHandler.removeCallbacks(externalCaptionTicker)
@@ -6278,6 +6372,8 @@ class MainActivity : Activity() {
         private const val LOCAL_FAVORITE_URL_ID = "favorite_url"
         private const val LOCAL_FAVORITE_NAME_ID = "favorite_name"
         private const val LOCAL_FAVORITE_URLS_ID = "favorite_urls"
+        private const val LOCAL_SCORE_ALERT_MODE = "fantasy_score_alert_mode"
+        private const val KEY_SCORE_ALERT_MODE = "fantasy_score_alert_mode"
         private const val LOCAL_ISLAND_SETTINGS = "fantasy_island_settings"
         private const val KEY_ISLAND_SETTINGS = "fantasy_island_settings"
         private const val LOCAL_THEME = "theme"
@@ -6300,6 +6396,7 @@ class MainActivity : Activity() {
         private const val KEY_WATCH_AUTHORITY = "watch_authority"
         private const val LOCAL_WATCH_AUTHORITY = "watch_authority"
         private const val DEFAULT_PROFILE_ID = "home"
+        private const val ACTION_PREVIEW_SCORE_ALERT = "com.sundayroom.app.action.PREVIEW_SCORE_ALERT"
         private const val ACTION_IMPORT_YAHOO_SNAPSHOT = "com.sundayroom.app.action.IMPORT_YAHOO_SNAPSHOT"
         private const val ACTION_SAVE_PLAYBACK_DIAGNOSTICS = "com.sundayroom.app.action.SAVE_PLAYBACK_DIAGNOSTICS"
         private const val PLAYBACK_TIMELINE_DEBUG_FILE = "sundayroom-playback-timeline.txt"

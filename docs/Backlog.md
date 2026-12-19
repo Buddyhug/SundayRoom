@@ -219,3 +219,8 @@ the user can now be imported as a bounded matchup snapshot. Current
 reported totals, both rosters, pregame projection and supplied win estimate
 are available in Game Day and the expanded Island. Native OAuth, automatic
 refresh and approved play events remain open; this is not live integration.
+
+FAN-04 partial checkpoint: the manually imported Yahoo source now produces
+a temporary score-change banner in eligible modes from a newer same-matchup
+snapshot. Native automatic refresh and approved event-level attribution
+remain unaccepted; a score difference is not interpreted as a touchdown.
