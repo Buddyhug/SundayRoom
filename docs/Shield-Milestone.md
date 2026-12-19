@@ -182,3 +182,40 @@ preferences, provider connections and watch history. Use sample fixtures
 first; stop playback in the other version before connecting to a provider
 with a connection limit. To update either app in place, retain the same
 signing key for subsequent builds; never commit private signing keys.
+
+### Cinema and rebuffer recovery
+
+The expanded broadcast has a compact header and **Cinema · full screen**.
+Cinema uses the same Media3 player and moves only the persistent surface
+into a full-screen slot. Select reveals Media3 playback controls, and Back
+returns to the matchup screen. Audio/captions and stream diagnostics remain
+available through Menu/Info on compatible remotes. No player preparation or
+media-item change is performed solely to switch viewing mode. The fantasy
+island and verified scoring-event notifications are separate future work.
+
+Buffering now distinguishes initial connection from rebuffering. At 12s a
+stall warning exposes the explicit retry action and lets Media3 continue
+recovering. Automatic RedZone failover is deferred until at least 30s (36s
+with Steady), while terminal errors retain the existing failover policy.
+Retrying a stalled feed stops and prepares the same existing player/item;
+VOD preserves its position, live returns to the default live position.
+Successful recovery hides stale retry controls. No quality guarantee can
+be made without comparing authorized feeds on hardware.
+
+For the separate beta APK, select `SUNDAY_ROOM_TARGET=beta` when capturing
+diagnostics or running the Shield Journey. Verify Cinema with the same live
+channel, Select for controls, Back to matchup, then Guide and Back. Capture
+the timeline before and after and confirm prepare/media-item counts do not
+increase on view-only changes. Compare Balanced and Steady using the same
+authorized feed, with only one app playing at a time.
+
+The independent Cinema preview package `com.sundayroom.app.tv.preview`
+is built with `./gradlew.bat :app:assembleAndroidTvPreview`. It is not an
+in-place upgrade of either earlier TV package. It preserves those apps'
+data and uses its own local preferences. To retain the development signing
+identity across builds, set `SUNDAYROOM_PREVIEW_KEYSTORE` to a fixed,
+private, Android debug keystore outside the Git repository; do not replace
+or regenerate that keystore once the preview is installed. Verify the APK
+certificate matches the previous preview before delivery. On Windows, a
+retained local signing configuration is the long-term solution.
+Use `SUNDAY_ROOM_TARGET=preview` for the physical diagnostics tools.

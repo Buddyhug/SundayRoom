@@ -2,11 +2,16 @@ import json
 import unittest
 from pathlib import Path
 
-from ShieldJourney import _guide_action_focused, _has_resource, _is_guide_cell, _player_focus
+from ShieldJourney import _expanded_view, _guide_action_focused, _has_resource, _is_guide_cell, _player_focus
 from ShieldDiagnostics import _summary
 
 
 class ShieldJourneyTests(unittest.TestCase):
+    def test_expanded_view_detects_both_old_and_new_headers(self):
+        self.assertTrue(_expanded_view([{"text": "Broadcast expanded"}]))
+        self.assertTrue(_expanded_view([{"text": "Cinema · full screen"}]))
+        self.assertFalse(_expanded_view([{"text": "Game Day"}]))
+
     def test_guide_cells_are_detected_without_provider_data(self):
         self.assertTrue(_is_guide_cell("No XMLTV data · tune Sample channel"))
         self.assertTrue(_is_guide_cell("NOW  ·  Sample programme\n12:00–13:00"))

@@ -19,7 +19,25 @@ class GameDayFaceliftTest(unittest.TestCase):
         self.assertIn("attachPlayer(cardVideoSlot, expanded = false)", function("showScreen"))
         self.assertIn("attachPlayer(expandedVideoSlot, expanded = true)", function("showScreen"))
         self.assertIn("broadcastFocus.requestFocus()", function("showScreen"))
-        self.assertIn("Broadcast expanded", function("buildExpandedScreen"))
+        self.assertIn("Cinema · full screen", function("buildExpandedScreen"))
+
+    def test_cinema_changes_only_the_visible_player_slot(self):
+        show = function("showScreen")
+        self.assertIn("attachPlayer(cinemaScreen, expanded = true)", show)
+        self.assertIn("cinemaScreen.visibility = if (next == Screen.CINEMA)", show)
+        self.assertIn("playerView.hideController()", show)
+        self.assertIn("Screen.CINEMA -> showScreen(Screen.EXPANDED)", SOURCE)
+        for op in ("setMediaItem(", "player.prepare(", "player.stop(", "ExoPlayer.Builder("):
+            self.assertNotIn(op, show)
+            self.assertNotIn(op, function("attachPlayer"))
+
+    def test_retry_resets_existing_item_without_replacing_media(self):
+        retry = function("retryExistingPlayback")
+        self.assertIn("player.stop()", retry)
+        self.assertIn("player.prepare()", retry)
+        self.assertIn("player.seekTo(resumePosition)", retry)
+        self.assertNotIn("setMediaItem(", retry)
+        self.assertNotIn("ExoPlayer.Builder(", retry)
 
     def test_presentation_never_tunes_or_builds_player(self):
         for name in ("matchupScorecard", "roster", "showFullMatchupRosters"):

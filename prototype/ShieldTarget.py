@@ -4,11 +4,13 @@ import xml.etree.ElementTree as ET
 
 BASE = "com.sundayroom.app"
 TV = BASE + ".tv"
+BETA = TV + ".beta"
+PREVIEW = TV + ".preview"
 
 
 def target(run):
     choice = os.environ.get("SUNDAY_ROOM_TARGET", "auto")
-    for package in {"auto": (TV, BASE), "tv": (TV,), "debug": (BASE,)}.get(choice, ()):
+    for package in {"auto": (TV, BASE, BETA, PREVIEW), "tv": (TV,), "debug": (BASE,), "beta": (BETA,), "preview": (PREVIEW,)}.get(choice, ()):
         result = run(["shell", "pm", "path", package])
         if result.returncode == 0 and result.stdout.strip().startswith("package:"):
             return package

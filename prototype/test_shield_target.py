@@ -20,6 +20,19 @@ class TargetTests(unittest.TestCase):
         with self.assertRaises(OSError):
             st.target(lambda args: reply())
 
+    @patch.dict("os.environ", SUNDAY_ROOM_TARGET="beta")
+    def test_explicit_beta_target_never_falls_back_to_old_package(self):
+        self.assertEqual(st.target(lambda a: reply("package:x" if a[-1] == st.BETA else "")), st.BETA)
+        self.assertEqual(st.activity(st.BETA), "com.sundayroom.app.tv.beta/com.sundayroom.app.MainActivity")
+        with self.assertRaises(OSError):
+            st.target(lambda a: reply("package:x" if a[-1] == st.TV else ""))
+
+    @patch.dict("os.environ", SUNDAY_ROOM_TARGET="preview")
+    def test_explicit_preview_target_never_falls_back_to_beta(self):
+        self.assertEqual(st.target(lambda a: reply("package:x" if a[-1] == st.PREVIEW else "")), st.PREVIEW)
+        with self.assertRaises(OSError):
+            st.target(lambda a: reply("package:x" if a[-1] == st.BETA else ""))
+
     def test_wrong_package_stale_or_broken_xml_cannot_pass(self):
         xml = '<hierarchy><node package="com.sundayroom.app" text="Game Day"/></hierarchy>UI dumped'
         self.assertFalse(st.screen(lambda a: reply(xml), st.TV))

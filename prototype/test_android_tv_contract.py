@@ -34,6 +34,16 @@ class AndroidTvContractTests(unittest.TestCase):
         self.assertFalse(all(check["ok"] for check in artifact_checks(beta)))
         self.assertFalse(all(check["ok"] for check in artifact_checks(GOOD_BADGING, beta=True)))
 
+    def test_preview_does_not_collide_with_existing_packages(self):
+        preview = (
+            GOOD_BADGING.replace("com.sundayroom.app.tv", "com.sundayroom.app.tv.preview")
+            .replace("0.1.0-tv", "0.1.0-tv-preview")
+            .replace("label='Sunday Room'", "label='Sunday Room Preview'")
+        )
+        self.assertTrue(all(check["ok"] for check in artifact_checks(preview, preview=True)))
+        self.assertFalse(all(check["ok"] for check in artifact_checks(preview, beta=True)))
+        self.assertFalse(all(check["ok"] for check in artifact_checks(GOOD_BADGING, preview=True)))
+
     def test_badging_contract_rejects_non_tv_package(self):
         checks = artifact_checks(GOOD_BADGING.replace("com.sundayroom.app.tv", "com.sundayroom.app"))
         self.assertFalse(next(check["ok"] for check in checks if check["name"] == "android_tv_application_id"))

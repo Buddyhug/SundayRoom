@@ -17,6 +17,18 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // An optional development keystore retained outside of the repository
+    // keeps preview updates installable after the build environment restarts.
+    val previewDebugKeystore = providers.environmentVariable("SUNDAYROOM_PREVIEW_KEYSTORE").orNull
+    if (previewDebugKeystore != null) {
+        signingConfigs.create("previewDebug") {
+            storeFile = file(previewDebugKeystore)
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         create("androidTv") {
             initWith(getByName("debug"))
@@ -31,6 +43,13 @@ android {
             applicationIdSuffix = ".tv.beta"
             versionNameSuffix = "-tv-beta"
             resValue("string", "app_name", "Sunday Room Beta")
+        }
+        create("androidTvPreview") {
+            initWith(getByName("androidTv"))
+            applicationIdSuffix = ".tv.preview"
+            versionNameSuffix = "-tv-preview"
+            resValue("string", "app_name", "Sunday Room Preview")
+            if (previewDebugKeystore != null) signingConfig = signingConfigs.getByName("previewDebug")
         }
         create("mobile") {
             initWith(getByName("debug"))
@@ -49,6 +68,7 @@ android {
     }
 
     sourceSets.getByName("androidTvBeta").manifest.srcFile("src/androidTv/AndroidManifest.xml")
+    sourceSets.getByName("androidTvPreview").manifest.srcFile("src/androidTv/AndroidManifest.xml")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

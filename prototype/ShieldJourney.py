@@ -138,15 +138,19 @@ def _launch(adb: str) -> list[dict[str, str]]:
     )
 
 
+def _expanded_view(nodes: list[dict[str, str]]) -> bool:
+    return _has(nodes, "Broadcast expanded") or _has(nodes, "Cinema · full screen")
+
+
 def _expand(adb: str) -> list[dict[str, str]]:
     _press(adb, "KEYCODE_DPAD_CENTER")
     try:
-        expanded = _wait_for(adb, lambda nodes: _has(nodes, "Broadcast expanded"))
+        expanded = _wait_for(adb, _expanded_view)
     except JourneyError:
         # A relaunch can leave the first key event queued behind the initial
         # focus transaction. Retry once instead of failing the whole journey.
         _press(adb, "KEYCODE_DPAD_CENTER")
-        expanded = _wait_for(adb, lambda nodes: _has(nodes, "Broadcast expanded"))
+        expanded = _wait_for(adb, _expanded_view)
     expanded = _wait_for(adb, lambda nodes: _has(nodes, "BirdsFlyHigh"))
     # Repeated cold starts can leave focus on the card rather than the first
     # expanded-sidebar action even though expansion itself has completed.
@@ -258,7 +262,7 @@ def run_journey(adb: str, cycles: int = 5, serial: str | None = None) -> dict:
             checks.append(
                 {
                     "name": f"cycle_{cycle}_expanded_sidebar",
-                    "ok": _has(expanded, "Broadcast expanded")
+                    "ok": _expanded_view(expanded)
                     and _has(expanded, "Saquon Dis")
                     and _has(expanded, "BirdsFlyHigh"),
                 }
@@ -273,13 +277,13 @@ def run_journey(adb: str, cycles: int = 5, serial: str | None = None) -> dict:
             _press(adb, "KEYCODE_BACK")
             expanded_return = _wait_for(
                 adb,
-                lambda current: _has(current, "Broadcast expanded")
+                lambda current: _expanded_view(current)
                 and _guide_action_focused(current),
             )
             checks.append(
                 {
                     "name": f"cycle_{cycle}_guide_back_restores_expanded_focus",
-                    "ok": _has(expanded_return, "Broadcast expanded")
+                    "ok": _expanded_view(expanded_return)
                     and _guide_action_focused(expanded_return),
                 }
             )

@@ -112,6 +112,7 @@ import com.sundayroom.app.data.MediaKind
 import com.sundayroom.app.data.PlaylistChannel
 import com.sundayroom.app.data.PlaylistStore
 import com.sundayroom.app.data.PlaybackBufferProfile
+import com.sundayroom.app.data.PlaybackResilience
 import com.sundayroom.app.data.PlaybackTimelineRecorder
 import com.sundayroom.app.data.PlaybackTimelineEventType
 import com.sundayroom.app.data.PlaybackTimelineSessionKind
@@ -184,7 +185,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 
 class MainActivity : Activity() {
-    private enum class Screen { GAME_DAY, GUIDE, MOVIES, SERIES, SETTINGS, EXPANDED, MEDIA_PLAYER }
+    private enum class Screen { GAME_DAY, GUIDE, MOVIES, SERIES, SETTINGS, EXPANDED, CINEMA, MEDIA_PLAYER }
 
     private val preferences by lazy { getSharedPreferences("sunday_room", Context.MODE_PRIVATE) }
     private val localStateDatabase by lazy { LocalStateDatabase(this) }
@@ -288,6 +289,7 @@ class MainActivity : Activity() {
     private var companionEndpoint: CompanionEndpoint? = null
     private var companionDeviceGrant: CompanionDeviceGrant? = null
     private var bufferProfile = PlaybackBufferProfile.BALANCED
+    private var activeBufferProfile = PlaybackBufferProfile.BALANCED
     private var fantasyDataSource: FantasyDataSource = FixtureFantasyDataSource()
     private var fantasySourceLabel = "Sample fixtures"
     private var fantasySourceStatus = "Sample fantasy data active"
@@ -309,6 +311,9 @@ class MainActivity : Activity() {
     private lateinit var seriesScreen: View
     private lateinit var settingsScreen: View
     private lateinit var expandedScreen: View
+    private lateinit var cinemaScreen: FrameLayout
+    private lateinit var expandedPlaybackStatus: TextView
+    private lateinit var expandedRetryButton: Button
     private lateinit var mediaPlayerScreen: View
     private lateinit var playerHost: FrameLayout
     private lateinit var cardVideoSlot: FrameLayout
@@ -381,6 +386,7 @@ class MainActivity : Activity() {
     private var lastBufferingDurationMs = 0L
     private var bufferingStallChecks = 0
     private var playbackAttemptWasReady = false
+    private var bufferWarningShown = false
     private val bufferingWatchdog = Runnable { handleBufferingStall() }
     private val mediaWatchTicker = object : Runnable {
         override fun run() {
@@ -509,6 +515,7 @@ class MainActivity : Activity() {
     }
 
     private fun createPlayer() {
+        activeBufferProfile = bufferProfile
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
@@ -543,8 +550,11 @@ class MainActivity : Activity() {
                     recordPlaybackTimelineState(playbackState)
                     when (playbackState) {
                         Player.STATE_BUFFERING -> {
-                            if (bufferingStartedAtMs == 0L) bufferingStartedAtMs = SystemClock.elapsedRealtime()
-                            setPlaybackStatus("Connecting to ${playbackTargetName()}…")
+                            if (bufferingStartedAtMs == 0L) {
+                                bufferingStartedAtMs = SystemClock.elapsedRealtime()
+                                bufferWarningShown = false
+                            }
+                            setPlaybackStatus(if (wasReadyBeforeState) "Rebuffering · ${playbackTargetName()}" else "Connecting to ${playbackTargetName()}…")
                             scheduleBufferingWatchdog()
                         }
                         Player.STATE_READY -> {
@@ -556,6 +566,7 @@ class MainActivity : Activity() {
                                 bufferingStartedAtMs = 0L
                             }
                             cancelBufferingWatchdog()
+                            hidePlaybackRetry()
                             setPlaybackStatus("${playbackTargetName()} · playing")
                         }
                         Player.STATE_ENDED -> {
@@ -578,14 +589,9 @@ class MainActivity : Activity() {
                     lastPlaybackError = error.errorCodeName
                     playbackTimeline.recordError(error.errorCodeName)
                     syncCompanionPlaybackState()
-                    if (tryAutomaticFailover("Feed unavailable")) return
+                    if (currentMediaId == null && tryAutomaticFailover("Feed unavailable")) return
                     setPlaybackStatus("Unavailable · check the URL or try another feed")
-                    if (currentMediaId != null && ::mediaPlayerRetryButton.isInitialized) {
-                        mediaPlayerRetryButton.visibility = View.VISIBLE
-                    } else {
-                        retryButton.text = retryActionLabel()
-                        retryButton.visibility = View.VISIBLE
-                    }
+                    showPlaybackRetry()
                 }
 
                 override fun onRenderedFirstFrame() {
@@ -1118,7 +1124,7 @@ class MainActivity : Activity() {
             themed { setBackgroundColor(backgroundColor) }
         }
         nav = buildNavigation()
-        root.addView(nav, LinearLayout.LayoutParams(-1, dp(64)))
+        root.addView(nav, LinearLayout.LayoutParams(-1, dp(54)))
         content = FrameLayout(this).apply {
             themed { setBackgroundColor(backgroundColor) }
         }
@@ -1131,8 +1137,12 @@ class MainActivity : Activity() {
         seriesScreen = buildLibraryScreen(MediaKind.SERIES)
         settingsScreen = buildSettingsScreen()
         expandedScreen = buildExpandedScreen()
+        cinemaScreen = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            contentDescription = "Cinema view"
+        }
         mediaPlayerScreen = buildMediaPlayerScreen()
-        listOf(gameScreen, guideScreen, moviesScreen, seriesScreen, settingsScreen, expandedScreen, mediaPlayerScreen).forEach { view ->
+        listOf(gameScreen, guideScreen, moviesScreen, seriesScreen, settingsScreen, expandedScreen, cinemaScreen, mediaPlayerScreen).forEach { view ->
             content.addView(view, FrameLayout.LayoutParams(-1, -1))
         }
         playerHost = FrameLayout(this).apply {
@@ -2614,6 +2624,7 @@ class MainActivity : Activity() {
         lastPlaybackError = null
         bufferingStartedAtMs = 0L
         cancelBufferingWatchdog()
+        hidePlaybackRetry()
         playbackAttemptWasReady = false
         playbackTimeline.startAttempt(PlaybackTimelineSessionKind.VOD)
         mediaPlayerTitle.text = card.title
@@ -2685,15 +2696,7 @@ class MainActivity : Activity() {
         mediaPlayerSlot = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         frame.addView(mediaPlayerSlot, LinearLayout.LayoutParams(-1, 0, 1f))
         frame.addView(space(10))
-        mediaPlayerRetryButton = button("Retry playback") {
-            if (player.currentMediaItem != null) {
-                lastPlaybackError = null
-                mediaPlayerRetryButton.visibility = View.GONE
-                playbackTimeline.recordPrepare()
-                player.prepare()
-                player.playWhenReady = true
-            }
-        }.apply { visibility = View.GONE }
+        mediaPlayerRetryButton = button("Retry playback") { retryExistingPlayback() }.apply { visibility = View.GONE }
         frame.addView(mediaPlayerRetryButton, LinearLayout.LayoutParams(-1, dp(54)))
         frame.addView(space(10))
         frame.addView(label("BACK returns to the shelf. Playback uses the current Media3 player.", 12f, mutedColor, false))
@@ -2714,27 +2717,38 @@ class MainActivity : Activity() {
     private fun buildExpandedScreen(): View {
         val frame = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            themed { setBackgroundColor(backgroundColor) }
+            setBackgroundColor(color("#090D12"))
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         val left = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(30), dp(28), dp(16), dp(28))
+            setPadding(dp(16), dp(12), dp(8), dp(12))
         }
-        left.addView(label("Broadcast expanded", 25f, textColor, true))
-        left.addView(space(8))
+        val tools = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        expandedPlaybackStatus = label("Broadcast", 14f, textColor, true).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        tools.addView(expandedPlaybackStatus, LinearLayout.LayoutParams(0, -2, 1f))
+        expandedRetryButton = button("Retry feed") { retryExistingPlayback() }.apply { visibility = View.GONE }
+        tools.addView(expandedRetryButton, LinearLayout.LayoutParams(-2, dp(44)))
+        tools.addView(button("Cinema · full screen") { showScreen(Screen.CINEMA) }, LinearLayout.LayoutParams(-2, dp(44)))
+        left.addView(tools)
+        left.addView(space(6))
         expandedVideoSlot = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         left.addView(expandedVideoSlot, LinearLayout.LayoutParams(-1, 0, 1f))
-        left.addView(space(10))
-        left.addView(label("Back to Game Day", 12f, mutedColor, false))
-        frame.addView(left, LinearLayout.LayoutParams(0, -1, 0.68f))
+        left.addView(space(4))
+        left.addView(label("Back to Game Day  ·  Cinema hides the sidebar", 12f, mutedColor, false))
+        frame.addView(left, LinearLayout.LayoutParams(0, -1, 0.73f))
 
         val sidebarScroll = ScrollView(this)
         val sidebar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(28), dp(30), dp(28))
+            setPadding(dp(8), dp(12), dp(12), dp(12))
         }
-        sidebar.addView(label("Game Day", 20f, textColor, true))
         val tabs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -2750,7 +2764,7 @@ class MainActivity : Activity() {
                 renderExpandedSidebarTab()
             }.apply { setPadding(dp(4), 0, dp(4), 0); setTextSize(13f) }
             expandedTabControls[tab] = control
-            tabs.addView(control, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(6) })
+            tabs.addView(control, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) })
         }
         sidebar.addView(tabs)
         sidebar.addView(space(10))
@@ -2758,7 +2772,7 @@ class MainActivity : Activity() {
         sidebar.addView(expandedSidebarContent)
         renderExpandedSidebarTab()
         sidebarScroll.addView(sidebar)
-        frame.addView(sidebarScroll, LinearLayout.LayoutParams(0, -1, 0.32f))
+        frame.addView(sidebarScroll, LinearLayout.LayoutParams(0, -1, 0.27f))
         return frame
     }
 
@@ -2776,9 +2790,10 @@ class MainActivity : Activity() {
                 expandedFocusView = expandedGuideButton
                 expandedSidebarContent.addView(expandedGuideButton, LinearLayout.LayoutParams(-1, dp(54)))
                 expandedSidebarContent.addView(space(8))
-                expandedSidebarContent.addView(roster(matchup.myTeam, myTeamColor))
-                expandedSidebarContent.addView(space(8))
-                expandedSidebarContent.addView(roster(matchup.opponent, opponentColor))
+                expandedSidebarContent.addView(roster(matchup.myTeam, myTeamColor, limit = 3))
+                expandedSidebarContent.addView(space(6))
+                expandedSidebarContent.addView(roster(matchup.opponent, opponentColor, limit = 3))
+                expandedSidebarContent.addView(button("Both rosters") { showFullMatchupRosters() }, LinearLayout.LayoutParams(-1, dp(46)))
                 expandedSidebarContent.addView(space(14))
                 val needButton = button("What do I need?") { showWhatDoINeed() }
                 expandedSidebarContent.addView(needButton, LinearLayout.LayoutParams(-1, dp(54)))
@@ -2837,7 +2852,10 @@ class MainActivity : Activity() {
         settingsScreen.visibility = if (next == Screen.SETTINGS) View.VISIBLE else View.GONE
         expandedScreen.visibility = if (next == Screen.EXPANDED) View.VISIBLE else View.GONE
         mediaPlayerScreen.visibility = if (next == Screen.MEDIA_PLAYER) View.VISIBLE else View.GONE
-        nav.visibility = if (next == Screen.EXPANDED || next == Screen.MEDIA_PLAYER) View.GONE else View.VISIBLE
+        cinemaScreen.visibility = if (next == Screen.CINEMA) View.VISIBLE else View.GONE
+        nav.visibility = if (next == Screen.EXPANDED || next == Screen.CINEMA || next == Screen.MEDIA_PLAYER) View.GONE else View.VISIBLE
+        playerView.isFocusable = next == Screen.CINEMA
+        playerView.isFocusableInTouchMode = next == Screen.CINEMA
 
         when (next) {
             Screen.GAME_DAY -> {
@@ -2866,8 +2884,14 @@ class MainActivity : Activity() {
                 settingsScreen.requestFocus()
             }
             Screen.EXPANDED -> {
+                expandedPlaybackStatus.text = gameStatus.text
                 attachPlayer(expandedVideoSlot, expanded = true)
                 scheduleExpandedFocus()
+            }
+            Screen.CINEMA -> {
+                attachPlayer(cinemaScreen, expanded = true)
+                playerView.hideController()
+                playerView.requestFocus()
             }
             Screen.MEDIA_PLAYER -> {
                 attachPlayer(mediaPlayerSlot, expanded = true)
@@ -2880,7 +2904,8 @@ class MainActivity : Activity() {
         val target = expandedFocusView ?: return
         listOf(0L, 250L, 750L, 1500L, 3000L, 5000L).forEach { delayMs ->
             mainHandler.postDelayed({
-                if (screen == Screen.EXPANDED && target.isShown && !target.hasFocus()) {
+                if (screen == Screen.EXPANDED && target.isShown &&
+                    (delayMs == 0L || expandedScreen.findFocus() == null)) {
                     target.requestFocus()
                 }
             }, delayMs)
@@ -3212,6 +3237,7 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         when (screen) {
             Screen.EXPANDED -> showScreen(Screen.GAME_DAY)
+            Screen.CINEMA -> showScreen(Screen.EXPANDED)
             Screen.GUIDE -> showScreen(guideReturnScreen)
             Screen.MOVIES, Screen.SERIES, Screen.SETTINGS -> showScreen(Screen.GAME_DAY)
             Screen.MEDIA_PLAYER -> showScreen(mediaPlayerReturnScreen)
@@ -3220,7 +3246,14 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (screen == Screen.MEDIA_PLAYER && event.action == KeyEvent.ACTION_UP) {
+        if (screen == Screen.CINEMA) {
+            if ((event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) &&
+                !playerView.isControllerFullyVisible) {
+                if (event.action == KeyEvent.ACTION_UP) playerView.showController()
+                return true
+            }
+        }
+        if ((screen == Screen.MEDIA_PLAYER || screen == Screen.CINEMA || screen == Screen.EXPANDED) && event.action == KeyEvent.ACTION_UP) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MENU,
                 KeyEvent.KEYCODE_INFO -> {
@@ -3295,7 +3328,7 @@ class MainActivity : Activity() {
         gameStatus.text = "Connecting to ${channel.name}…"
         guideStatus.takeIf { ::guideStatus.isInitialized }?.text = "Tuned to ${channel.name}. Select another guide cell to retune."
         retryButton.text = "Retry feed"
-        retryButton.visibility = View.GONE
+        hidePlaybackRetry()
         renderChannelList(focusUrl = channel.url.takeIf { restoreFocus })
     }
 
@@ -3377,7 +3410,7 @@ class MainActivity : Activity() {
 
     private fun scheduleBufferingWatchdog() {
         mainHandler.removeCallbacks(bufferingWatchdog)
-        mainHandler.postDelayed(bufferingWatchdog, BUFFERING_WATCHDOG_MS)
+        mainHandler.postDelayed(bufferingWatchdog, PlaybackResilience.BUFFER_WARNING_MS)
     }
 
     private fun cancelBufferingWatchdog() {
@@ -3385,13 +3418,66 @@ class MainActivity : Activity() {
     }
 
     private fun handleBufferingStall() {
-        if (player.playbackState != Player.STATE_BUFFERING) return
-        bufferingStallChecks += 1
-        playbackTimeline.recordStall()
-        if (tryAutomaticFailover("Feed stalled")) return
-        setPlaybackStatus("Still buffering · provider feed may be overloaded")
-        retryButton.text = retryActionLabel()
-        retryButton.visibility = View.VISIBLE
+        if (player.playbackState != Player.STATE_BUFFERING || !player.playWhenReady) return
+        if (!bufferWarningShown) {
+            bufferWarningShown = true
+            bufferingStallChecks += 1
+            playbackTimeline.recordStall()
+            setPlaybackStatus("Still buffering · recovering current feed")
+            showPlaybackRetry()
+        }
+        val elapsed = (SystemClock.elapsedRealtime() - bufferingStartedAtMs).coerceAtLeast(0L)
+        val remaining = PlaybackResilience.remainingFailoverDelayMs(elapsed, activeBufferProfile)
+        if (remaining > 0L) {
+            mainHandler.postDelayed(bufferingWatchdog, remaining)
+            return
+        }
+        if (currentMediaId == null && tryAutomaticFailover("Feed stalled")) return
+        setPlaybackStatus("Still buffering · retry or choose another feed")
+    }
+
+    private fun hidePlaybackRetry() {
+        if (::retryButton.isInitialized) retryButton.visibility = View.GONE
+        if (::expandedRetryButton.isInitialized) expandedRetryButton.visibility = View.GONE
+        if (::mediaPlayerRetryButton.isInitialized) mediaPlayerRetryButton.visibility = View.GONE
+    }
+
+    private fun showPlaybackRetry() {
+        if (currentMediaId != null) {
+            if (::mediaPlayerRetryButton.isInitialized) mediaPlayerRetryButton.visibility = View.VISIBLE
+        } else {
+            if (::retryButton.isInitialized) {
+                retryButton.text = retryActionLabel()
+                retryButton.visibility = View.VISIBLE
+            }
+            if (::expandedRetryButton.isInitialized) expandedRetryButton.visibility = View.VISIBLE
+        }
+    }
+
+    private fun retryExistingPlayback() {
+        if (player.currentMediaItem == null ||
+            player.playbackState !in listOf(Player.STATE_BUFFERING, Player.STATE_IDLE)) {
+            toast("The current feed is already ready")
+            return
+        }
+        val isVod = currentMediaId != null
+        val resumePosition = player.currentPosition
+        // Explicit retry only; keep the same player and MediaItem. Stop before
+        // preparing again so a stuck load is released, not duplicated.
+        cancelBufferingWatchdog()
+        player.stop()
+        lastPlaybackError = null
+        bufferingStartedAtMs = 0L
+        bufferWarningShown = false
+        bufferingStallChecks = 0
+        automaticFailoverUrls.clear()
+        playbackAttemptWasReady = false
+        hidePlaybackRetry()
+        if (isVod) player.seekTo(resumePosition) else player.seekToDefaultPosition()
+        playbackTimeline.startAttempt(if (isVod) PlaybackTimelineSessionKind.VOD else PlaybackTimelineSessionKind.LIVE)
+        playbackTimeline.recordPrepare()
+        player.prepare()
+        player.playWhenReady = true
     }
 
     private fun retryCurrentOrNextFeed() {
@@ -3403,9 +3489,7 @@ class MainActivity : Activity() {
                 candidate.url !in automaticFailoverUrls
         }
         if (next == null) {
-            automaticFailoverUrls.clear()
-            bufferingStallChecks = 0
-            playChannel(current)
+            retryExistingPlayback()
             return
         }
         automaticFailoverUrls.add(current.url)
@@ -3490,7 +3574,8 @@ class MainActivity : Activity() {
             "Search OpenSubtitles",
             "Load SRT/VTT file",
             "Translate loaded captions",
-            "Clear loaded subtitles"
+            "Clear loaded subtitles",
+            "Retry current feed"
         )
         AlertDialog.Builder(this)
             .setTitle("Playback options · no retune")
@@ -3506,6 +3591,7 @@ class MainActivity : Activity() {
                     6 -> {
                         translateLoadedCaptions()
                     }
+                    8 -> retryExistingPlayback()
                     7 -> {
                         if (externalCaptionTimeline.hasCues) {
                             clearExternalCaptionCues()
@@ -4267,6 +4353,7 @@ class MainActivity : Activity() {
 
     private fun setPlaybackStatus(status: String) {
         if (::gameStatus.isInitialized) gameStatus.text = status
+        if (::expandedPlaybackStatus.isInitialized) expandedPlaybackStatus.text = status
         if (::mediaPlayerStatus.isInitialized && currentMediaTitle != null) mediaPlayerStatus.text = status
         if (::guideStatus.isInitialized && currentChannel != null && status.contains("playing", ignoreCase = true)) {
             guideStatus.text = "${currentChannel?.name} · playing. Browse guide cells without retuning."
@@ -6009,7 +6096,6 @@ class MainActivity : Activity() {
         private const val PROVIDER_LIBRARY_CACHE_FILE = "provider-library.json"
         private const val LOCAL_PLAYLIST_CACHE_ID = "playlist"
         private const val LOCAL_GUIDE_CACHE_ID = "guide"
-        private const val BUFFERING_WATCHDOG_MS = 12_000L
         private const val GUIDE_FOCUS_DELAY_MS = 250L
         private const val SCREEN_FOCUS_DELAY_MS = 500L
         private const val MEDIA_WATCH_SAVE_INTERVAL_MS = 15_000L
