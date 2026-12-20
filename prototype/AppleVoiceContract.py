@@ -22,7 +22,7 @@ def source_checks(root: Path = ROOT) -> list[dict]:
         {"name": "voice_player_boundary", "ok": "current player and provider connection untouched" in text},
         {"name": "voice_not_translation_backend", "ok": "not a caption translation backend" in text},
         {"name": "voice_intent_definitions", "ok": all(marker in intent_text for marker in ("OpenGameDayIntent", "PausePlaybackIntent", "ShowGuideIntent", "AppShortcutsProvider"))},
-        {"name": "voice_foreground_mode", "ok": intent_text.count(".foreground(.immediate)") == 6},
+        {"name": "voice_foreground_mode", "ok": intent_text.count("static var openAppWhenRun: Bool { true }") == 6},
         {"name": "voice_local_command_router", "ok": "Notification.Name(\"SundayRoomVoiceCommand\")" in intent_text and view_text.count("sundayRoomVoiceCommand") >= 2},
         {"name": "voice_no_sensitive_parameters", "ok": all(marker not in intent_text for marker in ("@Parameter", "URL", "password", "token", "stream"))},
     ]

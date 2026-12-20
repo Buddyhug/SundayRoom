@@ -21,7 +21,7 @@ private func postVoiceCommand(_ command: SundayRoomVoiceCommand) {
 struct OpenGameDayIntent: AppIntent {
     static let title: LocalizedStringResource = "Open Game Day"
     static let description = IntentDescription("Open Sunday Room Game Day.")
-    static let supportedModes: IntentModes = [.foreground(.immediate)]
+    static var openAppWhenRun: Bool { true }
 
     func perform() async throws -> some IntentResult {
         postVoiceCommand(.openGameDay)
@@ -32,7 +32,7 @@ struct OpenGameDayIntent: AppIntent {
 struct PausePlaybackIntent: AppIntent {
     static let title: LocalizedStringResource = "Pause Sunday Room"
     static let description = IntentDescription("Pause the current Sunday Room playback.")
-    static let supportedModes: IntentModes = [.foreground(.immediate)]
+    static var openAppWhenRun: Bool { true }
 
     func perform() async throws -> some IntentResult {
         postVoiceCommand(.pausePlayback)
@@ -43,7 +43,7 @@ struct PausePlaybackIntent: AppIntent {
 struct ShowGuideIntent: AppIntent {
     static let title: LocalizedStringResource = "Show Sunday Room Guide"
     static let description = IntentDescription("Show the Sunday Room live guide without changing the current channel.")
-    static let supportedModes: IntentModes = [.foreground(.immediate)]
+    static var openAppWhenRun: Bool { true }
 
     func perform() async throws -> some IntentResult {
         postVoiceCommand(.showGuide)
