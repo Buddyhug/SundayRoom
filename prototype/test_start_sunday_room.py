@@ -64,6 +64,19 @@ class SundayRoomServerTest(unittest.TestCase):
         self.assertIn('CLD-07', body['partial_items'])
         self.assertNotIn(app.TOKEN, json.dumps(body))
 
+    def test_capabilities_endpoint_exposes_redacted_client_foundation(self):
+        status, body = self.request('GET', '/api/capabilities')
+        self.assertEqual(200, status)
+        self.assertEqual('sundayroom.capabilities.v1', body['apiVersion'])
+        platforms = {platform['id']: platform for platform in body['platforms']}
+        self.assertEqual('reference', platforms['NVIDIA_SHIELD']['delivery'])
+        self.assertIn('live_playback', platforms['ANDROID_MOBILE']['capabilities'])
+        self.assertIn('xmltv_guide', platforms['APPLE_TV']['capabilities'])
+        self.assertEqual('metadata_only', platforms['WEB_COMPANION']['delivery'])
+        self.assertNotIn('password', json.dumps(body).lower())
+        self.assertNotIn('://', json.dumps(body))
+        self.assertNotIn(app.TOKEN, json.dumps(body))
+
     def test_room_link_handoff_is_file_based(self):
         with tempfile.TemporaryDirectory() as directory:
             previous_temp = app.os.environ.get('TEMP')

@@ -28,6 +28,7 @@ SAMPLE_XMLTV = Path(__file__).parents[1].joinpath('app', 'src', 'main', 'assets'
 TOKEN = secrets.token_hex(16)
 SERVER_VERSION = '0.9.0'
 COMPANION_API_VERSION = 'sundayroom.v1'
+CAPABILITY_API_VERSION = 'sundayroom.capabilities.v1'
 ROADMAP_CHECKPOINT_PATH = Path(__file__).parents[1].joinpath('docs', 'Backlog.md')
 MAX_CATALOG_CHANNELS = 5_000
 MAX_CATALOG_BODY_BYTES = 2 * 1024 * 1024
@@ -95,6 +96,66 @@ def roadmap_snapshot():
     checkpoint = asdict(read_checkpoint(ROADMAP_CHECKPOINT_PATH))
     checkpoint['apiVersion'] = 'sundayroom.roadmap.v1'
     return checkpoint
+
+
+def capabilities_snapshot():
+    """Return the local client foundation without provider or playback data."""
+    foundation = ['live_playback', 'xmltv_guide', 'fantasy_sample_data']
+    return {
+        'apiVersion': CAPABILITY_API_VERSION,
+        'platforms': [
+            {
+                'id': 'NVIDIA_SHIELD',
+                'surface': 'native_android_tv',
+                'delivery': 'reference',
+                'capabilities': foundation + [
+                    'xtream_login',
+                    'local_watch_state',
+                    'watch_next',
+                    'watch_room_timeline',
+                    'personal_channel_schedule',
+                    'dvr_planning',
+                ],
+            },
+            {
+                'id': 'ANDROID_TV',
+                'surface': 'native_android_tv',
+                'delivery': 'local',
+                'capabilities': foundation + [
+                    'xtream_login',
+                    'local_watch_state',
+                    'watch_next',
+                    'watch_room_timeline',
+                    'personal_channel_schedule',
+                    'dvr_planning',
+                ],
+            },
+            {
+                'id': 'ANDROID_MOBILE',
+                'surface': 'native_android_mobile',
+                'delivery': 'local',
+                'capabilities': foundation,
+            },
+            {
+                'id': 'APPLE_TV',
+                'surface': 'native_tvos',
+                'delivery': 'local',
+                'capabilities': foundation,
+            },
+            {
+                'id': 'APPLE_MOBILE',
+                'surface': 'native_ios_ipados',
+                'delivery': 'local',
+                'capabilities': foundation,
+            },
+            {
+                'id': 'WEB_COMPANION',
+                'surface': 'metadata_companion',
+                'delivery': 'metadata_only',
+                'capabilities': ['playlist_studio', 'catalog_metadata', 'roadmap_status'],
+            },
+        ],
+    }
 
 
 def room_token_path():
@@ -1216,6 +1277,8 @@ class Handler(BaseHTTPRequestHandler):
             }))
         if raw_path == '/api/roadmap':
             return self.respond(200, json_bytes(roadmap_snapshot()))
+        if raw_path == '/api/capabilities':
+            return self.respond(200, json_bytes(capabilities_snapshot()))
         if raw_path == '/studio':
             return self.respond(200, STUDIO_HTML, 'text/html; charset=utf-8')
         if raw_path == '/assets/sample.m3u':

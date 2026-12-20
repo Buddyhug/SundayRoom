@@ -6,6 +6,7 @@ The companion server is an optional local service for the PC or a future NAS. It
 
 - Serves the web prototype and local Playlist Studio.
 - Exposes a redacted `/api/roadmap` counter so the Studio can show accepted versus locally delivered progress.
+- Exposes a versioned, redacted `/api/capabilities` manifest so clients can discover local platform foundations without provider data.
 - Exposes token-protected playback metadata for the Shield and phone companion.
 - Exposes a versioned provider catalog snapshot with stable channel IDs and no playback URLs.
 - Supports local device pairing and revocation; device credentials are returned once and persisted only as hashes.
@@ -51,6 +52,7 @@ Use the link from the last command in the Shield or browser. Keep the service on
 
 - `/healthz` is a non-secret liveness check.
 - `/api/roadmap` returns only backlog IDs, counters, phase labels, and acceptance status; it does not read or expose provider data.
+- `/api/capabilities` returns only platform IDs, delivery state, and capability names. It contains no stream addresses, provider credentials, room tokens, or cloud session data.
 - `/studio` serves the local Playlist Studio. Imported playback URLs remain in the browser; the optional Publish action sends only sanitized catalog metadata to `/api/catalog`.
 - `/api/state?room=<room-token>` reads the metadata snapshot.
 - `POST /api/state?room=<room-token>` updates playback metadata after strict validation. The paired Shield can send the same update with its one-time device grant in `X-SundayRoom-Device`; the Android client keeps that grant only in memory and clears it when the activity ends.
