@@ -53,6 +53,10 @@ internet.
   if pairing is unavailable, the account session remains usable without making
   playback fail. A locally revoked device is prevented from running profile
   sync before any sync request is sent.
+- `Refresh household devices` reads the typed household/device view and
+  reconciles a server-side revoke into the encrypted local directory. The
+  current device's sync action is disabled after that revoke, while local
+  playback and guide browsing remain available.
 - The Shield Settings screen also offers an explicit `Sync this profile` action.
   It bridges the existing SQLite offline queue to the authenticated sync
   endpoint for local stable favorite IDs and watch progress, keeps pending

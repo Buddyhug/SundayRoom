@@ -360,6 +360,7 @@ class MainActivity : Activity() {
     private lateinit var cloudEmailInput: EditText
     private lateinit var cloudPasswordInput: EditText
     private lateinit var cloudLoginButton: Button
+    private lateinit var cloudHouseholdButton: Button
     private lateinit var cloudCatalogButton: Button
     private lateinit var cloudSyncButton: Button
     private lateinit var cloudLogoutButton: Button
@@ -1516,6 +1517,9 @@ class MainActivity : Activity() {
         cloudLoginButton = button("Sign in to SundayRoom Cloud") { signInToCloud() }
         cloudPanel.addView(cloudLoginButton, LinearLayout.LayoutParams(-1, dp(54)))
         cloudPanel.addView(space(6))
+        cloudHouseholdButton = button("Refresh household devices") { refreshCloudHousehold() }.apply { isEnabled = false }
+        cloudPanel.addView(cloudHouseholdButton, LinearLayout.LayoutParams(-1, dp(54)))
+        cloudPanel.addView(space(6))
         cloudCatalogButton = button("Check cloud metadata") { checkCloudMetadata() }.apply { isEnabled = false }
         cloudPanel.addView(cloudCatalogButton, LinearLayout.LayoutParams(-1, dp(54)))
         cloudPanel.addView(space(6))
@@ -1769,6 +1773,7 @@ class MainActivity : Activity() {
                     cloudSession = session
                     cloudPasswordInput.setText("")
                     cloudLoginButton.isEnabled = true
+                    cloudHouseholdButton.isEnabled = true
                     cloudCatalogButton.isEnabled = true
                     cloudSyncButton.isEnabled = true
                     cloudLogoutButton.isEnabled = true
@@ -1828,12 +1833,60 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun refreshCloudHousehold() {
+        val client = cloudClient
+        val session = cloudSession
+        if (client == null || session == null) {
+            cloudStatus.text = "Sign in to Cloud first."
+            return
+        }
+        cloudHouseholdButton.isEnabled = false
+        cloudStatus.text = "Refreshing household devices… playback remains local."
+        executeNetwork {
+            try {
+                val household = client.household(session)
+                val deviceId = currentHouseholdDeviceId()
+                val cloudDevice = household.devices.firstOrNull { it.deviceId == deviceId }
+                val cloudRevoked = cloudDevice?.revoked == true ||
+                    (session.deviceId != null && cloudDevice == null)
+                mainHandler.post {
+                    if (activityDestroyed) return@post
+                    if (cloudRevoked && householdDirectory.canSync(deviceId)) {
+                        runCatching {
+                            householdDirectory.revokeDevice(deviceId)
+                            persistHouseholdDirectory()
+                            renderHouseholdPanel()
+                        }
+                    }
+                    cloudHouseholdButton.isEnabled = true
+                    cloudSyncButton.isEnabled = !cloudRevoked && householdDirectory.canSync(deviceId)
+                    cloudStatus.text = if (cloudRevoked) {
+                        "Cloud device revoked · sync disabled; playback remains local."
+                    } else {
+                        "Household refreshed · ${household.profiles.size} profiles · ${household.devices.size} devices · playback remained local."
+                    }
+                }
+            } catch (error: CloudClientException) {
+                mainHandler.post {
+                    if (activityDestroyed) return@post
+                    cloudHouseholdButton.isEnabled = true
+                    cloudStatus.text = if (error.code == null) {
+                        "Household unavailable · local playback remains available."
+                    } else {
+                        "Household unavailable · ${error.code}."
+                    }
+                }
+            }
+        }
+    }
+
     private fun signOutOfCloud() {
         val client = cloudClient
         val session = cloudSession
         cloudClient = null
         cloudSession = null
         cloudPasswordInput.setText("")
+        cloudHouseholdButton.isEnabled = false
         cloudCatalogButton.isEnabled = false
         cloudSyncButton.isEnabled = false
         cloudLogoutButton.isEnabled = false
