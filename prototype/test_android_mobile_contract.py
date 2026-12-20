@@ -32,5 +32,10 @@ class AndroidMobileContractTests(unittest.TestCase):
         self.assertTrue(checks["mobile_game_day_stacks"])
         self.assertTrue(checks["mobile_expanded_stacks"])
 
+    def test_mobile_navigation_scrolls(self):
+        report = run_contract()
+        checks = {item["name"]: item["ok"] for item in report["checks"]}
+        self.assertTrue(checks["mobile_navigation_scrolls"])
+
 if __name__ == "__main__":
     unittest.main()

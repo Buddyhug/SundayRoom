@@ -29,6 +29,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -294,7 +295,7 @@ class MainActivity : Activity() {
     private lateinit var externalSubtitleView: SubtitleView
     private lateinit var root: LinearLayout
     private lateinit var content: FrameLayout
-    private lateinit var nav: LinearLayout
+    private lateinit var nav: View
     private lateinit var gameScreen: View
     private lateinit var guideScreen: View
     private lateinit var moviesScreen: View
@@ -1139,24 +1140,36 @@ class MainActivity : Activity() {
         content.addView(playerHost, FrameLayout.LayoutParams(1, 1))
     }
 
-    private fun buildNavigation(): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(28), dp(10), dp(28), dp(10))
-        themed { setBackgroundColor(surfaceColor) }
-        addView(View(this@MainActivity).apply {
-            themed { setBackgroundColor(activeRoom.primary) }
-        }, LinearLayout.LayoutParams(dp(6), dp(22)))
-        addView(View(this@MainActivity).apply {
-            themed { setBackgroundColor(activeRoom.secondary) }
-        }, LinearLayout.LayoutParams(dp(6), dp(22)).apply { marginStart = dp(3); marginEnd = dp(9) })
-        roomWordmark = label(roomTitle(), 18f, accentColor, true)
-        addView(roomWordmark, LinearLayout.LayoutParams(0, -1, 1f))
-        addView(navButton("Game Day") { showScreen(Screen.GAME_DAY) }, navButtonParams())
-        addView(navButton("Live Guide") { openGuide() }, navButtonParams())
-        addView(navButton("Movies") { showScreen(Screen.MOVIES) }, navButtonParams())
-        addView(navButton("Series") { showScreen(Screen.SERIES) }, navButtonParams())
-        addView(navButton("Settings") { showScreen(Screen.SETTINGS) }, navButtonParams())
+    private fun buildNavigation(): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(if (isMobileTarget) dp(12) else dp(28), dp(10), if (isMobileTarget) dp(12) else dp(28), dp(10))
+            themed { setBackgroundColor(surfaceColor) }
+            addView(View(this@MainActivity).apply {
+                themed { setBackgroundColor(activeRoom.primary) }
+            }, LinearLayout.LayoutParams(dp(6), dp(22)))
+            addView(View(this@MainActivity).apply {
+                themed { setBackgroundColor(activeRoom.secondary) }
+            }, LinearLayout.LayoutParams(dp(6), dp(22)).apply { marginStart = dp(3); marginEnd = dp(9) })
+            roomWordmark = label(roomTitle(), 18f, accentColor, true)
+            addView(roomWordmark, if (isMobileTarget) LinearLayout.LayoutParams(-2, -1) else LinearLayout.LayoutParams(0, -1, 1f))
+            addView(navButton("Game Day") { showScreen(Screen.GAME_DAY) }, navButtonParams())
+            addView(navButton("Live Guide") { openGuide() }, navButtonParams())
+            addView(navButton("Movies") { showScreen(Screen.MOVIES) }, navButtonParams())
+            addView(navButton("Series") { showScreen(Screen.SERIES) }, navButtonParams())
+            addView(navButton("Settings") { showScreen(Screen.SETTINGS) }, navButtonParams())
+        }
+        return if (isMobileTarget) {
+            HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                isFillViewport = true
+                themed { setBackgroundColor(surfaceColor) }
+                addView(row, ViewGroup.LayoutParams(-2, -1))
+            }
+        } else {
+            row
+        }
     }
 
     private fun buildGameScreen(): View {
