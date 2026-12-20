@@ -7,7 +7,8 @@ data class PlaylistChannel(
     val group: String = "Other",
     val logoUrl: String? = null,
     val providerStreamId: String? = null,
-    val providerExtension: String? = null
+    val providerExtension: String? = null,
+    val providerKind: ProviderSourceKind = ProviderSourceKind.M3U
 )
 
 object M3uParser {
@@ -119,7 +120,8 @@ object PlaylistStore {
             channel.group,
             channel.logoUrl.orEmpty(),
             channel.providerStreamId.orEmpty(),
-            channel.providerExtension.orEmpty()
+            channel.providerExtension.orEmpty(),
+            channel.providerKind.name
         )
             .joinToString(FIELD_SEPARATOR) { it.replace(FIELD_SEPARATOR, " ").replace("\n", " ") }
     }
@@ -140,7 +142,14 @@ object PlaylistStore {
                     group = fields[3],
                     logoUrl = fields[4].ifBlank { null },
                     providerStreamId = fields.getOrNull(5)?.ifBlank { null },
-                    providerExtension = fields.getOrNull(6)?.ifBlank { null }
+                    providerExtension = fields.getOrNull(6)?.ifBlank { null },
+                    providerKind = fields.getOrNull(7)
+                        ?.let { runCatching { ProviderSourceKind.valueOf(it) }.getOrNull() }
+                        ?: if (fields.getOrNull(5)?.isNotBlank() == true) {
+                            ProviderSourceKind.XTREAM
+                        } else {
+                            ProviderSourceKind.M3U
+                        }
                 )
                 if (retainedUrls.contains(channel.url)) return@forEach
                 if (channels.size < maxChannels) {

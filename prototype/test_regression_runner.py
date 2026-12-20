@@ -64,6 +64,20 @@ class RegressionRunnerTests(unittest.TestCase):
         self.assertEqual(doctor_args[-2:], ["--serial", "shield-serial"])
         self.assertEqual(journey_args[-2:], ["--serial", "shield-serial"])
 
+    def test_android_build_has_a_bounded_cold_toolchain_timeout(self):
+        with patch(
+            "RegressionRunner._run",
+            return_value={"name": "check", "ok": True, "exit_code": 0},
+        ) as run, patch(
+            "RegressionRunner._tool",
+            return_value={"name": "tool", "ok": True, "exit_code": 0},
+        ):
+            report = run_regression(skip_android=False)
+
+        self.assertTrue(report["ok"])
+        android_call = next(call for call in run.call_args_list if call.args[0] == "android_unit_tests")
+        self.assertEqual(600, android_call.kwargs["timeout"])
+
 
 if __name__ == "__main__":
     unittest.main()

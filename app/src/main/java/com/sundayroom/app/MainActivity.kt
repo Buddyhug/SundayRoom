@@ -3049,12 +3049,13 @@ class MainActivity : Activity() {
         restoreFocus: Boolean = true,
         confirmedConnectionInterrupt: Boolean = false
     ) {
+        val channelUsesXtream = isXtreamChannel(channel)
         if (!automaticFailover && !confirmedConnectionInterrupt) {
             if (currentPlaybackChannel?.url == channel.url) {
                 renderChannelList(focusUrl = channel.url.takeIf { restoreFocus })
                 return
             }
-            if (xtreamSessionActive && activeXtreamCredentials != null) {
+            if (channelUsesXtream) {
                 checkProviderConnectionBeforePlay(channel, restoreFocus)
                 return
             }
@@ -3065,7 +3066,7 @@ class MainActivity : Activity() {
         }
         currentChannel = channel
         currentPlaybackChannel = channel
-        currentPlaybackUsesXtream = xtreamSessionActive
+        currentPlaybackUsesXtream = channelUsesXtream
         subtitleRequestId += 1
         subtitleSearchLoading = false
         clearExternalCaptionCues()
@@ -3076,7 +3077,7 @@ class MainActivity : Activity() {
         lastPlaybackError = null
         bufferingStartedAtMs = 0L
         cancelBufferingWatchdog()
-        if (xtreamSessionActive) {
+        if (channelUsesXtream) {
             val credentials = activeXtreamCredentials
             clearLocalPreference(LOCAL_FAVORITE_URL_ID, KEY_FAVORITE_URL)
             clearLocalPreference(LOCAL_FAVORITE_NAME_ID, KEY_FAVORITE_NAME)
@@ -3281,16 +3282,19 @@ class MainActivity : Activity() {
             ?: channel.id.trim().takeUnless { it.isBlank() }
             ?: return null
         if (sourceId.contains("://")) return null
-        val providerId = if (xtreamSessionActive) "xtream" else "m3u"
+        val providerId = if (channel.providerKind == ProviderSourceKind.XTREAM) "xtream" else "m3u"
         return runCatching {
             SourceFailoverCandidate(
                 sourceId = sourceId,
                 providerId = providerId,
                 contentId = StableContentIds.channel(providerId, sourceId),
-                kind = if (xtreamSessionActive) ProviderSourceKind.XTREAM else ProviderSourceKind.M3U
+                kind = channel.providerKind
             )
         }.getOrNull()
     }
+
+    private fun isXtreamChannel(channel: PlaylistChannel): Boolean =
+        xtreamSessionActive && activeXtreamCredentials != null && channel.providerKind == ProviderSourceKind.XTREAM
 
     private fun showPlaybackOptions() {
         val options = arrayOf(

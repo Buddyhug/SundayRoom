@@ -86,7 +86,8 @@ object XtreamParser {
                         group = category,
                         logoUrl = stream.optString("stream_icon").trim().ifBlank { null },
                         providerStreamId = streamId,
-                        providerExtension = extension
+                        providerExtension = extension,
+                        providerKind = ProviderSourceKind.XTREAM
                     )
                 )
             }

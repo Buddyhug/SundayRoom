@@ -24,6 +24,7 @@ class XtreamParserTest {
         assertEquals("redzone.us", channels.first().id)
         assertEquals("99", channels.first().providerStreamId)
         assertEquals("ts", channels.first().providerExtension)
+        assertEquals(ProviderSourceKind.XTREAM, channels.first().providerKind)
         assertEquals(
             "http://provider.example:8080/live/user%20name/p%40ss%2Fword/99.ts",
             channels.first().url

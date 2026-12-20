@@ -19,6 +19,7 @@ class PlaylistParserTest {
         assertEquals("redzone", channels.single().id)
         assertEquals("NFL RedZone", channels.single().name)
         assertEquals("Sports", channels.single().group)
+        assertEquals(ProviderSourceKind.M3U, channels.single().providerKind)
         assertTrue(channels.single().url.endsWith("redzone.m3u8"))
     }
 
@@ -42,13 +43,32 @@ class PlaylistParserTest {
             url = "https://provider.example/live/user/secret/99.ts",
             group = "Sports",
             providerStreamId = "99",
-            providerExtension = "ts"
+            providerExtension = "ts",
+            providerKind = ProviderSourceKind.XTREAM
         )
 
         val restored = PlaylistStore.decode(PlaylistStore.encode(listOf(channel))).single()
 
         assertEquals("99", restored.providerStreamId)
         assertEquals("ts", restored.providerExtension)
+        assertEquals(ProviderSourceKind.XTREAM, restored.providerKind)
+    }
+
+    @Test
+    fun playlistStoreInfersXtreamForLegacyRows() {
+        val legacyRow = listOf(
+            "redzone",
+            "NFL RedZone",
+            "https://example.test/live",
+            "Sports",
+            "",
+            "99",
+            "ts"
+        ).joinToString("\u001f")
+
+        val restored = PlaylistStore.decode(legacyRow).single()
+
+        assertEquals(ProviderSourceKind.XTREAM, restored.providerKind)
     }
 
     @Test

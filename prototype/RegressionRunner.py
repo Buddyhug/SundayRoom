@@ -13,6 +13,7 @@ from RoadmapCheckpoint import read_checkpoint
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON = Path(sys.executable)
+ANDROID_BUILD_TIMEOUT = 600
 
 
 def _run(name: str, command: list[str], timeout: int = 120, environment: dict | None = None) -> dict:
@@ -137,7 +138,7 @@ def run_regression(adb: str | None = None, skip_android: bool = False, serial: s
                 "--no-daemon",
                 "--console=plain",
             ],
-            timeout=300,
+            timeout=ANDROID_BUILD_TIMEOUT,
             environment=_android_environment(),
         )
         checks.append(result)
