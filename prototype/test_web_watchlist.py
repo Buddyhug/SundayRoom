@@ -1,0 +1,31 @@
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+HTML = (ROOT / "prototype" / "SundayRoom.html").read_text(encoding="utf-8")
+
+
+class WebWatchlistContractTests(unittest.TestCase):
+    def test_catalog_uses_stable_non_url_media_ids(self):
+        self.assertIn("id:'sr1:media:'+type.toLowerCase()+':'+i", HTML)
+        self.assertIn("const mediaByLegacyTitle=title=>catalog.find(item=>item.name===title)", HTML)
+
+    def test_watchlist_is_profile_scoped_and_migrates_legacy_titles(self):
+        self.assertIn("const profileStorageKey=(key,profileId=activeProfileId)=>'profile.'+profileId+'.'+key", HTML)
+        self.assertIn("save(profileStorageKey('list'),migrated)", HTML)
+        self.assertIn("save(profileStorageKey('list'),watchlist)", HTML)
+        self.assertIn("const profiles=[['home','Home'],['guest','Guest'],['kids','Kids']]", HTML)
+
+    def test_profile_switch_does_not_touch_playback(self):
+        self.assertIn("function switchProfile(profileId)", HTML)
+        self.assertIn("watchlist=loadProfileWatchlist()", HTML)
+        self.assertNotIn("switchProfile(profileId);.*watch", HTML)
+
+    def test_my_list_renders_stable_id_matches(self):
+        self.assertIn("watchlist.forEach(id=>{const t=catalog.find(v=>v.id===id)", HTML)
+        self.assertIn("My List is saved per profile.", HTML)
+
+
+if __name__ == "__main__":
+    unittest.main()

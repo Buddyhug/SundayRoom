@@ -195,6 +195,8 @@ Favorites and local watch progress now follow that same profile boundary. Legacy
 
 The native Shield now implements the local watchlist portion of `CLD-05`: movie and series details can add or remove a title from the active profile's My List, Watch Next renders saved titles, and the existing versioned sync payload carries only URL-free stable IDs. The watchlist is independent from watch progress and is not cleared by a history reset.
 
+The browser prototype now follows the same My List boundary: catalog entries receive stable `sr1:media:*` IDs, legacy title-based lists migrate once, and Home, Guest, and Kids lists remain separate in browser-local storage. Profile switching changes only the saved-list view and does not touch the playing media element.
+
 Repeated stable event IDs now collapse to the latest provider version before scoring, so live-to-final updates do not double-count a play or its player attribution.
 
 `API-01` is implemented through the provider-neutral metadata contracts in `app/src/main/java/com/sundayroom/app/data/CatalogMetadata.kt`: TMDB search uses runtime-only bearer credentials, HTTPS-only bounded responses, rate limiting, status-only transport failures, attribution, and bounded local/repository caching. The Shield flow is opt-in from Movies details or the movie shelf, supports a capped refresh of up to 20 visible titles, applies safe overview/artwork/release/genre fields, and never changes the Media3 player or stores the token. Parser, expiry, LRU eviction, token-redaction, and UI-facing integration boundaries are covered; startup enrichment and uncapped catalog-wide refresh remain intentionally open.

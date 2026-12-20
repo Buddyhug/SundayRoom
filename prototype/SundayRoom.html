@@ -2010,10 +2010,23 @@ roomPicker.addEventListener('keydown', event => {
 showRoom();
 if (location.hash === '#themes') chooseRoom();
 const htmlText=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const catalog=Object.entries(titles).flatMap(([type,entries])=>entries.map(([name,meta,description],i)=>({name,type,meta,description,i})));
-let watchlist=readSaved('list',[]),custom=readSaved('channels',[]),progress=readSaved('progress',{}),sources=[];
+const catalog=Object.entries(titles).flatMap(([type,entries])=>entries.map(([name,meta,description],i)=>({id:'sr1:media:'+type.toLowerCase()+':'+i,name,type,meta,description,i})));
+const profiles=[['home','Home'],['guest','Guest'],['kids','Kids']];
+let activeProfileId=profiles.some(([id])=>id===readSaved('profile','home'))?readSaved('profile','home'):'home';
+const profileStorageKey=(key,profileId=activeProfileId)=>'profile.'+profileId+'.'+key;
+const mediaByLegacyTitle=title=>catalog.find(item=>item.name===title);
+const loadProfileWatchlist=()=>{
+ const scoped=readSaved(profileStorageKey('list'),null);
+ if(Array.isArray(scoped))return scoped.filter(id=>catalog.some(item=>item.id===id));
+ const legacy=readSaved('list',[]);
+ const migrated=Array.isArray(legacy)?legacy.map(mediaByLegacyTitle).filter(Boolean).map(item=>item.id):[];
+ if(migrated.length)save(profileStorageKey('list'),migrated);
+ return migrated;
+};
+let watchlist=loadProfileWatchlist(),custom=readSaved('channels',[]),progress=readSaved('progress',{}),sources=[];
 const guideBase=guideRows.length;
-function setSaved(title){watchlist=watchlist.includes(title)?watchlist.filter(t=>t!==title):[...watchlist,title];save('list',watchlist)}
+function setSaved(id){watchlist=watchlist.includes(id)?watchlist.filter(item=>item!==id):[...watchlist,id];save(profileStorageKey('list'),watchlist)}
+function switchProfile(profileId){if(!profiles.some(([id])=>id===profileId)||profileId===activeProfileId)return;activeProfileId=profileId;save('profile',activeProfileId);watchlist=loadProfileWatchlist()}
 function rebuildGuide(){
  guideRows.splice(guideBase);
  for(const ch of custom)guideRows.push([ch.name,'Personal',...channelLineup(ch).map(t=>[t,1])]);
@@ -2046,13 +2059,13 @@ function screenChannel(name){
 }
 watch=screenChannel;
 function detail(t){
- const key=t.name;
+ const key=t.id;
  dialog(t.name,'<div class="libraryHero"><small>'+t.meta+'</small><h1>'+htmlText(t.name)+'</h1><p>'+t.description+'</p></div><div class="controls" style="margin:15px 0"><button class="primary" id="mediaDemo">'+(t.type==='Series'?'Preview next episode':'Preview movie')+'</button><button id="listToggle">'+(watchlist.includes(key)?'Remove from My List':'＋ My List')+'</button>'+(t.type==='Series'?'<button id="resetEpisodes">Restart series</button>':'')+'</div><div id="entryExtras"></div>');
- $('mediaDemo').onclick=()=>preview(t,t.type==='Series'?(progress[key]||1):null);
+ $('mediaDemo').onclick=()=>preview(t,t.type==='Series'?(progress[t.name]||1):null);
  $('listToggle').onclick=()=>{setSaved(key);detail(t)};
  if(t.type==='Series'){
- $('resetEpisodes').onclick=()=>{progress[key]=1;save('progress',progress);detail(t)};
- $('entryExtras').innerHTML='<h3>Season 1</h3>'+[1,2,3].map(n=>'<button class="listItem" data-ep="'+n+'">S1 · Episode '+n+(n===progress[key]?'　• Resume':'')+'</button>').join('');
+ $('resetEpisodes').onclick=()=>{progress[t.name]=1;save('progress',progress);detail(t)};
+ $('entryExtras').innerHTML='<h3>Season 1</h3>'+[1,2,3].map(n=>'<button class="listItem" data-ep="'+n+'">S1 · Episode '+n+(n===progress[t.name]?'　• Resume':'')+'</button>').join('');
  $('entryExtras').querySelectorAll('[data-ep]').forEach(b=>b.onclick=()=>preview(t,+b.dataset.ep));
  }
 }
@@ -2077,12 +2090,14 @@ function playSource(src){
  v.onerror=()=>{$('mediaStatus').textContent='This browser could not play the source. Try a browser-supported MP4 or another direct stream.'};v.src=src.url;v.play().catch(()=>{});
 }
 function drawSettings(){
- $('sundayViews').innerHTML='<div class="section-head"><h1>Settings & media</h1></div><div class="cardgrid"><section class="panel"><small>Playback</small><h2>My media</h2><p>Open a video from your device, or enter a direct media URL. Sources stay in this session.</p><label class="listItem">Choose video <input id="videoFile" type="file" accept="video/*"></label><form id="urlForm" class="collectionForm"><label>Stream name <input id="srcName" type="text" maxlength="65" required></label><label>Direct stream URL <input id="srcUrl" type="url" placeholder="https://…" required></label><button>Add to Live Guide</button><span id="srcError"></span></form><div id="mySources"></div></section><section class="panel"><small>Preferences</small><h2>Watching</h2><div class="settingsRow">Team themes <button id="settingsRoom" aria-haspopup="dialog"></button></div><label class="settingsRow">Score delay <select id="prefDelay"></select></label><label class="settingsRow">Movie island <select id="prefPlace"></select></label><button id="myListBtn">Open My List</button><p class="minor">Fantasy leagues and broadcast listings use demo data. Direct media plays through your browser.</p></section></div>';
+ $('sundayViews').innerHTML='<div class="section-head"><h1>Settings & media</h1></div><div class="cardgrid"><section class="panel"><small>Playback</small><h2>My media</h2><p>Open a video from your device, or enter a direct media URL. Sources stay in this session.</p><label class="listItem">Choose video <input id="videoFile" type="file" accept="video/*"></label><form id="urlForm" class="collectionForm"><label>Stream name <input id="srcName" type="text" maxlength="65" required></label><label>Direct stream URL <input id="srcUrl" type="url" placeholder="https://…" required></label><button>Add to Live Guide</button><span id="srcError"></span></form><div id="mySources"></div></section><section class="panel"><small>Preferences</small><h2>Watching</h2><label class="settingsRow">Profile <select id="profileSelect">'+profiles.map(([id,name])=>'<option value="'+id+'">'+name+'</option>').join('')+'</select></label><div class="settingsRow">Team themes <button id="settingsRoom" aria-haspopup="dialog"></button></div><label class="settingsRow">Score delay <select id="prefDelay"></select></label><label class="settingsRow">Movie island <select id="prefPlace"></select></label><button id="myListBtn">Open My List</button><p class="minor">My List is saved per profile. Fantasy leagues and broadcast listings use demo data. Direct media plays through your browser.</p></section></div>';
  $('settingsRoom').textContent = appliedRoom.name + '  ›';
  $('settingsRoom').onclick = () => chooseRoom();
+ $('profileSelect').value=activeProfileId;
+ $('profileSelect').onchange=e=>{switchProfile(e.target.value);drawSettings()};
  $('prefDelay').innerHTML=$('delay').innerHTML;$('prefDelay').value=$('delay').value;$('prefDelay').onchange=e=>{$('delay').value=e.target.value;save('delay',e.target.value)};
  places.forEach((p,i)=>$('prefPlace').add(new Option(p,i)));$('prefPlace').value=moviePlace;$('prefPlace').onchange=e=>{moviePlace=+e.target.value;try{localStorage.setItem('sunday-room.movie-position',moviePlace)}catch{}};
- $('myListBtn').onclick=()=>{dialog('My List','<div id="mySaved"></div>');const box=$('mySaved');watchlist.forEach(k=>{const t=catalog.find(v=>v.name===k);if(t){const b=document.createElement('button');b.className='listItem';b.textContent=k;b.onclick=()=>detail(t);box.append(b)}});if(!box.children.length)box.textContent='Save a movie or series from its detail page.'};
+ $('myListBtn').onclick=()=>{dialog('My List · '+profiles.find(([id])=>id===activeProfileId)[1],'<div id="mySaved"></div>');const box=$('mySaved');watchlist.forEach(id=>{const t=catalog.find(v=>v.id===id);if(t){const b=document.createElement('button');b.className='listItem';b.textContent=t.name;b.onclick=()=>detail(t);box.append(b)}});if(!box.children.length)box.textContent='Save a movie or series from its detail page.'};
  $('videoFile').onchange=e=>{const f=e.target.files[0];if(f){const src={name:f.name,key:f.name+f.size,url:URL.createObjectURL(f),live:false};sources.push(src);drawSettings();playSource(src)}};
  $('urlForm').onsubmit=e=>{e.preventDefault();const url=new URL($('srcUrl').value),name=$('srcName').value.trim();if(!/^https?:$/.test(url.protocol)||!name||guideRows.some(r=>r[0].toLowerCase()===name.toLowerCase())){$('srcError').textContent='Use a unique name and an HTTP(S) address.';return}sources.push({name,url:url.href,live:true,key:name});rebuildGuide();drawSettings()};
  sources.forEach(src=>{const b=document.createElement('button');b.className='listItem';b.textContent='▶ '+src.name;b.onclick=()=>playSource(src);$('mySources').append(b)});

@@ -59,7 +59,7 @@ The acceptance rule for captions is: embedded captions first, external captions 
 
 Use original Sunday Room artwork, components and typography. Validate focus contrast, text scaling, screen-reader labels, remote Back behavior, subtitle clearance and phone layouts. Performance matters more than animating every poster. Load a window of the guide, cache artwork and index the catalog locally.
 
-Profile state is isolated locally on the Shield. Settings can reset only the active profile's movie and series watch progress after confirmation; the action refreshes Watch Next and library cards without retuning or interrupting the current Media3 player. The reset also enters the durable offline sync queue as an `ALL_PROFILE_HISTORY` marker and uploads only during an optional later sync. Movie and series details provide a profile-scoped My List backed by stable IDs and the same optional sync boundary.
+Profile state is isolated locally on the Shield and in the browser prototype. Settings can reset only the active profile's movie and series watch progress after confirmation; the action refreshes Watch Next and library cards without retuning or interrupting the current Media3 player. The reset also enters the durable offline sync queue as an `ALL_PROFILE_HISTORY` marker and uploads only during an optional later sync. Movie and series details provide a profile-scoped My List backed by stable IDs and the same optional sync boundary; the web demo migrates legacy title lists and keeps Home, Guest, and Kids lists separate without touching playback.
 
 ## Game Day 2.0 Shield alpha acceptance
 
