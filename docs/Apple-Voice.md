@@ -2,6 +2,8 @@
 
 SundayRoom voice control is an optional native Apple client capability, not a subtitle or playback service. Apple App Intents and Siri Shortcuts may control local app state while playback remains owned by the native AVPlayer session.
 
+The current source slice defines Open Game Day, Pause Sunday Room, and Show Sunday Room Guide intents for both tvOS and iOS/iPadOS. Each intent uses an immediate foreground mode and posts only a bounded local command notification; it does not accept a channel, profile, URL, credential, token, or stream identifier.
+
 ## Safe command boundary
 
 - Expose only bounded commands such as open Game Day, resume playback, pause, show the guide, and select a known local channel.
@@ -12,4 +14,4 @@ SundayRoom voice control is an optional native Apple client capability, not a su
 
 ## Acceptance gate
 
-Native App Intent definitions, privacy review, Siri authorization, and physical Apple TV/iPhone/iPad testing require macOS/Xcode and Apple signing access. Windows regression can validate only this redacted contract.
+Native App Intent compilation, privacy review, Siri authorization, and physical Apple TV/iPhone/iPad testing require macOS/Xcode and Apple signing access. Windows regression validates the redacted source contract only.

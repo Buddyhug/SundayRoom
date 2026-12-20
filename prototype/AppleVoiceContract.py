@@ -8,6 +8,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def source_checks(root: Path = ROOT) -> list[dict]:
     text = (root / "docs" / "Apple-Voice.md").read_text(encoding="utf-8")
+    tv_intents = (root / "apple-tv" / "SundayRoomTV" / "VoiceIntents.swift").read_text(encoding="utf-8")
+    mobile_intents = (root / "apple-mobile" / "SundayRoomMobile" / "VoiceIntents.swift").read_text(encoding="utf-8")
+    tv_view = (root / "apple-tv" / "SundayRoomTV" / "GameDayView.swift").read_text(encoding="utf-8")
+    mobile_view = (root / "apple-mobile" / "SundayRoomMobile" / "MobileGameDayView.swift").read_text(encoding="utf-8")
+    intent_text = f"{tv_intents}\n{mobile_intents}"
+    view_text = f"{tv_view}\n{mobile_view}"
     return [
         {"name": "voice_native_intents", "ok": "App Intents" in text and "Siri" in text},
         {"name": "voice_bounded_commands", "ok": "bounded commands" in text},
@@ -15,6 +21,10 @@ def source_checks(root: Path = ROOT) -> list[dict]:
         {"name": "voice_no_retune_browse", "ok": "must not retune" in text},
         {"name": "voice_player_boundary", "ok": "current player and provider connection untouched" in text},
         {"name": "voice_not_translation_backend", "ok": "not a caption translation backend" in text},
+        {"name": "voice_intent_definitions", "ok": all(marker in intent_text for marker in ("OpenGameDayIntent", "PausePlaybackIntent", "ShowGuideIntent", "AppShortcutsProvider"))},
+        {"name": "voice_foreground_mode", "ok": intent_text.count(".foreground(.immediate)") == 6},
+        {"name": "voice_local_command_router", "ok": "Notification.Name(\"SundayRoomVoiceCommand\")" in intent_text and view_text.count("sundayRoomVoiceCommand") >= 2},
+        {"name": "voice_no_sensitive_parameters", "ok": all(marker not in intent_text for marker in ("@Parameter", "URL", "password", "token", "stream"))},
     ]
 
 

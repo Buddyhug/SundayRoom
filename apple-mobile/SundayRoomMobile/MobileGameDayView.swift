@@ -136,6 +136,16 @@ struct MobileGameDayView: View {
             .sheet(isPresented: $showingThemes) {
                 MobileThemePicker(selection: $themeID)
             }
+            .onReceive(NotificationCenter.default.publisher(for: .sundayRoomVoiceCommand)) { note in
+                guard let raw = note.object as? String,
+                      let command = SundayRoomVoiceCommand(rawValue: raw) else { return }
+                switch command {
+                case .openGameDay, .showGuide:
+                    showingPlayer = false
+                case .pausePlayback:
+                    playback.player.pause()
+                }
+            }
         }
     }
 
