@@ -15,7 +15,7 @@ SundayRoom treats iPhone and iPad as an independent native client. The first nat
 
 The Apple mobile target remains open until all of the following are verified on an iPhone and iPad with Xcode on macOS:
 
-- [x] Native Swift project builds for supported iOS and iPadOS deployment targets in the hosted Xcode simulator workflow.
+- [ ] Native Swift project build is pending the hosted Xcode simulator workflow; the current run is queued on the self-hosted Mac runner.
 - [ ] Game Day opens from local fixtures without cloud access and plays an authorized HTTPS test stream.
 - [ ] Guide browsing does not retune; selecting a different channel changes playback exactly once.
 - [ ] Back/navigation returns to the matchup surface without an avoidable player restart or provider reconnect.
