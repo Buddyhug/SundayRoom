@@ -26,5 +26,11 @@ class AndroidMobileContractTests(unittest.TestCase):
         checks = {item["name"]: item["ok"] for item in report["checks"]}
         self.assertTrue(checks["mobile_picture_in_picture_enabled"])
 
+    def test_mobile_layouts_stack(self):
+        report = run_contract()
+        checks = {item["name"]: item["ok"] for item in report["checks"]}
+        self.assertTrue(checks["mobile_game_day_stacks"])
+        self.assertTrue(checks["mobile_expanded_stacks"])
+
 if __name__ == "__main__":
     unittest.main()

@@ -25,6 +25,8 @@ def source_checks(root: Path = ROOT) -> list[dict]:
         {"name": "mobile_picture_in_picture_enabled", "ok": 'android:supportsPictureInPicture="true"' in mobile_manifest},
         {"name": "mobile_picture_in_picture_guarded", "ok": "if (!isMobileTarget || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return" in activity and "enterPictureInPictureMode(" in activity},
         {"name": "mobile_picture_in_picture_reuses_media_player", "ok": "screen != Screen.MEDIA_PLAYER" in activity and "player.playWhenReady" in activity},
+        {"name": "mobile_game_day_stacks", "ok": "orientation = if (isMobileTarget) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL" in activity},
+        {"name": "mobile_expanded_stacks", "ok": "if (isMobileTarget) LinearLayout.LayoutParams(-1, 0, 0.58f)" in activity},
     ]
 
 def parse_badging(output: str) -> dict:

@@ -1165,31 +1165,46 @@ class MainActivity : Activity() {
         scroll.setOnScrollChangeListener { _, _, _, _, _ -> schedulePlayerHostLayout() }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(36), dp(26), dp(36), dp(42))
+            setPadding(if (isMobileTarget) dp(16) else dp(36), dp(20), if (isMobileTarget) dp(16) else dp(36), dp(30))
         }
         scroll.addView(column)
 
-        val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val heading = LinearLayout(this).apply {
+            orientation = if (isMobileTarget) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            gravity = if (isMobileTarget) Gravity.START else Gravity.CENTER_VERTICAL
+        }
         val headingText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         headingText.addView(label(matchup.weekLabel, 11f, mutedColor, true))
         headingText.addView(label("Game Day", 34f, textColor, true))
-        heading.addView(headingText, LinearLayout.LayoutParams(0, -2, 1f))
-        heading.addView(button("Open Live Guide", R.id.shield_open_live_guide) { openGuide() }, LinearLayout.LayoutParams(-2, dp(52)))
+        heading.addView(
+            headingText,
+            if (isMobileTarget) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f)
+        )
+        heading.addView(
+            button("Open Live Guide", R.id.shield_open_live_guide) { openGuide() },
+            if (isMobileTarget) LinearLayout.LayoutParams(-1, dp(52)) else LinearLayout.LayoutParams(-2, dp(52))
+        )
         column.addView(heading)
         column.addView(space(16))
 
         val dashboard = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = if (isMobileTarget) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
             themed { background = rounded(surfaceColor, dp(18)) }
         }
-        val cardHeading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val cardHeading = LinearLayout(this).apply {
+            orientation = if (isMobileTarget) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            gravity = if (isMobileTarget) Gravity.START else Gravity.CENTER_VERTICAL
+        }
         val matchupTitle = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         matchupTitle.addView(label("MY MATCHUP", 11f, mutedColor, true))
         matchupTitle.addView(label(matchup.myTeam.name, 25f, myTeamColor, true))
         matchupTitle.addView(label("vs. ${matchup.opponent.name}", 15f, opponentColor, false))
         cardHeading.addView(matchupTitle, LinearLayout.LayoutParams(0, -2, 1f))
-        val score = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
+        val score = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = if (isMobileTarget) Gravity.START else Gravity.END
+        }
         score.addView(label(if (matchup.status == FantasyDataStatus.SAMPLE) "SAMPLE SCORES" else "${matchup.status.label.uppercase()} SCORES", 10f, warmColor, true))
         score.addView(label("${scoreLabel(matchup.myTeam.score)}  /  ${scoreLabel(matchup.opponent.score)}", 21f, textColor, true))
         score.addView(label(matchupMarginLabel(matchup.myTeam.score, matchup.opponent.score), 12f, warmColor, true))
@@ -1213,30 +1228,41 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.BLACK)
             addView(progressOverlay(), FrameLayout.LayoutParams(-1, -1))
         }
-        broadcastFocus.addView(cardVideoSlot, FrameLayout.LayoutParams(-1, dp(360)))
-        broadcastColumn.addView(broadcastFocus, LinearLayout.LayoutParams(-1, dp(368)))
+        val cardVideoHeight = if (isMobileTarget) dp(220) else dp(360)
+        broadcastFocus.addView(cardVideoSlot, FrameLayout.LayoutParams(-1, cardVideoHeight))
+        broadcastColumn.addView(broadcastFocus, LinearLayout.LayoutParams(-1, cardVideoHeight + dp(8)))
         broadcastColumn.addView(space(6))
         val selectHint = label("SELECT TO EXPAND  ·  SAME PLAYER / ONE PROVIDER CONNECTION", 10f, mutedColor, true)
         selectHint.gravity = Gravity.CENTER
         broadcastColumn.addView(selectHint, LinearLayout.LayoutParams(-1, dp(32)))
         broadcastColumn.addView(space(4))
 
-        val sourceRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val sourceRow = LinearLayout(this).apply {
+            orientation = if (isMobileTarget) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            gravity = if (isMobileTarget) Gravity.START else Gravity.CENTER_VERTICAL
+        }
         gameStatus = label("Ready to play", 13f, mutedColor, false)
         sourceRow.addView(gameStatus, LinearLayout.LayoutParams(0, -2, 1f))
         retryButton = button("Retry feed") { retryCurrentOrNextFeed() }.apply { visibility = View.GONE }
-        sourceRow.addView(retryButton, LinearLayout.LayoutParams(-2, dp(50)))
+        sourceRow.addView(retryButton, if (isMobileTarget) LinearLayout.LayoutParams(-1, dp(50)) else LinearLayout.LayoutParams(-2, dp(50)))
         broadcastColumn.addView(sourceRow)
         broadcastColumn.addView(space(6))
 
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        actions.addView(button("▶  Play RedZone") { currentChannel?.let(::playChannel) }, LinearLayout.LayoutParams(-2, dp(54)))
-        actions.addView(space(10))
-        actions.addView(button("Import M3U") { launchImport(ImportType.M3U) }, LinearLayout.LayoutParams(-2, dp(54)))
-        actions.addView(space(10))
-        actions.addView(button("Settings") { showScreen(Screen.SETTINGS) }, LinearLayout.LayoutParams(-2, dp(54)))
+        val actions = LinearLayout(this).apply {
+            orientation = if (isMobileTarget) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            gravity = if (isMobileTarget) Gravity.START else Gravity.CENTER_VERTICAL
+        }
+        val actionWidth = if (isMobileTarget) -1 else -2
+        actions.addView(button("▶  Play RedZone") { currentChannel?.let(::playChannel) }, LinearLayout.LayoutParams(actionWidth, dp(54)))
+        actions.addView(space(if (isMobileTarget) 6 else 10))
+        actions.addView(button("Import M3U") { launchImport(ImportType.M3U) }, LinearLayout.LayoutParams(actionWidth, dp(54)))
+        actions.addView(space(if (isMobileTarget) 6 else 10))
+        actions.addView(button("Settings") { showScreen(Screen.SETTINGS) }, LinearLayout.LayoutParams(actionWidth, dp(54)))
         broadcastColumn.addView(actions)
-        dashboard.addView(broadcastColumn, LinearLayout.LayoutParams(0, -2, 0.68f))
+        dashboard.addView(
+            broadcastColumn,
+            if (isMobileTarget) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 0.68f)
+        )
 
         val matchupSidebar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1259,7 +1285,10 @@ class MainActivity : Activity() {
         matchupSidebar.addView(button("What do I need?") { showWhatDoINeed() }, LinearLayout.LayoutParams(-1, dp(50)))
         matchupSidebar.addView(space(6))
         matchupSidebar.addView(button("Recap relevant plays") { showFantasyRecap() }, LinearLayout.LayoutParams(-1, dp(50)))
-        dashboard.addView(matchupSidebar, LinearLayout.LayoutParams(0, -2, 0.32f))
+        dashboard.addView(
+            matchupSidebar,
+            if (isMobileTarget) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 0.32f)
+        )
 
         column.addView(dashboard)
         column.addView(space(20))
@@ -1291,13 +1320,17 @@ class MainActivity : Activity() {
                 override fun afterTextChanged(editable: Editable?) = Unit
             })
         }
-        filterRow.addView(channelSearchInput, LinearLayout.LayoutParams(0, dp(56), 1f))
+        filterRow.orientation = if (isMobileTarget) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        filterRow.addView(
+            channelSearchInput,
+            if (isMobileTarget) LinearLayout.LayoutParams(-1, dp(56)) else LinearLayout.LayoutParams(0, dp(56), 1f)
+        )
         filterRow.addView(space(8))
         channelGroupButton = button(selectedChannelGroup) { showGroupPicker() }.apply {
             contentDescription = "Filter channels by group"
             setTextSize(12f)
         }
-        filterRow.addView(channelGroupButton, LinearLayout.LayoutParams(dp(180), dp(56)))
+        filterRow.addView(channelGroupButton, if (isMobileTarget) LinearLayout.LayoutParams(-1, dp(56)) else LinearLayout.LayoutParams(dp(180), dp(56)))
         playlistPanel.addView(filterRow)
         playlistPanel.addView(space(8))
         channelList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -2607,13 +2640,13 @@ class MainActivity : Activity() {
 
     private fun buildExpandedScreen(): View {
         val frame = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = if (isMobileTarget) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             themed { setBackgroundColor(backgroundColor) }
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         val left = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(30), dp(28), dp(16), dp(28))
+            setPadding(if (isMobileTarget) dp(16) else dp(30), dp(20), if (isMobileTarget) dp(16) else dp(16), dp(20))
         }
         left.addView(label("GAME DAY  /  REDZONE", 12f, accentColor, true))
         left.addView(label("Broadcast expanded", 27f, textColor, true))
@@ -2621,12 +2654,15 @@ class MainActivity : Activity() {
         left.addView(expandedVideoSlot, LinearLayout.LayoutParams(-1, 0, 1f))
         left.addView(space(10))
         left.addView(label("BACK returns to the Saquon Dis card · playback stays on the same player", 12f, mutedColor, false))
-        frame.addView(left, LinearLayout.LayoutParams(0, -1, 0.68f))
+        frame.addView(
+            left,
+            if (isMobileTarget) LinearLayout.LayoutParams(-1, 0, 0.58f) else LinearLayout.LayoutParams(0, -1, 0.68f)
+        )
 
         val sidebarScroll = ScrollView(this)
         val sidebar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(28), dp(30), dp(28))
+            setPadding(dp(16), dp(18), if (isMobileTarget) dp(16) else dp(30), dp(18))
         }
         sidebar.addView(label("MATCHUP SIDEBAR", 11f, mutedColor, true))
         val tabs = LinearLayout(this).apply {
@@ -2652,7 +2688,10 @@ class MainActivity : Activity() {
         sidebar.addView(expandedSidebarContent)
         renderExpandedSidebarTab()
         sidebarScroll.addView(sidebar)
-        frame.addView(sidebarScroll, LinearLayout.LayoutParams(0, -1, 0.32f))
+        frame.addView(
+            sidebarScroll,
+            if (isMobileTarget) LinearLayout.LayoutParams(-1, 0, 0.42f) else LinearLayout.LayoutParams(0, -1, 0.32f)
+        )
         return frame
     }
 
