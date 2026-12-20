@@ -25,9 +25,12 @@ final class MobileGuideTests: XCTestCase {
     func testGuideImportOnlyUpdatesProgramData() {
         var guide = GuideState.sample
         guide.assignSelected(firstURL)
+        let imported = GuideChannel(id: "imported", name: "Sports One", now: "No guide data", next: "No guide data", streamURL: secondURL, guideID: "sports.one")
+        _ = guide.appendImported([imported])
         let start = Date(timeIntervalSince1970: 1_767_225_600)
-        let programmes = [GuideProgramme(channelID: "sample.redzone", start: start.addingTimeInterval(-60), stop: start.addingTimeInterval(60), title: "Football")]
-        XCTAssertEqual(guide.applyGuide(programmes, at: start), 0)
+        let programmes = [GuideProgramme(channelID: "sports.one", start: start.addingTimeInterval(-60), stop: start.addingTimeInterval(60), title: "Football")]
+        XCTAssertEqual(guide.applyGuide(programmes, at: start), 1)
+        XCTAssertEqual(guide.channels.last?.now, "Football")
         XCTAssertEqual(guide.playingID, "sample.redzone")
     }
 }
