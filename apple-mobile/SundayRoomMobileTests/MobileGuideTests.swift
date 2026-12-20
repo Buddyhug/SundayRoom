@@ -16,10 +16,10 @@ final class MobileGuideTests: XCTestCase {
     func testSelectingAssignedChannelTunesExactlyOnce() {
         var guide = GuideState.sample
         guide.assignSelected(firstURL)
-        _ = guide.select("sample.local")
-        guide.assignSelected(secondURL)
+        guide.channels[1].streamURL = secondURL
         XCTAssertEqual(guide.select("sample.local"), .tune(secondURL))
         XCTAssertEqual(guide.playingID, "sample.local")
+        XCTAssertEqual(guide.select("sample.local"), .alreadyPlaying)
     }
 
     func testGuideImportOnlyUpdatesProgramData() {
