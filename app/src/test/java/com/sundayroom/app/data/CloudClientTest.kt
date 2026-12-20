@@ -33,6 +33,28 @@ class CloudClientTest {
     }
 
     @Test
+    fun serverConflictExposesOnlySafeErrorCodeAndRevision() {
+        val client = CloudClient(URL("https://cloud.test")) { url ->
+            RecordingConnection(
+                url,
+                "{\"error\":\"catalog_conflict\",\"currentRevision\":7,\"redacted\":true}",
+                statusCode = 409
+            )
+        }
+        val session = CloudSession.fromAccountResponse(
+            JSONObject().put("apiVersion", SUNDAY_ROOM_API_V1).put("token", "runtime-token").put("householdId", "home")
+        )
+
+        val error = runCatching { client.catalog(session) }.exceptionOrNull()
+
+        assertTrue(error is CloudClientException)
+        assertEquals("catalog_conflict", (error as CloudClientException).code)
+        assertEquals(7, error.currentRevision)
+        assertFalse(error.message!!.contains("runtime-token"))
+        session.clear()
+    }
+
+    @Test
     fun registerPostsCredentialsOnlyToTheRuntimeRequest() {
         lateinit var connection: RecordingConnection
         val client = CloudClient(URL("https://cloud.test")) { url ->
@@ -298,7 +320,8 @@ class CloudClientTest {
 
     private class RecordingConnection(
         url: URL,
-        response: String
+        response: String,
+        private val statusCode: Int = 200
     ) : HttpURLConnection(url) {
         private val requestBytes = ByteArrayOutputStream()
         private val responseBytes = response.toByteArray(Charsets.UTF_8)
@@ -314,7 +337,10 @@ class CloudClientTest {
 
         override fun getInputStream(): ByteArrayInputStream = ByteArrayInputStream(responseBytes)
 
-        override fun getResponseCode(): Int = 200
+        override fun getResponseCode(): Int = statusCode
+
+        override fun getErrorStream(): ByteArrayInputStream? =
+            if (statusCode !in 200..299) ByteArrayInputStream(responseBytes) else null
 
         override fun setRequestProperty(key: String, value: String) {
             requestProperties[key] = value

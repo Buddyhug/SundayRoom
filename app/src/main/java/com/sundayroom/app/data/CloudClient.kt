@@ -9,7 +9,9 @@ import java.net.URL
 class CloudClientException(
     message: String,
     val retryable: Boolean = false,
-    cause: Throwable? = null
+    cause: Throwable? = null,
+    val code: String? = null,
+    val currentRevision: Int? = null
 ) : RuntimeException(message, cause)
 
 class CloudSession private constructor(
@@ -423,11 +425,25 @@ class CloudClient(
         return try {
             if (body != null) connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val responseCode = connection.responseCode
+            val responseText = try {
+                val stream = if (responseCode in 200..299) connection.inputStream else connection.errorStream
+                stream?.bufferedReader()?.use { it.readText().take(MAX_RESPONSE_CHARS) }.orEmpty()
+            } catch (_: IOException) {
+                ""
+            }
             if (responseCode !in 200..299) {
-                throw CloudClientException("cloud request failed", responseCode == 408 || responseCode == 429 || responseCode >= 500)
+                val errorBody = runCatching { JSONObject(responseText) }.getOrNull()
+                val code = errorBody?.optString("error")?.takeIf { it.isNotBlank() }
+                val revision = errorBody?.optInt("currentRevision", -1)?.takeIf { it >= 0 }
+                throw CloudClientException(
+                    message = "cloud request failed",
+                    retryable = responseCode == 408 || responseCode == 429 || responseCode >= 500,
+                    code = code,
+                    currentRevision = revision
+                )
             }
             try {
-                JSONObject(connection.inputStream.bufferedReader().use { it.readText().take(MAX_RESPONSE_CHARS) })
+                JSONObject(responseText)
             } catch (error: Exception) {
                 throw CloudClientException("cloud response was invalid", false, error)
             }
