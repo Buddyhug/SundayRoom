@@ -47,4 +47,4 @@ Use an authorized test stream or the bundled fixtures only. Do not paste provide
 - Rotate or resize the device if supported; confirm the current stream and caption state remain available.
 - If PiP is enabled in a future build, verify entering and leaving PiP does not create another player.
 
-The mobile target remains partial until these checks pass on a physical phone or tablet. The current CI contract proves package identity, launcher presence, optional TV compatibility, and APK inspectability; it does not claim touch or device acceptance.
+The mobile target remains partial until these checks pass on a physical phone or tablet. The mobile-only manifest permits rotation and resizing while the Shield/TV variants remain landscape; the current CI contract proves package identity, launcher presence, optional TV compatibility, mobile rotation/resize configuration, and APK inspectability. It does not claim touch or device acceptance.

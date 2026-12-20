@@ -12,11 +12,15 @@ ROOT = Path(__file__).resolve().parents[1]
 def source_checks(root: Path = ROOT) -> list[dict]:
     gradle = (root / "app" / "build.gradle.kts").read_text(encoding="utf-8")
     manifest = (root / "app" / "src" / "main" / "AndroidManifest.xml").read_text(encoding="utf-8")
+    mobile_manifest_path = root / "app" / "src" / "mobile" / "AndroidManifest.xml"
+    mobile_manifest = mobile_manifest_path.read_text(encoding="utf-8") if mobile_manifest_path.is_file() else ""
     return [
         {"name": "mobile_default_application", "ok": 'applicationId = "com.sundayroom.app"' in gradle},
         {"name": "mobile_default_min_sdk", "ok": "minSdk = 23" in gradle},
         {"name": "mobile_launcher", "ok": "android.intent.action.MAIN" in manifest and "android.intent.category.LAUNCHER" in manifest},
         {"name": "mobile_tv_support_optional", "ok": 'android.software.leanback" android:required="false"' in manifest},
+        {"name": "mobile_rotation_enabled", "ok": 'android:screenOrientation="unspecified"' in mobile_manifest},
+        {"name": "mobile_resize_enabled", "ok": 'android:resizeableActivity="true"' in mobile_manifest},
     ]
 
 def parse_badging(output: str) -> dict:

@@ -15,5 +15,11 @@ class AndroidMobileContractTests(unittest.TestCase):
         report = artifact_checks("package: name='com.sundayroom.app.mobile'\nlaunchable-activity:", "com.sundayroom.app.mobile")
         self.assertTrue(all(item["ok"] for item in report), report)
 
+    def test_mobile_variant_allows_rotation_and_resize(self):
+        report = run_contract()
+        checks = {item["name"]: item["ok"] for item in report["checks"]}
+        self.assertTrue(checks["mobile_rotation_enabled"])
+        self.assertTrue(checks["mobile_resize_enabled"])
+
 if __name__ == "__main__":
     unittest.main()
