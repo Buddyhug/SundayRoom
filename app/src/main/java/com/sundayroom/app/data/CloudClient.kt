@@ -1,6 +1,7 @@
 package com.sundayroom.app.data
 
 import org.json.JSONObject
+import org.json.JSONArray
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -93,6 +94,44 @@ data class CloudHousehold(
     val createdAtMs: Long,
     val profiles: List<CloudProfile>,
     val devices: List<CloudDevice>
+)
+
+data class CloudStudioRule(
+    val id: String,
+    val name: String,
+    val search: String,
+    val group: String,
+    val language: String,
+    val subtitles: String,
+    val sort: String,
+    val source: String,
+    val excludeAdult: Boolean,
+    val dedupe: Boolean,
+    val favoritesOnly: Boolean
+)
+
+data class CloudStudioCustomization(
+    val contentId: String,
+    val name: String,
+    val group: String,
+    val guideChannelId: String,
+    val hidden: Boolean,
+    val favorite: Boolean,
+    val logoUrl: String?
+)
+
+data class CloudStudioState(
+    val revision: Int,
+    val rules: List<CloudStudioRule>,
+    val customizations: List<CloudStudioCustomization>,
+    val sourceHealth: Map<String, String>
+)
+
+data class CloudStudioRevision(
+    val revision: Int,
+    val ruleCount: Int,
+    val customizationCount: Int,
+    val sourceCount: Int
 )
 
 class CloudClient(
@@ -229,6 +268,47 @@ class CloudClient(
         }
     }
 
+    fun studioState(session: CloudSession): CloudStudioState = parseStudioState(
+        request("GET", "/api/v1/studio/state", null, session)
+    )
+
+    fun updateStudioState(session: CloudSession, state: CloudStudioState, expectedRevision: Int): CloudStudioState {
+        require(expectedRevision >= 0) { "expectedRevision must be non-negative" }
+        return parseStudioState(
+            request("POST", "/api/v1/studio/state", studioStateJson(state).put("expectedRevision", expectedRevision), session)
+        )
+    }
+
+    fun studioStateHistory(session: CloudSession): List<CloudStudioRevision> {
+        val values = request("GET", "/api/v1/studio/state/history", null, session).getJSONArray("history")
+        return buildList {
+            for (index in 0 until values.length()) {
+                val value = values.getJSONObject(index)
+                add(
+                    CloudStudioRevision(
+                        revision = value.getInt("revision"),
+                        ruleCount = value.getInt("ruleCount"),
+                        customizationCount = value.getInt("customizationCount"),
+                        sourceCount = value.getInt("sourceCount")
+                    )
+                )
+            }
+        }
+    }
+
+    fun restoreStudioState(session: CloudSession, revision: Int, expectedRevision: Int): CloudStudioState {
+        require(revision > 0) { "revision must be positive" }
+        require(expectedRevision >= 0) { "expectedRevision must be non-negative" }
+        return parseStudioState(
+            request(
+                "POST",
+                "/api/v1/studio/state/restore",
+                JSONObject().put("revision", revision).put("expectedRevision", expectedRevision),
+                session
+            )
+        )
+    }
+
     private fun request(
         method: String,
         path: String,
@@ -278,6 +358,96 @@ class CloudClient(
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun studioStateJson(state: CloudStudioState): JSONObject = JSONObject().apply {
+        put("apiVersion", SUNDAY_ROOM_API_V1)
+        put("rules", JSONArray().apply {
+            state.rules.forEach { rule ->
+                put(JSONObject().apply {
+                    put("id", rule.id)
+                    put("name", rule.name)
+                    put("rules", JSONObject().apply {
+                        put("search", rule.search)
+                        put("group", rule.group)
+                        put("language", rule.language)
+                        put("subtitles", rule.subtitles)
+                        put("sort", rule.sort)
+                        put("source", rule.source)
+                        put("excludeAdult", rule.excludeAdult)
+                        put("dedupe", rule.dedupe)
+                        put("favoritesOnly", rule.favoritesOnly)
+                    })
+                })
+            }
+        })
+        put("customizations", JSONArray().apply {
+            state.customizations.forEach { customization ->
+                put(JSONObject().apply {
+                    put("contentId", customization.contentId)
+                    put("name", customization.name)
+                    put("group", customization.group)
+                    put("guideChannelId", customization.guideChannelId)
+                    put("hidden", customization.hidden)
+                    put("favorite", customization.favorite)
+                    put("logoUrl", customization.logoUrl ?: "")
+                })
+            }
+        })
+        put("sourceHealth", JSONObject().apply {
+            state.sourceHealth.forEach { (providerId, status) -> put(providerId, status) }
+        })
+    }
+
+    private fun parseStudioState(response: JSONObject): CloudStudioState {
+        require(response.optString("apiVersion") == SUNDAY_ROOM_API_V1) { "unsupported cloud API version" }
+        val rules = response.getJSONArray("rules").let { values ->
+            buildList {
+                for (index in 0 until values.length()) {
+                    val value = values.getJSONObject(index)
+                    val filters = value.getJSONObject("rules")
+                    add(
+                        CloudStudioRule(
+                            id = value.getString("id"),
+                            name = value.getString("name"),
+                            search = filters.optString("search"),
+                            group = filters.optString("group"),
+                            language = filters.optString("language"),
+                            subtitles = filters.optString("subtitles"),
+                            sort = filters.optString("sort", "source"),
+                            source = filters.optString("source"),
+                            excludeAdult = filters.optBoolean("excludeAdult", true),
+                            dedupe = filters.optBoolean("dedupe", true),
+                            favoritesOnly = filters.optBoolean("favoritesOnly", false)
+                        )
+                    )
+                }
+            }
+        }
+        val customizations = response.getJSONArray("customizations").let { values ->
+            buildList {
+                for (index in 0 until values.length()) {
+                    val value = values.getJSONObject(index)
+                    add(
+                        CloudStudioCustomization(
+                            contentId = value.getString("contentId"),
+                            name = value.optString("name"),
+                            group = value.optString("group"),
+                            guideChannelId = value.optString("guideChannelId"),
+                            hidden = value.optBoolean("hidden", false),
+                            favorite = value.optBoolean("favorite", false),
+                            logoUrl = value.optString("logoUrl").ifBlank { null }
+                        )
+                    )
+                }
+            }
+        }
+        val health = response.optJSONObject("sourceHealth")?.let { values ->
+            buildMap {
+                values.keys().forEach { key -> put(key, values.getString(key)) }
+            }
+        } ?: emptyMap()
+        return CloudStudioState(response.optInt("revision", 0), rules, customizations, health)
     }
 
     private companion object {

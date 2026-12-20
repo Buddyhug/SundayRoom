@@ -48,8 +48,13 @@ internet.
   `/api/v1/catalog` with optimistic revision checks, bounded history, and restore.
   It stores stable channel IDs and custom metadata only; source refresh and
   playback URL resolution remain local to Playlist Studio and the client.
+- It also exposes optional Playlist Studio state at `/api/v1/studio/state` with
+  optimistic revision checks, bounded history, and restore. Studio state contains
+  smart-playlist rules, channel overlays, safe logo metadata, and source-health
+  preferences only; provider snapshots, guide bytes, credentials, and playback
+  URLs remain local.
 - `prototype/PlaylistStudio.html` has an optional Cloud mode for runtime-only
-  login, metadata load/publish, history, and restore. The room-token companion
+  login, metadata and Studio-state load/publish, history, and restore. The room-token companion
   mode remains the default and works without cloud connectivity.
 
 Production gates remain open: TLS and hardened deployment, refresh-token

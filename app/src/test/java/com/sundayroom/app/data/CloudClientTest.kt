@@ -146,6 +146,50 @@ class CloudClientTest {
     }
 
     @Test
+    fun studioStateUsesVersionedMetadataWithoutPlaybackFields() {
+        lateinit var connection: RecordingConnection
+        val response = JSONObject()
+            .put("apiVersion", SUNDAY_ROOM_API_V1)
+            .put("revision", 3)
+            .put("rules", org.json.JSONArray().put(
+                JSONObject()
+                    .put("id", "sports")
+                    .put("name", "Sports")
+                    .put("rules", JSONObject().put("sort", "favorite").put("excludeAdult", true).put("dedupe", true).put("favoritesOnly", true))
+            ))
+            .put("customizations", org.json.JSONArray().put(
+                JSONObject()
+                    .put("contentId", "sr1:channel:provider-a:redzone")
+                    .put("name", "Sunday Room RedZone")
+                    .put("group", "Sunday Sports")
+                    .put("guideChannelId", "redzone")
+                    .put("hidden", false)
+                    .put("favorite", true)
+                    .put("logoUrl", "https://cdn.example.test/logo.png")
+            ))
+            .put("sourceHealth", JSONObject().put("provider-a", "healthy"))
+            .toString()
+        val client = CloudClient(URL("https://cloud.test")) { url ->
+            RecordingConnection(url, response).also { connection = it }
+        }
+        val session = CloudSession.fromAccountResponse(
+            JSONObject().put("apiVersion", SUNDAY_ROOM_API_V1).put("token", "runtime-token").put("householdId", "home")
+        )
+
+        val state = client.studioState(session)
+
+        assertEquals(3, state.revision)
+        assertEquals("Sports", state.rules.single().name)
+        assertEquals("Sunday Room RedZone", state.customizations.single().name)
+        assertEquals("healthy", state.sourceHealth["provider-a"])
+        client.updateStudioState(session, state, 3)
+        assertEquals("POST", connection.requestMethod)
+        assertFalse(connection.requestBody().contains("playback"))
+        assertFalse(connection.requestBody().contains("token"))
+        session.clear()
+    }
+
+    @Test
     fun cloudSessionTransportUsesEphemeralTokenAndStopsAfterClear() {
         val session = CloudSession.fromDeviceResponse(
             JSONObject()

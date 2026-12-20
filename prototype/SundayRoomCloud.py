@@ -26,6 +26,10 @@ MAX_BODY = 512 * 1024
 EMAIL = re.compile(r"^[^@\s]{1,120}@[^@\s]{1,120}$")
 MAX_CATALOG_CHANNELS = 5_000
 MAX_CATALOG_HISTORY = 20
+MAX_STUDIO_CUSTOMIZATIONS = 5_000
+MAX_STUDIO_RULES = 500
+MAX_STUDIO_HISTORY = 20
+STUDIO_HEALTH_VALUES = {"auto", "healthy", "degraded", "offline"}
 
 
 class CloudError(ValueError):
@@ -137,6 +141,105 @@ def cloud_catalog(value):
     }
 
 
+def _studio_text(value, limit, optional=False):
+    if value in (None, "") and optional:
+        return ""
+    return required(value, "studio_text", limit)
+
+
+def _studio_id(value, limit=240):
+    value = _studio_text(value, limit)
+    if "://" in value or not re.fullmatch(r"[A-Za-z0-9._:~-]+", value):
+        raise CloudError("unsafe_studio_state")
+    return value
+
+
+def studio_logo(value):
+    return metadata_url(value) if value else None
+
+
+def studio_customization(value):
+    if not isinstance(value, dict):
+        raise CloudError("invalid_studio_state")
+    allowed = {"contentId", "name", "group", "guideChannelId", "hidden", "favorite", "logoUrl"}
+    if set(value) - allowed:
+        raise CloudError("unsafe_studio_state")
+    return {
+        "contentId": _studio_id(value.get("contentId")),
+        "name": _studio_text(value.get("name"), 240, optional=True),
+        "group": _studio_text(value.get("group"), 160, optional=True),
+        "guideChannelId": _studio_text(value.get("guideChannelId"), 240, optional=True),
+        "hidden": value.get("hidden") is True,
+        "favorite": value.get("favorite") is True,
+        "logoUrl": studio_logo(value.get("logoUrl")),
+    }
+
+
+def studio_rules(value):
+    if not isinstance(value, dict):
+        raise CloudError("invalid_studio_state")
+    allowed = {"id", "name", "rules"}
+    if set(value) - allowed or not isinstance(value.get("rules"), dict):
+        raise CloudError("unsafe_studio_state")
+    rules = value["rules"]
+    if set(rules) - {"search", "group", "language", "subtitles", "sort", "source", "excludeAdult", "dedupe", "favoritesOnly"}:
+        raise CloudError("unsafe_studio_state")
+    language = rules.get("language", "")
+    subtitles = rules.get("subtitles", "")
+    sort = rules.get("sort", "source")
+    if language not in {"", "english", "spanish", "foreign", "unknown"} or subtitles not in {"", "english", "none"}:
+        raise CloudError("invalid_studio_state")
+    if sort not in {"source", "name", "group", "favorite"}:
+        raise CloudError("invalid_studio_state")
+    return {
+        "id": _studio_id(value.get("id"), 160),
+        "name": _studio_text(value.get("name"), 80),
+        "rules": {
+            "search": _studio_text(rules.get("search"), 200, optional=True),
+            "group": _studio_text(rules.get("group"), 160, optional=True),
+            "language": language,
+            "subtitles": subtitles,
+            "sort": sort,
+            "source": _studio_text(rules.get("source"), 160, optional=True),
+            "excludeAdult": rules.get("excludeAdult") is not False,
+            "dedupe": rules.get("dedupe") is not False,
+            "favoritesOnly": rules.get("favoritesOnly") is True,
+        },
+    }
+
+
+def studio_state(value):
+    if not isinstance(value, dict) or value.get("apiVersion", API_VERSION) != API_VERSION:
+        raise CloudError("invalid_studio_state")
+    customizations = value.get("customizations", [])
+    rules = value.get("rules", [])
+    health = value.get("sourceHealth", {})
+    if not isinstance(customizations, list) or len(customizations) > MAX_STUDIO_CUSTOMIZATIONS:
+        raise CloudError("invalid_studio_state")
+    if not isinstance(rules, list) or len(rules) > MAX_STUDIO_RULES:
+        raise CloudError("invalid_studio_state")
+    if not isinstance(health, dict) or len(health) > MAX_STUDIO_CUSTOMIZATIONS:
+        raise CloudError("invalid_studio_state")
+    normalized_customizations = [studio_customization(item) for item in customizations]
+    if len({item["contentId"] for item in normalized_customizations}) != len(normalized_customizations):
+        raise CloudError("invalid_studio_state")
+    normalized_rules = [studio_rules(item) for item in rules]
+    if len({item["id"] for item in normalized_rules}) != len(normalized_rules):
+        raise CloudError("invalid_studio_state")
+    normalized_health = {}
+    for provider_id, status in health.items():
+        normalized_health[_studio_id(provider_id, 160)] = required(status, "health", 20)
+        if normalized_health[_studio_id(provider_id, 160)] not in STUDIO_HEALTH_VALUES:
+            raise CloudError("invalid_studio_state")
+    return {
+        "apiVersion": API_VERSION,
+        "revision": 0,
+        "rules": normalized_rules,
+        "customizations": normalized_customizations,
+        "sourceHealth": normalized_health,
+    }
+
+
 def password_hash(password, salt=None):
     if not isinstance(password, str) or len(password) < 12 or len(password) > 256:
         raise CloudError("invalid_password")
@@ -209,6 +312,13 @@ class CloudStore:
                 );
                 CREATE TABLE IF NOT EXISTS catalog_history (
                     household_id TEXT NOT NULL, revision INTEGER NOT NULL, catalog TEXT NOT NULL,
+                    PRIMARY KEY (household_id, revision)
+                );
+                CREATE TABLE IF NOT EXISTS studio_states (
+                    household_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, state TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS studio_state_history (
+                    household_id TEXT NOT NULL, revision INTEGER NOT NULL, state TEXT NOT NULL,
                     PRIMARY KEY (household_id, revision)
                 );
                 CREATE TABLE IF NOT EXISTS devices (
@@ -323,7 +433,7 @@ class CloudStore:
                 "SELECT id FROM households WHERE account_id = ?", (account_id,)
             ).fetchall()]
             for household_id in households:
-                for table in ("profiles", "devices", "entities", "resets", "events", "backups", "catalogs", "catalog_history"):
+                for table in ("profiles", "devices", "entities", "resets", "events", "backups", "catalogs", "catalog_history", "studio_states", "studio_state_history"):
                     self.connection.execute(f"DELETE FROM {table} WHERE household_id = ?", (household_id,))
                 self.connection.execute("DELETE FROM households WHERE id = ?", (household_id,))
             self.connection.execute("DELETE FROM sessions WHERE account_id = ?", (account_id,))
@@ -472,6 +582,83 @@ class CloudStore:
             "fetchedAtMs": saved["fetchedAtMs"],
             "channels": saved["channels"],
         }, expected_revision)
+
+    def studio_state(self, token, household_id):
+        household_id = self.household_allowed(token, household_id)
+        with self.lock, self.connection:
+            row = self.connection.execute(
+                "SELECT revision, state FROM studio_states WHERE household_id = ?", (household_id,)
+            ).fetchone()
+            if row is None:
+                return {"apiVersion": API_VERSION, "revision": 0, "rules": [], "customizations": [], "sourceHealth": {}}
+            value = json.loads(row["state"])
+            value["revision"] = row["revision"]
+            return value
+
+    def studio_state_history(self, token, household_id):
+        household_id = self.household_allowed(token, household_id)
+        with self.lock:
+            rows = self.connection.execute(
+                "SELECT revision, state FROM studio_state_history WHERE household_id = ? ORDER BY revision DESC",
+                (household_id,),
+            ).fetchall()
+        return [{
+            "apiVersion": API_VERSION,
+            "revision": row["revision"],
+            "ruleCount": len(json.loads(row["state"])["rules"]),
+            "customizationCount": len(json.loads(row["state"])["customizations"]),
+            "sourceCount": len(json.loads(row["state"])["sourceHealth"]),
+        } for row in rows]
+
+    def update_studio_state(self, token, household_id, value, expected_revision=None):
+        household_id = self.household_allowed(token, household_id)
+        normalized = studio_state(value)
+        if expected_revision is not None and (
+            isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or expected_revision < 0
+        ):
+            raise CloudError("invalid_revision")
+        with self.lock, self.connection:
+            current = self.connection.execute(
+                "SELECT revision, state FROM studio_states WHERE household_id = ?", (household_id,)
+            ).fetchone()
+            current_revision = current["revision"] if current else 0
+            if expected_revision is not None and expected_revision != current_revision:
+                raise CatalogConflict(current_revision)
+            if current:
+                self.connection.execute(
+                    "INSERT OR REPLACE INTO studio_state_history VALUES (?, ?, ?)",
+                    (household_id, current_revision, current["state"]),
+                )
+                history = self.connection.execute(
+                    "SELECT revision FROM studio_state_history WHERE household_id = ? ORDER BY revision DESC",
+                    (household_id,),
+                ).fetchall()
+                for row in history[MAX_STUDIO_HISTORY:]:
+                    self.connection.execute(
+                        "DELETE FROM studio_state_history WHERE household_id = ? AND revision = ?",
+                        (household_id, row["revision"]),
+                    )
+            revision = current_revision + 1
+            self.connection.execute(
+                "INSERT OR REPLACE INTO studio_states VALUES (?, ?, ?)",
+                (household_id, revision, json.dumps(normalized, separators=(",", ":"))),
+            )
+        normalized["revision"] = revision
+        return normalized
+
+    def restore_studio_state(self, token, household_id, revision, expected_revision=None):
+        household_id = self.household_allowed(token, household_id)
+        if isinstance(revision, bool) or not isinstance(revision, int) or revision < 1:
+            raise CloudError("invalid_revision")
+        with self.lock:
+            row = self.connection.execute(
+                "SELECT state FROM studio_state_history WHERE household_id = ? AND revision = ?",
+                (household_id, revision),
+            ).fetchone()
+            if row is None:
+                raise CloudError("studio_revision_not_found")
+            saved = json.loads(row["state"])
+        return self.update_studio_state(token, household_id, saved, expected_revision)
 
     def create_profile(self, token, household_id, profile_id, name):
         household_id = self.household_allowed(token, household_id)
@@ -687,6 +874,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, self.store.catalog(token, household))
             if path == "/api/v1/catalog/history":
                 return self._send(200, {"apiVersion": API_VERSION, "history": self.store.catalog_history(token, household)})
+            if path == "/api/v1/studio/state":
+                return self._send(200, self.store.studio_state(token, household))
+            if path == "/api/v1/studio/state/history":
+                return self._send(200, {"apiVersion": API_VERSION, "history": self.store.studio_state_history(token, household)})
             if path == "/api/v1/devices":
                 return self._send(200, {"apiVersion": API_VERSION, "devices": self.store.devices(token, household)})
             if path == "/api/v1/backups":
@@ -722,6 +913,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, self.store.update_catalog(token, household, value, expected_revision))
             if path == "/api/v1/catalog/restore":
                 return self._send(200, self.store.restore_catalog(token, household, body.get("revision"), body.get("expectedRevision")))
+            if path == "/api/v1/studio/state":
+                return self._send(200, self.store.update_studio_state(token, household, body, body.get("expectedRevision")))
+            if path == "/api/v1/studio/state/restore":
+                return self._send(200, self.store.restore_studio_state(token, household, body.get("revision"), body.get("expectedRevision")))
             if path == "/api/v1/households/profiles":
                 return self._send(201, self.store.create_profile(token, household, body.get("profileId"), body.get("name")))
             if path == "/api/v1/households/profiles/delete":

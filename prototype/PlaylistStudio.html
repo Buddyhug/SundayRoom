@@ -142,6 +142,13 @@
           <label for="cloudCatalogVersion">Cloud catalog revision</label>
           <select id="cloudCatalogVersion" disabled><option value="">No cloud revisions</option></select>
           <button id="cloudRestoreCatalog" class="secondary" type="button" disabled>Restore cloud revision</button>
+          <div class="actions">
+            <button id="cloudLoadStudio" class="secondary" type="button" disabled>Load Studio rules</button>
+            <button id="cloudPublishStudio" type="button" disabled>Publish Studio rules</button>
+          </div>
+          <label for="cloudStudioVersion">Cloud Studio revision</label>
+          <select id="cloudStudioVersion" disabled><option value="">No Studio revisions</option></select>
+          <button id="cloudRestoreStudio" class="secondary" type="button" disabled>Restore Studio revision</button>
           <div id="cloudStatus" class="status"></div>
         </section>
         <section class="panel">
@@ -270,7 +277,7 @@
       const maxRemoteM3uCharacters = 8 * 1024 * 1024;
       const roomToken = new URL(window.location.href).searchParams.get('room') || '';
       const companion = { catalogRevision: 0, catalogRequestSerial: 0, catalogHistory: [], devices: [], exports: [] };
-      const cloud = { baseUrl: '', token: '', householdId: '', catalogRevision: 0, catalogHistory: [], requestSerial: 0 };
+      const cloud = { baseUrl: '', token: '', householdId: '', catalogRevision: 0, catalogHistory: [], studioRevision: 0, studioHistory: [], requestSerial: 0 };
       const history = { entries: [], cursor: -1, restoring: false };
       const $ = id => document.getElementById(id);
       const sensitivePattern = /(^|\b)(adult|xxx|porn|18\+)(\b|$)/i;
@@ -971,6 +978,10 @@
         $('cloudPublishCatalog').disabled = !signedIn;
         $('cloudCatalogVersion').disabled = !signedIn || !cloud.catalogHistory.length;
         $('cloudRestoreCatalog').disabled = !signedIn || !cloud.catalogHistory.length;
+        $('cloudLoadStudio').disabled = !signedIn;
+        $('cloudPublishStudio').disabled = !signedIn;
+        $('cloudStudioVersion').disabled = !signedIn || !cloud.studioHistory.length;
+        $('cloudRestoreStudio').disabled = !signedIn || !cloud.studioHistory.length;
       };
       const refreshCloudHistory = () => {
         const select = $('cloudCatalogVersion');
@@ -984,6 +995,19 @@
         const response = await cloudRequest('/api/v1/catalog/history');
         cloud.catalogHistory = Array.isArray(response.history) ? response.history : [];
         refreshCloudHistory();
+      };
+      const refreshCloudStudioHistory = () => {
+        const select = $('cloudStudioVersion');
+        select.innerHTML = cloud.studioHistory.length
+          ? cloud.studioHistory.map(entry => `<option value="${Number(entry.revision)}">Revision ${Number(entry.revision)} · ${Number(entry.customizationCount)} overlays · ${Number(entry.ruleCount)} rules</option>`).join('')
+          : '<option value="">No Studio revisions</option>';
+        if (cloud.studioHistory.length) select.value = String(cloud.studioHistory[0].revision);
+        refreshCloudControls();
+      };
+      const loadCloudStudioHistory = async () => {
+        const response = await cloudRequest('/api/v1/studio/state/history');
+        cloud.studioHistory = Array.isArray(response.history) ? response.history : [];
+        refreshCloudStudioHistory();
       };
       const loadCloudCatalog = async () => {
         if (!cloud.token) return;
@@ -1045,6 +1069,91 @@
             : error.message;
         }
       };
+      const studioPayload = () => ({
+        apiVersion: 'sundayroom.v1',
+        rules: smartPlaylists.entries.map(entry => normalizeSmartEntry(entry)).filter(Boolean),
+        customizations: state.channels.map(row => ({
+          contentId: row.id,
+          name: row.name === row.original.name ? '' : row.name,
+          group: row.group === row.original.group ? '' : row.group,
+          guideChannelId: row.guideId === row.original.tvgId ? '' : row.guideId,
+          hidden: row.hidden === true,
+          favorite: row.favorite === true,
+          logoUrl: row.logo || ''
+        })),
+        sourceHealth: Object.fromEntries(sourceHealthOverrides)
+      });
+      const applyStudioState = saved => {
+        smartPlaylists.entries = Array.isArray(saved.rules) ? saved.rules.map(normalizeSmartEntry).filter(Boolean) : [];
+        smartPlaylists.selectedId = '';
+        saveSmartPlaylists();
+        sourceHealthOverrides.clear();
+        Object.entries(saved.sourceHealth || {}).forEach(([providerId, status]) => {
+          if (/^[A-Za-z0-9._:-]{1,160}$/.test(providerId) && sourceHealthValues.includes(status)) sourceHealthOverrides.set(providerId, status);
+        });
+        saveSourceHealth();
+        const byId = new Map(Array.isArray(saved.customizations) ? saved.customizations.map(item => [item.contentId, item]) : []);
+        state.channels.forEach(row => {
+          const customization = byId.get(row.id);
+          if (!customization) return;
+          row.name = customization.name || row.original.name;
+          row.group = customization.group || row.original.group;
+          row.guideId = customization.guideChannelId || row.original.tvgId;
+          row.hidden = customization.hidden === true;
+          row.favorite = customization.favorite === true;
+          row.logo = customization.logoUrl || '';
+        });
+      };
+      const loadCloudStudio = async () => {
+        if (!cloud.token) return;
+        try {
+          const saved = await cloudRequest('/api/v1/studio/state');
+          applyStudioState(saved);
+          cloud.studioRevision = Number(saved.revision || 0);
+          $('cloudStatus').innerHTML = `<strong>Cloud Studio v${cloud.studioRevision} loaded.</strong> Rules, overlays, and health preferences applied locally; playback URLs stayed local.`;
+          recordVersion(`Load cloud Studio v${cloud.studioRevision}`);
+          render();
+          await loadCloudStudioHistory();
+        } catch (error) { $('cloudStatus').textContent = error.message; }
+      };
+      const publishCloudStudio = async () => {
+        if (!cloud.token) return;
+        try {
+          const saved = await cloudRequest('/api/v1/studio/state', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...studioPayload(), expectedRevision: cloud.studioRevision })
+          });
+          cloud.studioRevision = Number(saved.revision || 0);
+          $('cloudStatus').innerHTML = `<strong>Cloud Studio v${cloud.studioRevision} published.</strong> Rules and customizations only; provider snapshots and playback URLs stayed local.`;
+          await loadCloudStudioHistory();
+        } catch (error) {
+          $('cloudStatus').textContent = error.message === 'catalog_conflict'
+            ? 'Cloud Studio changed elsewhere. Load Studio rules, review them, then publish again.'
+            : error.message;
+        }
+      };
+      const restoreCloudStudio = async () => {
+        const revision = Number($('cloudStudioVersion').value);
+        if (!cloud.token || !Number.isInteger(revision) || revision < 1) return;
+        try {
+          const saved = await cloudRequest('/api/v1/studio/state/restore', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ revision, expectedRevision: cloud.studioRevision })
+          });
+          applyStudioState(saved);
+          cloud.studioRevision = Number(saved.revision || 0);
+          $('cloudStatus').innerHTML = `<strong>Cloud Studio v${cloud.studioRevision} restored.</strong> Rules and customizations applied locally; playback URLs stayed local.`;
+          recordVersion(`Restore cloud Studio v${cloud.studioRevision}`);
+          render();
+          await loadCloudStudioHistory();
+        } catch (error) {
+          $('cloudStatus').textContent = error.message === 'catalog_conflict'
+            ? 'Cloud Studio changed elsewhere. Load Studio rules, then choose a revision again.'
+            : error.message;
+        }
+      };
       const cloudLogin = async () => {
         const baseUrl = normalizedCloudBaseUrl($('cloudBaseUrl').value);
         const email = String($('cloudEmail').value || '').trim();
@@ -1067,6 +1176,7 @@
           $('cloudStatus').textContent = 'Signed in. Cloud metadata is optional and playback remains local.';
           refreshCloudControls();
           await loadCloudCatalog();
+          await loadCloudStudio();
         } catch (error) {
           cloud.token = '';
           cloud.householdId = '';
@@ -1084,9 +1194,12 @@
           cloud.householdId = '';
           cloud.catalogRevision = 0;
           cloud.catalogHistory = [];
+          cloud.studioRevision = 0;
+          cloud.studioHistory = [];
           $('cloudPassword').value = '';
           $('cloudStatus').textContent = 'Signed out. Cloud credentials and token were cleared from memory.';
           refreshCloudHistory();
+          refreshCloudStudioHistory();
         }
       };
       const exportSensitiveKeys = new Set(['username', 'password', 'user', 'pass', 'token', 'auth', 'apikey', 'api_key', 'access_token', 'refresh_token']);
@@ -1473,6 +1586,9 @@
       $('cloudLoadCatalog').addEventListener('click', loadCloudCatalog);
       $('cloudPublishCatalog').addEventListener('click', publishCloudCatalog);
       $('cloudRestoreCatalog').addEventListener('click', restoreCloudCatalog);
+      $('cloudLoadStudio').addEventListener('click', loadCloudStudio);
+      $('cloudPublishStudio').addEventListener('click', publishCloudStudio);
+      $('cloudRestoreStudio').addEventListener('click', restoreCloudStudio);
       $('pairDevice').addEventListener('click', pairDevice);
       $('loadDevices').addEventListener('click', loadDevices);
       $('revokeDevice').addEventListener('click', revokeDevice);
@@ -1513,6 +1629,7 @@
       }
       recordVersion('Initial');
       refreshCloudHistory();
+      refreshCloudStudioHistory();
       render();
       loadRoadmap().then(loadCapabilities);
       window.SundayRoomStudio = { parseM3u, parseXtream, parseXmltv, stableId, safeHost, languageOf, hasEnglishSubtitles, snapshot, snapshotKey, catalogPayload, mergeCatalog, apiPath, fetchRemoteText };

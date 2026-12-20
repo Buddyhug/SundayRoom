@@ -168,6 +168,44 @@ class CloudContractTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(downloaded["algorithm"], "AES-256-GCM")
 
+    def test_studio_state_is_versioned_restorable_and_credential_safe(self):
+        _, session = self.register("studio")
+        first = {
+            "apiVersion": "sundayroom.v1",
+            "rules": [{"id": "sports", "name": "Sports", "rules": {
+                "search": "redzone", "group": "Sports", "language": "english", "subtitles": "english",
+                "sort": "favorite", "source": "provider-a", "excludeAdult": True, "dedupe": True, "favoritesOnly": True,
+            }}],
+            "customizations": [{"contentId": "sr1:channel:provider-a:redzone", "name": "Sunday Room RedZone",
+                "group": "Sunday Sports", "guideChannelId": "redzone", "hidden": False, "favorite": True,
+                "logoUrl": "https://cdn.example.test/logo.png"}],
+            "sourceHealth": {"provider-a": "healthy"},
+        }
+        status, published = self.request("POST", "/api/v1/studio/state", {**first, "expectedRevision": 0}, session["token"], session["householdId"])
+        self.assertEqual(status, 200)
+        self.assertEqual(published["revision"], 1)
+        status, current = self.request("GET", "/api/v1/studio/state", token=session["token"], household=session["householdId"])
+        self.assertEqual(status, 200)
+        self.assertEqual(current["customizations"][0]["name"], "Sunday Room RedZone")
+        status, conflict = self.request("POST", "/api/v1/studio/state", {**first, "expectedRevision": 0}, session["token"], session["householdId"])
+        self.assertEqual(status, 409)
+        self.assertEqual(conflict["currentRevision"], 1)
+        second = {**first, "rules": [], "expectedRevision": 1}
+        status, published_again = self.request("POST", "/api/v1/studio/state", second, session["token"], session["householdId"])
+        self.assertEqual(status, 200)
+        self.assertEqual(published_again["revision"], 2)
+        status, history = self.request("GET", "/api/v1/studio/state/history", token=session["token"], household=session["householdId"])
+        self.assertEqual(status, 200)
+        self.assertEqual([item["revision"] for item in history["history"]], [1])
+        status, restored = self.request("POST", "/api/v1/studio/state/restore", {"revision": 1, "expectedRevision": 2}, session["token"], session["householdId"])
+        self.assertEqual(status, 200)
+        self.assertEqual(restored["revision"], 3)
+        self.assertEqual(restored["rules"][0]["name"], "Sports")
+        unsafe = {**first, "expectedRevision": 3, "customizations": [{**first["customizations"][0], "contentId": "https://provider.example/live"}]}
+        status, error = self.request("POST", "/api/v1/studio/state", unsafe, session["token"], session["householdId"])
+        self.assertEqual(status, 400)
+        self.assertIn(error["error"], {"unsafe_studio_state", "invalid_studio_state"})
+
     def test_catalog_is_versioned_restorable_and_rejects_playback_urls(self):
         _, session = self.register("catalog")
         first = {

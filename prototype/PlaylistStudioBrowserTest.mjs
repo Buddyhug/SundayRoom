@@ -220,6 +220,7 @@ async function run() {
     check('accessible_channel_table', await page.evaluate("document.querySelector('table[aria-label=\\\"Playlist channels\\\"]') !== null && document.querySelectorAll('thead th[scope=\\\"col\\\"]').length === 6"));
     check('accessible_source_health', await page.evaluate("[...document.querySelectorAll('.source-health-choice')].every(select => select.getAttribute('aria-label')?.startsWith('Health for '))"));
     check('cloud_controls_are_optional', await page.evaluate("document.querySelector('#cloudBaseUrl') !== null && document.querySelector('#cloudLogin') !== null && document.querySelector('#cloudLoadCatalog').disabled && document.querySelector('#cloudPublishCatalog').disabled"));
+    check('cloud_studio_controls_are_optional', await page.evaluate("document.querySelector('#cloudLoadStudio') !== null && document.querySelector('#cloudPublishStudio') !== null && document.querySelector('#cloudStudioVersion').disabled"));
     check('cloud_credentials_are_not_persisted', await page.evaluate("Object.keys(localStorage).every(key => !key.toLowerCase().includes('cloud') && !key.toLowerCase().includes('password') && !key.toLowerCase().includes('token'))"));
 
     await setValue(page, '#rows tr[data-id] .name', 'Sunday Room RedZone', 'change');
