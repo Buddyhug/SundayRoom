@@ -59,7 +59,7 @@ jobs:
         timeout-minutes: 10
         run: |
           for attempt in 1 2 3; do
-            if bash ./gradlew testDebugUnitTest testAndroidTvUnitTest assembleDebug assembleAndroidTv assembleMobile --no-daemon --console=plain --stacktrace; then
+            if bash ./gradlew testDebugUnitTest testAndroidTvUnitTest assembleDebug assembleAndroidTv assembleMobile --no-daemon --console=plain --stacktrace -Pkotlin.compiler.execution.strategy=in-process; then
               exit 0
             fi
             if [ "$attempt" -lt 3 ]; then

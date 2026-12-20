@@ -41,6 +41,9 @@ internet.
 - Provider credentials, provider URLs, stream URLs, tokens, and plaintext backup
   contents are rejected or never accepted by the service.
 - Playback stays local to the Shield and must continue when this service is down.
+- Android can use `CloudClient` and `CloudSessionSyncTransport` with the existing
+  offline queue; the token is runtime-only and can be cleared on logout, revoke,
+  or account deletion.
 
 Production gates remain open: TLS and hardened deployment, refresh-token
 recovery, rate limiting, audit/retention controls, household-member deletion

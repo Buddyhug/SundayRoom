@@ -1,0 +1,216 @@
+package com.sundayroom.app.data
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CloudClientTest {
+    @Test
+    fun cloudSessionKeepsTokenRuntimeOnlyAndRedacted() {
+        val session = CloudSession.fromAccountResponse(
+            JSONObject()
+                .put("apiVersion", SUNDAY_ROOM_API_V1)
+                .put("token", "account-token")
+                .put("householdId", "home")
+        )
+        var requestCopy: CharArray? = null
+        session.withToken {
+            requestCopy = it
+            String(it)
+        }
+
+        assertTrue(requestCopy!!.all { it == '\u0000' })
+        assertFalse(session.toString().contains("account-token"))
+        session.clear()
+        assertNull(session.withToken { "unexpected" })
+    }
+
+    @Test
+    fun registerPostsCredentialsOnlyToTheRuntimeRequest() {
+        lateinit var connection: RecordingConnection
+        val client = CloudClient(URL("https://cloud.test")) { url ->
+            RecordingConnection(
+                url,
+                JSONObject()
+                    .put("apiVersion", SUNDAY_ROOM_API_V1)
+                    .put("token", "account-token")
+                    .put("householdId", "home")
+                    .toString()
+            ).also { connection = it }
+        }
+        val password = "long-runtime-password".toCharArray()
+
+        val session = client.register("owner@example.test", password, "Home")
+
+        assertEquals("POST", connection.requestMethod)
+        assertNull(connection.requestProperty("Authorization"))
+        assertEquals("owner@example.test", JSONObject(connection.requestBody()).getString("email"))
+        assertEquals("long-runtime-password", JSONObject(connection.requestBody()).getString("password"))
+        assertEquals("home", session.householdId)
+        password.fill('\u0000')
+        session.clear()
+    }
+
+    @Test
+    fun pairDeviceUsesAccountAuthorizationAndReturnsDeviceSession() {
+        lateinit var connection: RecordingConnection
+        val client = CloudClient(URL("http://cloud.test")) { url ->
+            RecordingConnection(
+                url,
+                JSONObject()
+                    .put("apiVersion", SUNDAY_ROOM_API_V1)
+                    .put("deviceId", "shield-1")
+                    .put("householdId", "home")
+                    .put("deviceToken", "device-token")
+                    .toString()
+            ).also { connection = it }
+        }
+        val account = CloudSession.fromAccountResponse(
+            JSONObject()
+                .put("apiVersion", SUNDAY_ROOM_API_V1)
+                .put("token", "account-token")
+                .put("householdId", "home")
+        )
+
+        val device = client.pairDevice(account, "shield-1", "Living Shield")
+        val body = JSONObject(connection.requestBody())
+
+        assertEquals("/api/v1/devices/pair", connection.url.path)
+        assertEquals("Bearer account-token", connection.requestProperty("Authorization"))
+        assertEquals("home", connection.requestProperty("X-SundayRoom-Household"))
+        assertEquals("shield-1", body.getString("deviceId"))
+        assertEquals("Living Shield", body.getString("label"))
+        assertFalse(body.has("deviceToken"))
+        assertEquals("shield-1", device.deviceId)
+        assertFalse(device.toString().contains("device-token"))
+        account.clear()
+        device.clear()
+    }
+
+    @Test
+    fun rotateReplacesSessionAndLogoutClearsIt() {
+        val connections = ArrayDeque(
+            listOf(
+                JSONObject()
+                    .put("apiVersion", SUNDAY_ROOM_API_V1)
+                    .put("token", "rotated-token")
+                    .put("householdId", "home")
+                    .toString(),
+                JSONObject().put("apiVersion", SUNDAY_ROOM_API_V1).put("loggedOut", true).toString()
+            )
+        )
+        val client = CloudClient(URL("https://cloud.test")) { url ->
+            RecordingConnection(url, connections.removeFirst())
+        }
+        val original = CloudSession.fromAccountResponse(
+            JSONObject().put("apiVersion", SUNDAY_ROOM_API_V1).put("token", "old-token").put("householdId", "home")
+        )
+
+        val rotated = client.rotate(original)
+        assertNull(original.withToken { "unexpected" })
+        assertEquals("home", rotated.householdId)
+        client.logout(rotated)
+        assertNull(rotated.withToken { "unexpected" })
+    }
+
+    @Test
+    fun householdResponseIsTypedWithoutReturningSecrets() {
+        val client = CloudClient(URL("https://cloud.test")) { url ->
+            RecordingConnection(
+                url,
+                JSONObject()
+                    .put("apiVersion", SUNDAY_ROOM_API_V1)
+                    .put("household", JSONObject().put("householdId", "home").put("name", "Home").put("createdAtMs", 1))
+                    .put("profiles", listOf(JSONObject().put("profileId", "home").put("name", "Home").put("createdAtMs", 1)))
+                    .put("devices", listOf(JSONObject().put("deviceId", "shield-1").put("label", "Shield").put("revoked", false).put("createdAtMs", 2)))
+                    .toString()
+            )
+        }
+        val session = CloudSession.fromAccountResponse(
+            JSONObject().put("apiVersion", SUNDAY_ROOM_API_V1).put("token", "runtime-token").put("householdId", "home")
+        )
+
+        val household = client.household(session)
+
+        assertEquals("Home", household.name)
+        assertEquals(listOf("home"), household.profiles.map { it.profileId })
+        assertEquals(listOf("shield-1"), household.devices.map { it.deviceId })
+        session.clear()
+    }
+
+    @Test
+    fun cloudSessionTransportUsesEphemeralTokenAndStopsAfterClear() {
+        val session = CloudSession.fromDeviceResponse(
+            JSONObject()
+                .put("apiVersion", SUNDAY_ROOM_API_V1)
+                .put("deviceId", "shield-1")
+                .put("householdId", "home")
+                .put("deviceToken", "device-token")
+        )
+        var requestToken: CharArray? = null
+        val endpoint = object : AuthenticatedSyncEndpoint<String> {
+            override fun pull(profileId: String, cursor: String?, accessToken: CharArray): SyncPage<String> {
+                requestToken = accessToken
+                assertEquals("device-token", String(accessToken))
+                return SyncPage(cursor = "cursor-1", changes = emptyList())
+            }
+
+            override fun push(
+                profileId: String,
+                changes: List<SyncEntity<String>>,
+                resets: List<HistoryReset>,
+                accessToken: CharArray
+            ): SyncPushResult<String> = SyncPushResult()
+        }
+        val transport = CloudSessionSyncTransport(endpoint, session)
+
+        assertEquals("cursor-1", transport.pull("home", null).cursor)
+        assertTrue(requestToken!!.all { it == '\u0000' })
+        transport.clear()
+
+        var failed = false
+        try {
+            transport.pull("home", null)
+        } catch (error: SyncTransportException) {
+            failed = true
+            assertFalse(error.retryable)
+        }
+        assertTrue(failed)
+    }
+
+    private class RecordingConnection(
+        url: URL,
+        response: String
+    ) : HttpURLConnection(url) {
+        private val requestBytes = ByteArrayOutputStream()
+        private val responseBytes = response.toByteArray(Charsets.UTF_8)
+        private val requestProperties = mutableMapOf<String, String>()
+
+        override fun connect() = Unit
+
+        override fun disconnect() = Unit
+
+        override fun usingProxy(): Boolean = false
+
+        override fun getOutputStream(): ByteArrayOutputStream = requestBytes
+
+        override fun getInputStream(): ByteArrayInputStream = ByteArrayInputStream(responseBytes)
+
+        override fun getResponseCode(): Int = 200
+
+        override fun setRequestProperty(key: String, value: String) {
+            requestProperties[key] = value
+        }
+
+        fun requestBody(): String = requestBytes.toByteArray().toString(Charsets.UTF_8)
+
+        fun requestProperty(key: String): String? = requestProperties[key]
+    }
+}

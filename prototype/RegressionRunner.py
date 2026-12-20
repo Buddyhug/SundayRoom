@@ -138,6 +138,7 @@ def run_regression(adb: str | None = None, skip_android: bool = False, serial: s
                 "assembleAndroidTv",
                 "--no-daemon",
                 "--console=plain",
+                "-Pkotlin.compiler.execution.strategy=in-process",
             ],
             timeout=ANDROID_BUILD_TIMEOUT,
             environment=_android_environment(),

@@ -20,6 +20,10 @@ class WorkflowRunnerContractTests(unittest.TestCase):
             self.assertIn("SUNDAYROOM_LINUX_RUNNER", document)
             self.assertIn("hosted Ubuntu", document)
 
+    def test_windows_android_build_uses_stable_kotlin_compiler_strategy(self):
+        workflow = (ROOT / ".github" / "workflows" / "regression.yml").read_text(encoding="utf-8")
+        self.assertIn("-Pkotlin.compiler.execution.strategy=in-process", workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -20,6 +20,48 @@ class CompanionDeviceSyncAccessTokenProvider(
     }
 }
 
+class CloudSessionSyncAccessTokenProvider(
+    private val session: CloudSession
+) : SyncAccessTokenProvider {
+    private var cleared = false
+
+    @Synchronized
+    override fun <T> withAccessToken(block: (CharArray) -> T): T? {
+        if (cleared) return null
+        return session.withToken(block)
+    }
+
+    @Synchronized
+    fun clear() {
+        if (!cleared) {
+            cleared = true
+            session.clear()
+        }
+    }
+}
+
+class CloudSessionSyncTransport<T>(
+    endpoint: AuthenticatedSyncEndpoint<T>,
+    session: CloudSession
+) : SyncTransport<T> {
+    private val accessTokenProvider = CloudSessionSyncAccessTokenProvider(session)
+    private val delegate = AuthenticatedSyncTransport(endpoint, accessTokenProvider)
+
+    override fun pull(profileId: String, cursor: String?): SyncPage<T> =
+        delegate.pull(profileId, cursor)
+
+    override fun push(
+        profileId: String,
+        changes: List<SyncEntity<T>>,
+        resets: List<HistoryReset>
+    ): SyncPushResult<T> = delegate.push(profileId, changes, resets)
+
+    @Synchronized
+    fun clear() {
+        accessTokenProvider.clear()
+    }
+}
+
 class CompanionDeviceSyncTransport<T>(
     endpoint: AuthenticatedSyncEndpoint<T>,
     grant: CompanionDeviceGrant
