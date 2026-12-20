@@ -33,7 +33,7 @@ concurrency:
 jobs:
   regression:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64, sundayroom-wsl]
+    runs-on: ${{ vars.SUNDAYROOM_LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       - name: Check out repository
@@ -45,7 +45,7 @@ jobs:
           python3 --version
           node --version
           java -version
-          /opt/android-sdk/platform-tools/adb version
+          if command -v adb >/dev/null 2>&1; then adb version; else echo 'adb not installed on this runner; continuing without a physical-device check.'; fi
 
       - name: Print roadmap checkpoint
         shell: bash
@@ -64,7 +64,17 @@ jobs:
 
       - name: Select Linux Android SDK
         shell: bash
-        run: printf '%s\n' 'sdk.dir=/opt/android-sdk' > local.properties
+        run: |
+          set -euo pipefail
+          sdk_dir="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [ -z "$sdk_dir" ] || [ ! -d "$sdk_dir" ]; then
+            for candidate in /opt/android-sdk /usr/local/lib/android/sdk "$HOME/Android/Sdk"; do
+              if [ -d "$candidate" ]; then sdk_dir="$candidate"; break; fi
+            done
+          fi
+          test -n "$sdk_dir" && test -d "$sdk_dir"
+          printf 'sdk.dir=%s\n' "$sdk_dir" > local.properties
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk_dir" "$sdk_dir" >> "$GITHUB_ENV"
 
       - name: Run Android unit tests and build
         timeout-minutes: 30
