@@ -1347,8 +1347,7 @@
       }
       recordVersion('Initial');
       render();
-      loadRoadmap();
-      loadCapabilities();
+      loadRoadmap().then(loadCapabilities);
       window.SundayRoomStudio = { parseM3u, parseXtream, parseXmltv, stableId, safeHost, languageOf, hasEnglishSubtitles, snapshot, snapshotKey, catalogPayload, mergeCatalog, apiPath, fetchRemoteText };
     })();
   </script>
