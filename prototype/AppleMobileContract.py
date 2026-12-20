@@ -33,6 +33,7 @@ def source_checks(root: Path = ROOT) -> list[dict]:
         _check("apple_mobile_guide_no_retune_source", "mutating func select(_ id: String) -> GuideSelection" in guide and "if playingID == id" in guide),
         _check("apple_mobile_m3u_xmltv_source", "enum M3UPlaylist" in guide and "enum XMLTVGuide" in guide),
         _check("apple_mobile_caption_selection", "mediaSelectionGroup(forMediaCharacteristic: .legible)" in source and "item.select(group.options[index], in: group)" in source),
+        _check("apple_mobile_theme_picker", '@AppStorage("sundayroom.mobile.theme") private var themeID = "classic"' in source and "struct MobileThemePicker: View" in source and "RoomTheme.catalog" in source),
     ]
 
 

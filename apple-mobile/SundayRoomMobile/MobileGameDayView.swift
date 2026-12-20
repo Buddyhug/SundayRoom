@@ -41,6 +41,57 @@ final class MobilePlaybackController: ObservableObject {
     }
 }
 
+struct MobileThemePicker: View {
+    @Binding var selection: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var candidate: RoomTheme
+
+    init(selection: Binding<String>) {
+        _selection = selection
+        _candidate = State(initialValue: RoomTheme.resolve(selection.wrappedValue))
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    ForEach(RoomTheme.catalog) { theme in
+                        Button {
+                            candidate = theme
+                        } label: {
+                            HStack(spacing: 12) {
+                                Circle().fill(Color(roomHex: theme.primary)).frame(width: 28, height: 28)
+                                Circle().fill(Color(roomHex: theme.secondary)).frame(width: 28, height: 28)
+                                VStack(alignment: .leading) {
+                                    Text(theme.name).font(.headline)
+                                    Text(theme.division).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if theme == candidate { Image(systemName: "checkmark") }
+                            }
+                            .padding(12)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                .padding(20)
+            }
+            .navigationTitle("Team themes")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Apply") {
+                        selection = candidate.id
+                        dismiss()
+                    }
+                }
+            }
+            .background(Color(roomHex: candidate.background).ignoresSafeArea())
+            .preferredColorScheme(.dark)
+            .tint(Color(roomHex: candidate.accent))
+        }
+    }
+}
+
 struct MobileGameDayView: View {
     @StateObject private var playback = MobilePlaybackController()
     @AppStorage("sundayroom.mobile.theme") private var themeID = "classic"
@@ -50,6 +101,7 @@ struct MobileGameDayView: View {
     @State private var guideAddress = ""
     @State private var showingPlayer = false
     @State private var showingCaptions = false
+    @State private var showingThemes = false
     @State private var busyImport = false
     @State private var statusMessage: String?
     @State private var errorMessage: String?
@@ -81,6 +133,9 @@ struct MobileGameDayView: View {
             .sheet(isPresented: $showingCaptions) {
                 captionPicker
             }
+            .sheet(isPresented: $showingThemes) {
+                MobileThemePicker(selection: $themeID)
+            }
         }
     }
 
@@ -91,7 +146,7 @@ struct MobileGameDayView: View {
                 Text("Your matchup starts here").font(.title.bold())
             }
             Spacer()
-            Button("Classic") { themeID = "classic" }
+            Button("Theme · \(room.name)") { showingThemes = true }
                 .buttonStyle(.bordered)
         }
     }

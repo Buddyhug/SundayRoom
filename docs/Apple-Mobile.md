@@ -9,7 +9,7 @@ SundayRoom treats iPhone and iPad as an independent native client. The first nat
 - Keep live playback local to the device. Cloud services may synchronize metadata and preferences, but never relay provider streams.
 - Use native touch, Dynamic Type, VoiceOver, captions, audio-track selection, background policy, and optional Handoff/AirPlay capabilities.
 - Keep the same provider/session boundary: browsing, guide selection, and metadata refresh must not restart the active player unless the user explicitly selects a new channel.
-- The current local slice includes a fixture Game Day, one AVPlayer owner, no-retune guide selection, HTTPS M3U/XMLTV imports, expanded matchup playback, and native AVPlayer caption-track selection. Imported URLs and stream addresses remain session-only.
+- The current local slice includes a fixture Game Day, one AVPlayer owner, no-retune guide selection, HTTPS M3U/XMLTV imports, expanded matchup playback, native AVPlayer caption-track selection, and the shared team-theme catalog with Classic as the default. Imported URLs and stream addresses remain session-only.
 
 ## Acceptance checklist
 

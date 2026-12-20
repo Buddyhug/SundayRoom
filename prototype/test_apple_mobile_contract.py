@@ -17,6 +17,7 @@ class AppleMobileContractTests(unittest.TestCase):
         self.assertTrue(checks["apple_mobile_guide_no_retune_source"])
         self.assertTrue(checks["apple_mobile_m3u_xmltv_source"])
         self.assertTrue(checks["apple_mobile_caption_selection"])
+        self.assertTrue(checks["apple_mobile_theme_picker"])
 
 
 if __name__ == "__main__":
