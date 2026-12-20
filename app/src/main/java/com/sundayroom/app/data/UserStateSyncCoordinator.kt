@@ -17,6 +17,8 @@ class UserStateSyncCoordinator(
     private val deviceId: String,
     private val queue: DurableOfflineSyncQueue<String>,
     private val transport: SyncTransport<String>,
+    private val mergeLocalSnapshot: (UserStateSyncSnapshot, UserStateSyncSnapshot) -> UserStateSyncSnapshot =
+        { previous, local -> previous.copy(watchStates = local.watchStates) },
     private val nowMs: () -> Long = { System.currentTimeMillis() }
 ) {
     init {
@@ -44,7 +46,7 @@ class UserStateSyncCoordinator(
         }
 
         val previous = snapshotOf(queue.snapshot())
-        val desired = previous.copy(watchStates = localSnapshot.watchStates)
+        val desired = mergeLocalSnapshot(previous, localSnapshot)
         val currentTime = nowMs().coerceAtLeast(0L)
         val nextRevision = maxOf(
             currentTime,

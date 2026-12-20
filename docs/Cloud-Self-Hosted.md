@@ -50,10 +50,11 @@ internet.
   failure leaves local playback available.
 - The Shield Settings screen also offers an explicit `Sync this profile` action.
   It bridges the existing SQLite offline queue to the authenticated sync
-  endpoint for local watch progress, keeps pending changes when the service is
-  unavailable, applies only the winning local watch-state records, and never
-  retunes or rebuilds the Media3 player. Revoked profiles are skipped without
-  contacting the service.
+  endpoint for local stable favorite IDs and watch progress, keeps pending
+  changes when the service is unavailable, applies only winning records, and
+  never retunes or rebuilds the Media3 player. Legacy URL favorites remain
+  local-only and are migrated to stable IDs before sync. Revoked profiles are
+  skipped without contacting the service.
 - The cloud reference exposes household-scoped catalog metadata at
   `/api/v1/catalog` with optimistic revision checks, bounded history, and restore.
   It stores stable channel IDs and custom metadata only; source refresh and

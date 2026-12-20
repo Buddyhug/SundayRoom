@@ -247,6 +247,7 @@ class MainActivity : Activity() {
     private var guideFocusedProgramTitle: String? = null
     private var currentChannel: PlaylistChannel? = null
     private var favoriteUrls = emptySet<String>()
+    private var favoriteContentIds = emptySet<StableContentId>()
     private var mediaWatchStates = emptyMap<String, MediaWatchState>()
     private var lastPlaybackError: String? = null
     private var xtreamSessionActive = false
@@ -639,6 +640,12 @@ class MainActivity : Activity() {
             .lineSequence()
             .filter { it.isNotBlank() }
             .toSet()
+        favoriteContentIds = readLocalPreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS)
+            .orEmpty()
+            .lineSequence()
+            .filter { it.isNotBlank() && !it.contains("://") }
+            .mapNotNull { runCatching { StableContentId(it) }.getOrNull() }
+            .toSet()
         val playlistSelection = LocalStateRecovery.firstValid(
             listOfNotNull(
                 runCatching { localPlaylistRepository.get(LOCAL_PLAYLIST_CACHE_ID) }.getOrNull()
@@ -657,6 +664,25 @@ class MainActivity : Activity() {
             favoriteUrls,
             M3uParser.DEFAULT_MAX_CHANNELS
         )
+        val migratedFavoriteUrls = loadedPlaylist
+            .filter { stableChannelId(it) in favoriteContentIds }
+            .map { it.url }
+            .toSet()
+        if (migratedFavoriteUrls.isNotEmpty()) {
+            favoriteUrls = favoriteUrls + migratedFavoriteUrls
+        }
+        val legacyFavoriteIds = loadedPlaylist
+            .filter { it.url in favoriteUrls }
+            .mapNotNull(::stableChannelId)
+            .toSet()
+        if (legacyFavoriteIds.isNotEmpty()) {
+            favoriteContentIds = favoriteContentIds + legacyFavoriteIds
+            saveLocalPreference(
+                LOCAL_FAVORITE_IDS_ID,
+                KEY_FAVORITE_IDS,
+                favoriteContentIds.joinToString("\n") { it.value }
+            )
+        }
         if (playlistSelection?.source != LocalStateSource.SQLITE && loadedPlaylist.isNotEmpty() ||
             playlistChannels.size < loadedPlaylist.size
         ) {
@@ -1826,7 +1852,13 @@ class MainActivity : Activity() {
                     profileId = profileId,
                     deviceId = deviceId,
                     queue = queue,
-                    transport = transport
+                    transport = transport,
+                    mergeLocalSnapshot = { previous, local ->
+                        previous.copy(
+                            favorites = local.favorites,
+                            watchStates = local.watchStates
+                        )
+                    }
                 ).synchronize(localSnapshot)
                 mainHandler.post {
                     if (activityDestroyed) return@post
@@ -1853,10 +1885,23 @@ class MainActivity : Activity() {
             if (contentId.isBlank() || contentId.contains("://")) return@mapNotNull null
             runCatching { StableContentId(contentId) to state }.getOrNull()
         }.toMap()
-        return UserStateSyncSnapshot(watchStates = watchStates)
+        val stableFavorites = favoriteContentIds + playlistChannels
+            .filter { it.url in favoriteUrls }
+            .mapNotNull(::stableChannelId)
+        return UserStateSyncSnapshot(
+            favorites = stableFavorites,
+            watchStates = watchStates
+        )
     }
 
     private fun applyUserStateSyncSnapshot(snapshot: UserStateSyncSnapshot) {
+        favoriteContentIds = snapshot.favorites
+        favoriteUrls = playlistChannels
+            .filter { stableChannelId(it) in favoriteContentIds }
+            .map { it.url }
+            .toSet()
+        saveLocalPreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS, favoriteContentIds.joinToString("\n") { it.value })
+        saveLocalPreference(LOCAL_FAVORITE_URLS_ID, KEY_FAVORITE_URLS, favoriteUrls.joinToString("\n"))
         mediaWatchStates = snapshot.watchStates.mapKeys { it.key.value }
         val encoded = WatchStateCodec.encode(mediaWatchStates)
         LocalStateAccess.write(
@@ -1869,6 +1914,13 @@ class MainActivity : Activity() {
         )
         renderWatchNext()
         refreshLibraryScreens()
+    }
+
+    private fun stableChannelId(channel: PlaylistChannel): StableContentId? {
+        val sourceId = channel.providerStreamId ?: channel.id
+        return runCatching {
+            StableContentIds.channel(channel.providerKind.name, sourceId)
+        }.getOrNull()
     }
 
     private fun showRecordingPlanner() {
@@ -3395,6 +3447,8 @@ class MainActivity : Activity() {
             val credentials = activeXtreamCredentials
             clearLocalPreference(LOCAL_FAVORITE_URL_ID, KEY_FAVORITE_URL)
             clearLocalPreference(LOCAL_FAVORITE_NAME_ID, KEY_FAVORITE_NAME)
+            clearLocalPreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS)
+            favoriteContentIds = emptySet()
             channel.providerStreamId?.let {
                 saveLocalPreference(LOCAL_LAST_PROVIDER_STREAM_ID, KEY_LAST_PROVIDER_STREAM_ID, it)
             } ?: clearLocalPreference(LOCAL_LAST_PROVIDER_STREAM_ID, KEY_LAST_PROVIDER_STREAM_ID)
@@ -4479,6 +4533,16 @@ class MainActivity : Activity() {
     }
 
     private fun toggleFavorite(channel: PlaylistChannel) {
+        val currentlyFavorite = channel.url in favoriteUrls ||
+            stableChannelId(channel)?.let { it in favoriteContentIds } == true
+        stableChannelId(channel)?.let { contentId ->
+            favoriteContentIds = if (currentlyFavorite) {
+                favoriteContentIds - contentId
+            } else {
+                favoriteContentIds + contentId
+            }
+            saveLocalPreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS, favoriteContentIds.joinToString("\n") { it.value })
+        }
         favoriteUrls = if (channel.url in favoriteUrls) {
             favoriteUrls - channel.url
         } else {
@@ -4729,6 +4793,8 @@ class MainActivity : Activity() {
                         ?: session.channels.firstOrNull()
                     clearLocalPreference(LOCAL_FAVORITE_URL_ID, KEY_FAVORITE_URL)
                     clearLocalPreference(LOCAL_FAVORITE_NAME_ID, KEY_FAVORITE_NAME)
+                    clearLocalPreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS)
+                    favoriteContentIds = emptySet()
                     preferences.edit().remove(KEY_PLAYLIST).apply()
                     saveLocalBoolean(LOCAL_XTREAM_ACTIVE, KEY_XTREAM_ACTIVE, true)
                     runCatching {
@@ -4800,6 +4866,8 @@ class MainActivity : Activity() {
                     currentChannel = replacement
                     clearLocalPreference(LOCAL_FAVORITE_URL_ID, KEY_FAVORITE_URL)
                     clearLocalPreference(LOCAL_FAVORITE_NAME_ID, KEY_FAVORITE_NAME)
+                    clearLocalPreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS)
+                    favoriteContentIds = emptySet()
                     preferences.edit().remove(KEY_PLAYLIST).apply()
                     saveLocalBoolean(LOCAL_XTREAM_ACTIVE, KEY_XTREAM_ACTIVE, true)
                     runCatching {
@@ -5129,6 +5197,8 @@ class MainActivity : Activity() {
         currentChannel = playlistChannels.firstOrNull { it.name.contains("RedZone", ignoreCase = true) }
         clearLocalPreference(LOCAL_FAVORITE_URL_ID, KEY_FAVORITE_URL)
         clearLocalPreference(LOCAL_FAVORITE_NAME_ID, KEY_FAVORITE_NAME)
+        clearLocalPreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS)
+        favoriteContentIds = emptySet()
         preferences.edit().remove(KEY_PLAYLIST).apply()
         runCatching {
             localPlaylistRepository.delete(LOCAL_PLAYLIST_CACHE_ID, System.currentTimeMillis())
@@ -5879,9 +5949,11 @@ class MainActivity : Activity() {
         private const val KEY_FAVORITE_URL = "favorite_url"
         private const val KEY_FAVORITE_NAME = "favorite_name"
         private const val KEY_FAVORITE_URLS = "favorite_urls"
+        private const val KEY_FAVORITE_IDS = "favorite_content_ids"
         private const val LOCAL_FAVORITE_URL_ID = "favorite_url"
         private const val LOCAL_FAVORITE_NAME_ID = "favorite_name"
         private const val LOCAL_FAVORITE_URLS_ID = "favorite_urls"
+        private const val LOCAL_FAVORITE_IDS_ID = "favorite_content_ids"
         private const val LOCAL_THEME = "theme"
         private const val LOCAL_RESIZE_MODE = "resize_mode"
         private const val LOCAL_EXCLUDE_ADULT = "exclude_adult_channels"

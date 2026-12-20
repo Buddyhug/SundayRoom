@@ -33,6 +33,34 @@ class UserStateSyncCoordinatorTest {
     }
 
     @Test
+    fun configurableMergeUploadsStableFavoritesWithoutChangingDefaultBehavior() {
+        val storage = MemoryStorage()
+        val queue = DurableOfflineSyncQueue("profile-1", "shield", storage)
+        val transport = RecordingTransport()
+        val coordinator = UserStateSyncCoordinator(
+            profileId = "profile-1",
+            deviceId = "shield",
+            queue = queue,
+            transport = transport,
+            mergeLocalSnapshot = { previous, local ->
+                previous.copy(
+                    favorites = local.favorites,
+                    watchStates = local.watchStates
+                )
+            },
+            nowMs = { 100L }
+        )
+
+        coordinator.synchronize(
+            UserStateSyncSnapshot(favorites = setOf(StableContentId("sr1:channel:m3u:news")))
+        )
+
+        assertEquals(1, transport.pushedChanges.size)
+        assertEquals(SyncEntityType.FAVORITE, transport.pushedChanges.single().entityType)
+        assertEquals("favorite:sr1:channel:m3u:news", transport.pushedChanges.single().entityId)
+    }
+
+    @Test
     fun offlineSyncKeepsLocalChangeQueued() {
         val storage = MemoryStorage()
         val queue = DurableOfflineSyncQueue("profile-1", "shield", storage)
