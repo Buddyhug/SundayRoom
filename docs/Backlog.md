@@ -48,8 +48,8 @@ Status legend: `[x]` is an accepted roadmap item. `[~]` is a substantial local o
 - [x] `API-02` Add TVmaze metadata with caching, attribution, and retry handling for its public rate limits.
 - [~] `API-03` Add OpenSubtitles modern REST lookup/cache for embedded-track fallback; keep the runtime-only API key out of persistent storage, backups, and logs.
 - [~] `API-04` Evaluate local/open-source Whisper-compatible captioning before remote AI; add optional Gemini and OpenAI adapters only behind user consent and budget controls.
-- [ ] `API-05` Add read-only Yahoo Fantasy only after access approval; map its events through the normalized adapter and retain labeled sample scores and player-linked recap fixtures as the default fallback. Yahoo OAuth remains outside the Shield default path.
-- [ ] `API-06` Evaluate SportsDataIO only after license/cost approval; do not use trial/scrambled feeds as a live-data acceptance test.
+- [~] `API-05` Add read-only Yahoo Fantasy only after access approval; map its events through the normalized adapter and retain labeled sample scores and player-linked recap fixtures as the default fallback. Yahoo OAuth remains outside the Shield default path.
+- [~] `API-06` Evaluate SportsDataIO only after license/cost approval; do not use trial/scrambled feeds as a live-data acceptance test.
 
 ## Next - Phase 2 Cloud foundation
 
@@ -191,6 +191,8 @@ The API-02 runtime slice is now opt-in from Series details and the Series shelf:
 OpenSubtitles candidates are now ranked locally by trust, translation flags, and subtitle format, with a one-click recommended match. Ranking never sends additional provider data and remains separate from the single Media3 player path.
 
 `API-04` now has a local-first translation seam in `app/src/main/java/com/sundayroom/app/data/SubtitleTranslation.kt`: bounded live/recorded cue batches, explicit consent and Dutch/Spanish-to-English policy checks, timestamp preservation, provenance, safe model-failure handling, and `LocalFirstCaptionTranslationCoordinator`, which never invokes a remote engine unless both consent flags are enabled. `LocalCaptionBenchmark` records only aggregate latency and fixture-quality measurements for a local engine, while `LocalCaptionRuntimeCapability` and `CapabilityGatedLocalCaptionTranslator` keep recorded translation available independently and block unverified live use until an on-device benchmark passes. The optional Gemini adapter in `app/src/main/java/com/sundayroom/app/data/GeminiCaptionTranslation.kt` uses the current Interactions REST shape with a cost-sensitive default model, runtime-only header authentication, bounded structured output, a separate remote-processing consent, and no player retune; the Shield can translate loaded SRT/WebVTT/OpenSubtitles cues in the existing overlay. API-04 remains open until a Whisper-compatible runtime is measured on-device and an authorized Gemini Shield test confirms quality, quota behavior, and live latency.
+
+`API-05` and `API-06` now have a credential-free readiness contract in `docs/Fantasy-Provider-Gates.md` and `prototype/ExternalFantasyEvaluation.py`. Yahoo remains gated on an approved OAuth app/account and SportsDataIO remains gated on license/cost approval; both use labeled sample fixtures by default and require explicit player-linked events before attribution. No network call or provider credential is introduced by this slice, and trial or scrambled feeds cannot satisfy acceptance.
 
 The Gemini runtime now uses `SessionCaptionBudget` to cap remote caption requests and translated characters in memory; clearing the Gemini session key also resets that budget. A rejected budget never calls the transport, and no usage, key, or caption text is persisted. API-04 remains open for measured on-device Whisper-compatible performance and an authorized Shield quality/quota/latency test.
 
