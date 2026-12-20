@@ -14,6 +14,12 @@ def _check(name: str, ok: bool) -> dict:
 def source_checks(root: Path = ROOT) -> list[dict]:
     spec = (root / "docs" / "Apple-Mobile.md").read_text(encoding="utf-8")
     architecture = (root / "docs" / "Architecture.md").read_text(encoding="utf-8")
+    project_path = root / "apple-mobile" / "project.yml"
+    source_path = root / "apple-mobile" / "SundayRoomMobile" / "MobileGameDayView.swift"
+    guide_path = root / "apple-mobile" / "SundayRoomMobile" / "GuideModels.swift"
+    project = project_path.read_text(encoding="utf-8") if project_path.is_file() else ""
+    source = source_path.read_text(encoding="utf-8") if source_path.is_file() else ""
+    guide = guide_path.read_text(encoding="utf-8") if guide_path.is_file() else ""
     return [
         _check("apple_mobile_native_stack", "Swift" in spec and "AVFoundation" in spec),
         _check("apple_mobile_local_first", "without cloud access" in spec),
@@ -22,6 +28,11 @@ def source_checks(root: Path = ROOT) -> list[dict]:
         _check("apple_mobile_accessibility", "VoiceOver" in spec and "Dynamic Type" in spec),
         _check("apple_mobile_architecture_boundary", "independent native target" in architecture),
         _check("apple_mobile_credentials_boundary", "credentials in source control or logs" in spec),
+        _check("apple_mobile_project", "platform: iOS" in project and "PRODUCT_BUNDLE_IDENTIFIER: com.sundayroom.mobile" in project),
+        _check("apple_mobile_avplayer", "let player = AVPlayer()" in source),
+        _check("apple_mobile_guide_no_retune_source", "mutating func select(_ id: String) -> GuideSelection" in guide and "if playingID == id" in guide),
+        _check("apple_mobile_m3u_xmltv_source", "enum M3UPlaylist" in guide and "enum XMLTVGuide" in guide),
+        _check("apple_mobile_caption_selection", "mediaSelectionGroup(forMediaCharacteristic: .legible)" in source and "item.select(group.options[index], in: group)" in source),
     ]
 
 

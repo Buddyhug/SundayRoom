@@ -1,0 +1,62 @@
+name: Apple mobile build
+
+on:
+  push:
+    paths:
+      - apple-mobile/**
+      - app/src/main/assets/room-themes.json
+      - docs/Apple-Mobile.md
+      - prototype/AppleMobileContract.py
+      - .github/workflows/apple-mobile.yml
+  pull_request:
+    paths:
+      - apple-mobile/**
+      - app/src/main/assets/room-themes.json
+      - docs/Apple-Mobile.md
+      - prototype/AppleMobileContract.py
+      - .github/workflows/apple-mobile.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulator-build:
+    runs-on: [self-hosted, macOS, ARM64, tvos]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - name: Verify Apple mobile source contract
+        run: python3 prototype/AppleMobileContract.py --json
+      - name: Install XcodeGen
+        run: |
+          set -euo pipefail
+          xcodegen_version=2.49.1
+          install_dir="$PWD/.xcodegen"
+          mkdir -p "$install_dir"
+          archive="$install_dir/xcodegen.zip"
+          curl --fail --location --silent --show-error "https://github.com/yonaskolb/XcodeGen/releases/download/${xcodegen_version}/xcodegen.zip" --output "$archive"
+          ditto -x -k "$archive" "$install_dir"
+          chmod +x "$install_dir/xcodegen/bin/xcodegen"
+          echo "$install_dir/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Verify Xcode and iOS SDK
+        run: |
+          set -euo pipefail
+          xcode-select -p
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+      - name: Generate Xcode project
+        working-directory: apple-mobile
+        run: xcodegen generate
+      - name: Compile app and tests for iOS simulator
+        working-directory: apple-mobile
+        run: xcodebuild -project SundayRoomMobile.xcodeproj -scheme SundayRoomMobile -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build-for-testing
+      - name: Run tests when an iOS simulator is available
+        working-directory: apple-mobile
+        run: |
+          simulator_id=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; groups=json.load(sys.stdin)["devices"]; print(next((device["udid"] for group in groups.values() for device in group if "iPhone" in device["name"] or "iPad" in device["name"]), ""))')
+          if [ -z "$simulator_id" ]; then
+            echo 'No iOS simulator runtime is installed on this runner.'
+            exit 0
+          fi
+          xcodebuild -project SundayRoomMobile.xcodeproj -scheme SundayRoomMobile -configuration Debug CODE_SIGNING_ALLOWED=NO -destination "platform=iOS Simulator,id=$simulator_id" test-without-building

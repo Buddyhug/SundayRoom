@@ -1,0 +1,33 @@
+name: SundayRoomMobile
+options:
+  bundleIdPrefix: com.sundayroom
+targets:
+  SundayRoomMobile:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: SundayRoomMobile
+      - path: ../app/src/main/assets/room-themes.json
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sundayroom.mobile
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Sunday Room
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+  SundayRoomMobileTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: SundayRoomMobileTests
+    dependencies:
+      - target: SundayRoomMobile
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sundayroom.mobile.tests
+        SWIFT_VERSION: "5.9"
+        GENERATE_INFOPLIST_FILE: YES
