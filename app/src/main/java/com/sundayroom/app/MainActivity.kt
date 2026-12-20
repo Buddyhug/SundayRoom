@@ -160,6 +160,13 @@ import com.sundayroom.app.data.XtreamServerAddress
 import com.sundayroom.app.data.CloudClient
 import com.sundayroom.app.data.CloudClientException
 import com.sundayroom.app.data.CloudSession
+import com.sundayroom.app.data.CloudSessionSyncTransport
+import com.sundayroom.app.data.DurableOfflineSyncQueue
+import com.sundayroom.app.data.SqliteSyncQueueStorage
+import com.sundayroom.app.data.StableContentId
+import com.sundayroom.app.data.UserStateSyncCoordinator
+import com.sundayroom.app.data.UserStateSyncSnapshot
+import com.sundayroom.app.data.UserStateSyncStringPayloadCodec
 import com.sundayroom.app.data.ProviderSourceKind
 import com.sundayroom.app.data.SourceFailoverAction
 import com.sundayroom.app.data.SourceFailoverCandidate
@@ -353,6 +360,7 @@ class MainActivity : Activity() {
     private lateinit var cloudPasswordInput: EditText
     private lateinit var cloudLoginButton: Button
     private lateinit var cloudCatalogButton: Button
+    private lateinit var cloudSyncButton: Button
     private lateinit var cloudLogoutButton: Button
     private lateinit var cloudStatus: TextView
     private lateinit var xtreamServerInput: EditText
@@ -1485,6 +1493,9 @@ class MainActivity : Activity() {
         cloudCatalogButton = button("Check cloud metadata") { checkCloudMetadata() }.apply { isEnabled = false }
         cloudPanel.addView(cloudCatalogButton, LinearLayout.LayoutParams(-1, dp(54)))
         cloudPanel.addView(space(6))
+        cloudSyncButton = button("Sync this profile") { syncCloudProfile() }.apply { isEnabled = false }
+        cloudPanel.addView(cloudSyncButton, LinearLayout.LayoutParams(-1, dp(54)))
+        cloudPanel.addView(space(6))
         cloudLogoutButton = button("Sign out and clear session") { signOutOfCloud() }.apply { isEnabled = false }
         cloudPanel.addView(cloudLogoutButton, LinearLayout.LayoutParams(-1, dp(54)))
         cloudStatus = label("Not connected · local playback remains available", 13f, mutedColor, false)
@@ -1721,6 +1732,7 @@ class MainActivity : Activity() {
                     cloudPasswordInput.setText("")
                     cloudLoginButton.isEnabled = true
                     cloudCatalogButton.isEnabled = true
+                    cloudSyncButton.isEnabled = true
                     cloudLogoutButton.isEnabled = true
                     cloudStatus.text = "Signed in · household ${session.householdId} · playback remains local."
                 }
@@ -1778,12 +1790,85 @@ class MainActivity : Activity() {
         cloudSession = null
         cloudPasswordInput.setText("")
         cloudCatalogButton.isEnabled = false
+        cloudSyncButton.isEnabled = false
         cloudLogoutButton.isEnabled = false
         cloudLoginButton.isEnabled = true
         cloudStatus.text = "Signed out · cloud credentials and token cleared; playback remains local."
         if (client != null && session != null) {
             executeNetwork { runCatching { client.logout(session) } }
         }
+    }
+
+    private fun syncCloudProfile() {
+        val client = cloudClient
+        val session = cloudSession
+        if (client == null || session == null) {
+            cloudStatus.text = "Sign in to Cloud first."
+            return
+        }
+        val profileId = activeHouseholdProfileId()
+        val deviceId = currentHouseholdDeviceId()
+        val localSnapshot = currentUserStateSyncSnapshot()
+        cloudSyncButton.isEnabled = false
+        cloudStatus.text = "Syncing profile metadata… playback remains local."
+        executeNetwork {
+            try {
+                val queue = DurableOfflineSyncQueue(
+                    profileId = profileId,
+                    deviceId = deviceId,
+                    storage = SqliteSyncQueueStorage(localStateDatabase, UserStateSyncStringPayloadCodec)
+                )
+                val transport = CloudSessionSyncTransport(
+                    endpoint = client.syncEndpoint(session, UserStateSyncStringPayloadCodec),
+                    session = session
+                )
+                val result = UserStateSyncCoordinator(
+                    profileId = profileId,
+                    deviceId = deviceId,
+                    queue = queue,
+                    transport = transport
+                ).synchronize(localSnapshot)
+                mainHandler.post {
+                    if (activityDestroyed) return@post
+                    applyUserStateSyncSnapshot(result.snapshot)
+                    cloudSyncButton.isEnabled = true
+                    cloudStatus.text = if (result.cycle.skippedBecauseRevoked) {
+                        "Cloud sync skipped · this profile is revoked; playback remains local."
+                    } else {
+                        "Cloud sync complete · ${result.cycle.uploadedChanges} uploaded · ${result.cycle.pulledChanges} received · playback remained local."
+                    }
+                }
+            } catch (_: Exception) {
+                mainHandler.post {
+                    if (activityDestroyed) return@post
+                    cloudSyncButton.isEnabled = true
+                    cloudStatus.text = "Cloud sync unavailable · local changes remain queued; playback remains local."
+                }
+            }
+        }
+    }
+
+    private fun currentUserStateSyncSnapshot(): UserStateSyncSnapshot {
+        val watchStates = mediaWatchStates.mapNotNull { (contentId, state) ->
+            if (contentId.isBlank() || contentId.contains("://")) return@mapNotNull null
+            runCatching { StableContentId(contentId) to state }.getOrNull()
+        }.toMap()
+        return UserStateSyncSnapshot(watchStates = watchStates)
+    }
+
+    private fun applyUserStateSyncSnapshot(snapshot: UserStateSyncSnapshot) {
+        mediaWatchStates = snapshot.watchStates.mapKeys { it.key.value }
+        val encoded = WatchStateCodec.encode(mediaWatchStates)
+        LocalStateAccess.write(
+            canonical = {
+                localWatchStateRepository.put(LOCAL_WATCH_STATE_ID, encoded, System.currentTimeMillis())
+            },
+            fallback = {
+                preferences.edit().putString(KEY_MEDIA_WATCH_STATE, encoded).apply()
+            }
+        )
+        renderWatchNext()
+        refreshLibraryScreens()
     }
 
     private fun showRecordingPlanner() {

@@ -48,6 +48,12 @@ internet.
   household-scoped metadata check, and explicit logout/session clearing. It
   never saves the endpoint, password, bearer token, or playback data, and cloud
   failure leaves local playback available.
+- The Shield Settings screen also offers an explicit `Sync this profile` action.
+  It bridges the existing SQLite offline queue to the authenticated sync
+  endpoint for local watch progress, keeps pending changes when the service is
+  unavailable, applies only the winning local watch-state records, and never
+  retunes or rebuilds the Media3 player. Revoked profiles are skipped without
+  contacting the service.
 - The cloud reference exposes household-scoped catalog metadata at
   `/api/v1/catalog` with optimistic revision checks, bounded history, and restore.
   It stores stable channel IDs and custom metadata only; source refresh and
