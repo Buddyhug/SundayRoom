@@ -2015,6 +2015,13 @@ const profiles=[['home','Home'],['guest','Guest'],['kids','Kids']];
 let activeProfileId=profiles.some(([id])=>id===readSaved('profile','home'))?readSaved('profile','home'):'home';
 const profileStorageKey=(key,profileId=activeProfileId)=>'profile.'+profileId+'.'+key;
 const mediaByLegacyTitle=title=>catalog.find(item=>item.name===title);
+const loadProfileValue=(key,fallback)=>{
+ const scoped=readSaved(profileStorageKey(key),null);
+ if(scoped!==null)return scoped;
+ const legacy=readSaved(key,fallback);
+ save(profileStorageKey(key),legacy);
+ return legacy;
+};
 const loadProfileWatchlist=()=>{
  const scoped=readSaved(profileStorageKey('list'),null);
  if(Array.isArray(scoped))return scoped.filter(id=>catalog.some(item=>item.id===id));
@@ -2023,10 +2030,11 @@ const loadProfileWatchlist=()=>{
  if(migrated.length)save(profileStorageKey('list'),migrated);
  return migrated;
 };
-let watchlist=loadProfileWatchlist(),custom=readSaved('channels',[]),progress=readSaved('progress',{}),sources=[];
+let watchlist=loadProfileWatchlist(),custom=loadProfileValue('channels',[]),progress=loadProfileValue('progress',{}),sources=[];
 const guideBase=guideRows.length;
 function setSaved(id){watchlist=watchlist.includes(id)?watchlist.filter(item=>item!==id):[...watchlist,id];save(profileStorageKey('list'),watchlist)}
-function switchProfile(profileId){if(!profiles.some(([id])=>id===profileId)||profileId===activeProfileId)return;activeProfileId=profileId;save('profile',activeProfileId);watchlist=loadProfileWatchlist()}
+function saveProfileValue(key,value){save(profileStorageKey(key),value)}
+function switchProfile(profileId){if(!profiles.some(([id])=>id===profileId)||profileId===activeProfileId)return;activeProfileId=profileId;save('profile',activeProfileId);watchlist=loadProfileWatchlist();custom=loadProfileValue('channels',[]);progress=loadProfileValue('progress',{});rebuildGuide()}
 function rebuildGuide(){
  guideRows.splice(guideBase);
  for(const ch of custom)guideRows.push([ch.name,'Personal',...channelLineup(ch).map(t=>[t,1])]);
@@ -2045,7 +2053,7 @@ function drawChannels(){
 }
 function channelBuilder(){
  dialog('Create a 24/7 channel','<form class="collectionForm" id="channelForm"><label>Channel name <input required maxlength="48" id="channelName" type="text" placeholder="Sunday favorites"></label><fieldset><legend>Programs in rotation</legend>'+catalog.map((t,i)=>'<label><input type="checkbox" value="'+i+'"> '+htmlText(t.name)+'</label>').join('')+'</fieldset><p class="minor">The demo rotates titles every 30 minutes. Channel viewing keeps your personal resume points intact.</p><button class="primary">Save to Live Guide</button><span id="channelError" role="status"></span></form>');
- $('channelForm').onsubmit=e=>{e.preventDefault();const name=$('channelName').value.trim(),items=[...$('channelForm').querySelectorAll('input:checked')].map(el=>catalog[+el.value].name);if(!items.length||!name){$('channelError').textContent='Enter a name and pick at least one program.';return}if(guideRows.some(r=>r[0].toLowerCase()===name.toLowerCase())){$('channelError').textContent='Choose a different channel name.';return}custom.push({name,items});save('channels',custom);rebuildGuide();$('modal').close();showSection('Channels')};
+ $('channelForm').onsubmit=e=>{e.preventDefault();const name=$('channelName').value.trim(),items=[...$('channelForm').querySelectorAll('input:checked')].map(el=>catalog[+el.value].name);if(!items.length||!name){$('channelError').textContent='Enter a name and pick at least one program.';return}if(guideRows.some(r=>r[0].toLowerCase()===name.toLowerCase())){$('channelError').textContent='Choose a different channel name.';return}custom.push({name,items});saveProfileValue('channels',custom);rebuildGuide();$('modal').close();showSection('Channels')};
 }
 const rawWatch=watch;
 function screenChannel(name){
@@ -2064,13 +2072,13 @@ function detail(t){
  $('mediaDemo').onclick=()=>preview(t,t.type==='Series'?(progress[t.name]||1):null);
  $('listToggle').onclick=()=>{setSaved(key);detail(t)};
  if(t.type==='Series'){
- $('resetEpisodes').onclick=()=>{progress[t.name]=1;save('progress',progress);detail(t)};
+ $('resetEpisodes').onclick=()=>{progress[t.name]=1;saveProfileValue('progress',progress);detail(t)};
  $('entryExtras').innerHTML='<h3>Season 1</h3>'+[1,2,3].map(n=>'<button class="listItem" data-ep="'+n+'">S1 · Episode '+n+(n===progress[t.name]?'　• Resume':'')+'</button>').join('');
  $('entryExtras').querySelectorAll('[data-ep]').forEach(b=>b.onclick=()=>preview(t,+b.dataset.ep));
  }
 }
 function preview(t,ep){
- if(ep){progress[t.name]=ep;save('progress',progress)}
+ if(ep){progress[t.name]=ep;saveProfileValue('progress',progress)}
  $('movie').onclick();$('modalTitle').textContent=t.name+(ep?' · S1 E'+ep:'')+' · Player preview';
 }
 showTitle=i=>detail(catalog.find(t=>t.type===section&&t.i===i));

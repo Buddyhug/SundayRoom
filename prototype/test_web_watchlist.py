@@ -20,7 +20,16 @@ class WebWatchlistContractTests(unittest.TestCase):
     def test_profile_switch_does_not_touch_playback(self):
         self.assertIn("function switchProfile(profileId)", HTML)
         self.assertIn("watchlist=loadProfileWatchlist()", HTML)
+        self.assertIn("custom=loadProfileValue('channels',[])", HTML)
+        self.assertIn("progress=loadProfileValue('progress',{})", HTML)
+        self.assertIn("rebuildGuide()", HTML)
         self.assertNotIn("switchProfile(profileId);.*watch", HTML)
+
+    def test_profile_progress_and_channels_use_profile_storage(self):
+        self.assertIn("function saveProfileValue(key,value)", HTML)
+        self.assertIn("saveProfileValue('progress',progress)", HTML)
+        self.assertIn("saveProfileValue('channels',custom)", HTML)
+        self.assertIn("const loadProfileValue=(key,fallback)=>", HTML)
 
     def test_my_list_renders_stable_id_matches(self):
         self.assertIn("watchlist.forEach(id=>{const t=catalog.find(v=>v.id===id)", HTML)

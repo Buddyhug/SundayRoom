@@ -195,7 +195,7 @@ Favorites and local watch progress now follow that same profile boundary. Legacy
 
 The native Shield now implements the local watchlist portion of `CLD-05`: movie and series details can add or remove a title from the active profile's My List, Watch Next renders saved titles, and the existing versioned sync payload carries only URL-free stable IDs. The watchlist is independent from watch progress and is not cleared by a history reset.
 
-The browser prototype now follows the same My List boundary: catalog entries receive stable `sr1:media:*` IDs, legacy title-based lists migrate once, and Home, Guest, and Kids lists remain separate in browser-local storage. Profile switching changes only the saved-list view and does not touch the playing media element.
+The browser prototype now follows the same local profile boundary: catalog entries receive stable `sr1:media:*` IDs, legacy title-based lists migrate once, and Home, Guest, and Kids watchlists, watch progress, and personal channels remain separate in browser-local storage. Profile switching refreshes metadata views and guide rows without touching the playing media element.
 
 Repeated stable event IDs now collapse to the latest provider version before scoring, so live-to-final updates do not double-count a play or its player attribution.
 
