@@ -198,6 +198,7 @@ async function run() {
     await waitFor(page, "document.readyState === 'complete'");
     check('studio_loaded', await page.evaluate("document.title === 'Sunday Room Playlist Studio'"));
     await waitFor(page, "document.querySelector('#roadmapStatus').textContent.includes('51/54')");
+    await waitFor(page, "document.querySelector('#roadmapStatus').textContent.includes('5 native client foundations')");
     check('roadmap_status_visible', await page.evaluate("document.querySelector('#roadmapStatus').textContent.includes('51/54 locally delivered') && document.querySelector('#roadmapStatus').textContent.includes('28/54 acceptance-complete') && document.querySelector('#roadmapStatus').textContent.includes('5 native client foundations')"));
 
     const appUrl = companion.roomUrl;
