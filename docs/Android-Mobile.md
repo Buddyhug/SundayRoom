@@ -45,6 +45,6 @@ Use an authorized test stream or the bundled fixtures only. Do not paste provide
 - Select another channel once; confirm the existing player changes source without a second provider connection.
 - Exercise touch navigation and system Back from Game Day, guide, settings, and playback.
 - Rotate or resize the device if supported; confirm the current stream and caption state remain available.
-- If PiP is enabled in a future build, verify entering and leaving PiP does not create another player.
+- From a playing movie or series screen, background the app and confirm Android PiP keeps the existing Media3 player, captions, and current position; return to the app and confirm the normal navigation bar returns without a second prepare or provider connection.
 
-The mobile target remains partial until these checks pass on a physical phone or tablet. The mobile-only manifest permits rotation and resizing while the Shield/TV variants remain landscape; the current CI contract proves package identity, launcher presence, optional TV compatibility, mobile rotation/resize configuration, and APK inspectability. It does not claim touch or device acceptance.
+The mobile target remains partial until these checks pass on a physical phone or tablet. The mobile-only manifest permits rotation, resizing, and PiP while the Shield/TV variants remain landscape; PiP is entered only for active mobile media playback and reuses the existing player. The current CI contract proves package identity, launcher presence, optional TV compatibility, mobile rotation/resize/PiP configuration, and APK inspectability. It does not claim touch or device acceptance.

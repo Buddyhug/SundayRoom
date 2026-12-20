@@ -21,5 +21,10 @@ class AndroidMobileContractTests(unittest.TestCase):
         self.assertTrue(checks["mobile_rotation_enabled"])
         self.assertTrue(checks["mobile_resize_enabled"])
 
+    def test_mobile_variant_supports_picture_in_picture(self):
+        report = run_contract()
+        checks = {item["name"]: item["ok"] for item in report["checks"]}
+        self.assertTrue(checks["mobile_picture_in_picture_enabled"])
+
 if __name__ == "__main__":
     unittest.main()

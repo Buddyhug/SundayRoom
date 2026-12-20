@@ -5,6 +5,7 @@
             android:name=".MainActivity"
             android:resizeableActivity="true"
             android:screenOrientation="unspecified"
+            android:supportsPictureInPicture="true"
             tools:replace="android:screenOrientation" />
     </application>
 </manifest>

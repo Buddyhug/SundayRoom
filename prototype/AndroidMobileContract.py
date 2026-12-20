@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def source_checks(root: Path = ROOT) -> list[dict]:
     gradle = (root / "app" / "build.gradle.kts").read_text(encoding="utf-8")
     manifest = (root / "app" / "src" / "main" / "AndroidManifest.xml").read_text(encoding="utf-8")
+    activity = (root / "app" / "src" / "main" / "java" / "com" / "sundayroom" / "app" / "MainActivity.kt").read_text(encoding="utf-8")
     mobile_manifest_path = root / "app" / "src" / "mobile" / "AndroidManifest.xml"
     mobile_manifest = mobile_manifest_path.read_text(encoding="utf-8") if mobile_manifest_path.is_file() else ""
     return [
@@ -21,6 +22,9 @@ def source_checks(root: Path = ROOT) -> list[dict]:
         {"name": "mobile_tv_support_optional", "ok": 'android.software.leanback" android:required="false"' in manifest},
         {"name": "mobile_rotation_enabled", "ok": 'android:screenOrientation="unspecified"' in mobile_manifest},
         {"name": "mobile_resize_enabled", "ok": 'android:resizeableActivity="true"' in mobile_manifest},
+        {"name": "mobile_picture_in_picture_enabled", "ok": 'android:supportsPictureInPicture="true"' in mobile_manifest},
+        {"name": "mobile_picture_in_picture_guarded", "ok": "if (!isMobileTarget || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return" in activity and "enterPictureInPictureMode(" in activity},
+        {"name": "mobile_picture_in_picture_reuses_media_player", "ok": "screen != Screen.MEDIA_PLAYER" in activity and "player.playWhenReady" in activity},
     ]
 
 def parse_badging(output: str) -> dict:

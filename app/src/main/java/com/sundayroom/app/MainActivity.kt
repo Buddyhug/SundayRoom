@@ -2,7 +2,9 @@ package com.sundayroom.app
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.PictureInPictureParams
 import android.content.Context
+import android.content.res.Configuration
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -16,6 +18,7 @@ import android.os.SystemClock
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.util.Rational
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -3030,6 +3033,27 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (!isMobileTarget || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (screen != Screen.MEDIA_PLAYER || !player.playWhenReady || player.playbackState == Player.STATE_IDLE) return
+        runCatching {
+            enterPictureInPictureMode(
+                PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(16, 9))
+                    .build()
+            )
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (::nav.isInitialized) nav.visibility = if (isInPictureInPictureMode) View.GONE else View.VISIBLE
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (screen == Screen.MEDIA_PLAYER && event.action == KeyEvent.ACTION_UP) {
             when (event.keyCode) {
@@ -5496,6 +5520,9 @@ class MainActivity : Activity() {
     private fun color(value: String): Int = Color.parseColor(value)
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private val isMobileTarget: Boolean
+        get() = packageName.endsWith(".mobile")
 
     override fun onDestroy() {
         activityDestroyed = true
