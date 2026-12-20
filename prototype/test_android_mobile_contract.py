@@ -37,5 +37,11 @@ class AndroidMobileContractTests(unittest.TestCase):
         checks = {item["name"]: item["ok"] for item in report["checks"]}
         self.assertTrue(checks["mobile_navigation_scrolls"])
 
+    def test_mobile_system_back_uses_screen_stack(self):
+        report = run_contract()
+        checks = {item["name"]: item["ok"] for item in report["checks"]}
+        self.assertTrue(checks["mobile_system_back_callback"])
+        self.assertTrue(checks["mobile_back_uses_screen_stack"])
+
 if __name__ == "__main__":
     unittest.main()

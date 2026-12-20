@@ -28,6 +28,8 @@ def source_checks(root: Path = ROOT) -> list[dict]:
         {"name": "mobile_game_day_stacks", "ok": "orientation = if (isMobileTarget) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL" in activity},
         {"name": "mobile_expanded_stacks", "ok": "if (isMobileTarget) LinearLayout.LayoutParams(-1, 0, 0.58f)" in activity},
         {"name": "mobile_navigation_scrolls", "ok": "HorizontalScrollView(this)" in activity and "if (isMobileTarget)" in activity},
+        {"name": "mobile_system_back_callback", "ok": "registerSystemBackCallback()" in activity and "OnBackInvokedDispatcher.PRIORITY_DEFAULT" in activity and "unregisterOnBackInvokedCallback" in activity},
+        {"name": "mobile_back_uses_screen_stack", "ok": "private fun handleBackNavigation()" in activity and "Screen.MEDIA_PLAYER -> showScreen(mediaPlayerReturnScreen)" in activity},
     ]
 
 def parse_badging(output: str) -> dict:

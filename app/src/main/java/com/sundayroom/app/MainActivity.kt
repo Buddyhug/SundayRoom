@@ -33,6 +33,8 @@ import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import androidx.media3.common.MediaItem
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -361,6 +363,7 @@ class MainActivity : Activity() {
     private var pendingTextExport: PendingTextExport? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var networkExecutor = Executors.newSingleThreadExecutor()
+    private var systemBackCallback: OnBackInvokedCallback? = null
     @Volatile
     private var activityDestroyed = false
     private val sourceRequestGate = RequestGate()
@@ -490,6 +493,7 @@ class MainActivity : Activity() {
         stylePlaybackControls()
         buildUi()
         showScreen(Screen.GAME_DAY)
+        registerSystemBackCallback()
         restoreXtreamSession()
         restoreSleeperConnection()
         handleAutomationIntent(intent)
@@ -3075,7 +3079,7 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onBackPressed() {
+    private fun handleBackNavigation() {
         when (screen) {
             Screen.EXPANDED -> showScreen(Screen.GAME_DAY)
             Screen.GUIDE -> showScreen(guideReturnScreen)
@@ -3083,6 +3087,19 @@ class MainActivity : Activity() {
             Screen.MEDIA_PLAYER -> showScreen(mediaPlayerReturnScreen)
             Screen.GAME_DAY -> super.onBackPressed()
         }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() = handleBackNavigation()
+
+    private fun registerSystemBackCallback() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val callback = OnBackInvokedCallback { handleBackNavigation() }
+        systemBackCallback = callback
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(
+            OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+            callback
+        )
     }
 
     override fun onUserLeaveHint() {
@@ -5578,6 +5595,10 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         activityDestroyed = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            systemBackCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+        }
+        systemBackCallback = null
         cancelBufferingWatchdog()
         mainHandler.removeCallbacks(mediaWatchTicker)
         mainHandler.removeCallbacks(externalCaptionTicker)
