@@ -108,6 +108,10 @@ import com.sundayroom.app.data.MediaLibraryStore
 import com.sundayroom.app.data.MediaKind
 import com.sundayroom.app.data.PlaylistChannel
 import com.sundayroom.app.data.PlaylistStore
+import com.sundayroom.app.data.PlaylistLanguageMode
+import com.sundayroom.app.data.PlaylistRules
+import com.sundayroom.app.data.PlaylistRulesCodec
+import com.sundayroom.app.data.PlaylistSort
 import com.sundayroom.app.data.PlaybackBufferProfile
 import com.sundayroom.app.data.PlaybackTimelineRecorder
 import com.sundayroom.app.data.PlaybackTimelineEventType
@@ -376,8 +380,10 @@ class MainActivity : Activity() {
     private lateinit var sleeperRosterInput: EditText
     private lateinit var fantasyConnectButton: Button
     private lateinit var fantasyStatusLabel: TextView
+    private lateinit var playlistRulesButton: Button
     private var selectedChannelGroup = ChannelFilter.ALL_GROUP
     private var excludeAdultChannels = true
+    private var playlistRules = PlaylistRules()
     private var playerHostTarget: FrameLayout? = null
     private val externalCaptionTimeline = CaptionCueTimeline()
     private var externalCaptionLanguage: SubtitleLanguage? = null
@@ -474,6 +480,9 @@ class MainActivity : Activity() {
             WatchAuthority.valueOf(readLocalOptional(LOCAL_WATCH_AUTHORITY, KEY_WATCH_AUTHORITY).orEmpty())
         }.getOrDefault(WatchAuthority.LOCAL)
         excludeAdultChannels = readLocalBoolean(LOCAL_EXCLUDE_ADULT, KEY_EXCLUDE_ADULT, true)
+        playlistRules = PlaylistRulesCodec.decode(
+            readLocalPreference(LOCAL_PLAYLIST_RULES, KEY_PLAYLIST_RULES).orEmpty()
+        ).copy(excludeAdult = excludeAdultChannels)
         subtitleConsent = SubtitleConsent(
             allowOpenSubtitles = readLocalBoolean(LOCAL_ALLOW_OPEN_SUBTITLES, KEY_ALLOW_OPEN_SUBTITLES, false),
             allowAiTranslation = readLocalBoolean(LOCAL_ALLOW_AI_TRANSLATION, KEY_ALLOW_AI_TRANSLATION, false),
@@ -1627,6 +1636,8 @@ class MainActivity : Activity() {
         inputPanel.addView(button("Import local watch state backup") { launchImport(ImportType.LOCAL_WATCH_STATE) }, LinearLayout.LayoutParams(-1, dp(54)))
         inputPanel.addView(button("Export safe local metadata backup") { exportLocalMetadata() }, LinearLayout.LayoutParams(-1, dp(54)))
         inputPanel.addView(button("Import safe local metadata backup") { launchImport(ImportType.LOCAL_METADATA) }, LinearLayout.LayoutParams(-1, dp(54)))
+        playlistRulesButton = button(playlistRulesLabel()) { showPlaylistRulesPicker() }
+        inputPanel.addView(playlistRulesButton, LinearLayout.LayoutParams(-1, dp(54)))
         inputPanel.addView(CheckBox(this).apply {
             text = "Exclude adult categories from search and guide"
             setTextColor(textColor())
@@ -1634,7 +1645,9 @@ class MainActivity : Activity() {
             isChecked = excludeAdultChannels
             setOnCheckedChangeListener { _, checked ->
                 excludeAdultChannels = checked
+                playlistRules = playlistRules.copy(excludeAdult = checked)
                 saveLocalBoolean(LOCAL_EXCLUDE_ADULT, KEY_EXCLUDE_ADULT, checked)
+                savePlaylistRules()
                 renderChannelList()
                 renderGuideRows()
                 toast(if (checked) "Adult categories hidden" else "Adult categories visible")
@@ -1932,7 +1945,8 @@ class MainActivity : Activity() {
                     mergeLocalSnapshot = { previous, local ->
                         previous.copy(
                             favorites = local.favorites,
-                            watchStates = local.watchStates
+                            watchStates = local.watchStates,
+                            playlistRules = local.playlistRules
                         )
                     }
                 ).synchronize(localSnapshot)
@@ -1966,7 +1980,8 @@ class MainActivity : Activity() {
             .mapNotNull(::stableChannelId)
         return UserStateSyncSnapshot(
             favorites = stableFavorites,
-            watchStates = watchStates
+            watchStates = watchStates,
+            playlistRules = playlistRules
         )
     }
 
@@ -1979,6 +1994,9 @@ class MainActivity : Activity() {
         saveLocalPreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS, favoriteContentIds.joinToString("\n") { it.value })
         saveLocalPreference(LOCAL_FAVORITE_URLS_ID, KEY_FAVORITE_URLS, favoriteUrls.joinToString("\n"))
         mediaWatchStates = snapshot.watchStates.mapKeys { it.key.value }
+        playlistRules = snapshot.playlistRules
+        excludeAdultChannels = playlistRules.excludeAdult
+        savePlaylistRules()
         val encoded = WatchStateCodec.encode(mediaWatchStates)
         LocalStateAccess.write(
             canonical = {
@@ -1990,6 +2008,8 @@ class MainActivity : Activity() {
         )
         renderWatchNext()
         refreshLibraryScreens()
+        renderChannelList()
+        renderGuideRows()
     }
 
     private fun stableChannelId(channel: PlaylistChannel): StableContentId? {
@@ -4540,17 +4560,17 @@ class MainActivity : Activity() {
             return
         }
         val availableGroups = ChannelFilter.groups(
-            ChannelFilter.filter(playlistChannels, "", ChannelFilter.ALL_GROUP, excludeAdultChannels)
+            ChannelFilter.filterByRules(playlistChannels, "", ChannelFilter.ALL_GROUP, playlistRules)
         )
         if (selectedChannelGroup !in availableGroups) {
             selectedChannelGroup = ChannelFilter.ALL_GROUP
             if (::channelGroupButton.isInitialized) channelGroupButton.text = selectedChannelGroup
         }
-        val filteredChannels = ChannelFilter.filter(
+        val filteredChannels = ChannelFilter.filterByRules(
             playlistChannels,
             if (::channelSearchInput.isInitialized) channelSearchInput.text?.toString().orEmpty() else "",
             selectedChannelGroup,
-            excludeAdultChannels
+            playlistRules
         )
         if (filteredChannels.isEmpty()) {
             channelList.addView(label("No channels match this search and group filter.", 14f, mutedColor, false))
@@ -4592,7 +4612,9 @@ class MainActivity : Activity() {
     }
 
     private fun showGroupPicker() {
-        val groups = ChannelFilter.groups(playlistChannels)
+        val groups = ChannelFilter.groups(
+            ChannelFilter.filterByRules(playlistChannels, "", ChannelFilter.ALL_GROUP, playlistRules)
+        )
         val checkedGroup = groups.indexOf(selectedChannelGroup).coerceAtLeast(0)
         AlertDialog.Builder(this)
             .setTitle("Filter channel group")
@@ -4750,8 +4772,80 @@ class MainActivity : Activity() {
     }
 
     private fun channelsForUi(): List<PlaylistChannel> {
-        val safeChannels = ChannelFilter.filter(playlistChannels, "", ChannelFilter.ALL_GROUP, excludeAdultChannels)
+        val safeChannels = ChannelFilter.filterByRules(playlistChannels, "", ChannelFilter.ALL_GROUP, playlistRules)
         return ChannelOrdering.prioritize(safeChannels, favoriteUrls, MAX_RENDERED_CHANNELS)
+    }
+
+    private fun playlistRulesLabel(): String = buildString {
+        append("Playlist rules: ")
+        append(playlistRules.languageMode.name.lowercase().replace('_', ' '))
+        append(" · ")
+        append(if (playlistRules.excludeAdult) "safe" else "adult visible")
+        append(" · ")
+        append(if (playlistRules.deduplicate) "dedupe" else "duplicates")
+        append(" · ")
+        append(playlistRules.sort.name.lowercase().replace('_', ' '))
+    }
+
+    private fun savePlaylistRules() {
+        saveLocalPreference(LOCAL_PLAYLIST_RULES, KEY_PLAYLIST_RULES, PlaylistRulesCodec.encode(playlistRules))
+        if (::playlistRulesButton.isInitialized) playlistRulesButton.text = playlistRulesLabel()
+    }
+
+    private fun showPlaylistRulesPicker() {
+        val languageModes = PlaylistLanguageMode.values()
+        val languageLabels = languageModes.map { it.name.lowercase().replace('_', ' ') }
+        val languageButton = Button(this).apply { text = "Language: ${languageLabels[languageModes.indexOf(playlistRules.languageMode)]}" }
+        val sortModes = PlaylistSort.values()
+        val sortLabels = sortModes.map { it.name.lowercase().replace('_', ' ') }
+        val sortButton = Button(this).apply { text = "Sort: ${sortLabels[sortModes.indexOf(playlistRules.sort)]}" }
+        val adultCheck = CheckBox(this).apply {
+            text = "Exclude adult categories"
+            setTextColor(textColor())
+            isChecked = playlistRules.excludeAdult
+        }
+        val dedupeCheck = CheckBox(this).apply {
+            text = "Deduplicate matching name/group rows"
+            setTextColor(textColor())
+            isChecked = playlistRules.deduplicate
+        }
+        var selectedLanguage = playlistRules.languageMode
+        var selectedSort = playlistRules.sort
+        languageButton.setOnClickListener {
+            selectedLanguage = languageModes[(languageModes.indexOf(selectedLanguage) + 1) % languageModes.size]
+            languageButton.text = "Language: ${selectedLanguage.name.lowercase().replace('_', ' ')}"
+        }
+        sortButton.setOnClickListener {
+            selectedSort = sortModes[(sortModes.indexOf(selectedSort) + 1) % sortModes.size]
+            sortButton.text = "Sort: ${selectedSort.name.lowercase().replace('_', ' ')}"
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(label("These rules change only visible playlist and guide rows. Playback stays on the current Media3 player until you select a channel.", 14f, mutedColor, false))
+            addView(languageButton, LinearLayout.LayoutParams(-1, dp(54)))
+            addView(sortButton, LinearLayout.LayoutParams(-1, dp(54)))
+            addView(adultCheck, LinearLayout.LayoutParams(-1, dp(52)))
+            addView(dedupeCheck, LinearLayout.LayoutParams(-1, dp(52)))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Playlist rules")
+            .setView(body)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Apply") { _, _ ->
+                playlistRules = PlaylistRules(
+                    languageMode = selectedLanguage,
+                    excludeAdult = adultCheck.isChecked,
+                    deduplicate = dedupeCheck.isChecked,
+                    sort = selectedSort
+                )
+                excludeAdultChannels = playlistRules.excludeAdult
+                savePlaylistRules()
+                renderChannelList()
+                renderGuideRows()
+                toast("Playlist rules saved locally")
+            }
+            .show()
     }
 
     private fun launchImport(type: ImportType) {
@@ -6025,9 +6119,11 @@ class MainActivity : Activity() {
         private const val LOCAL_THEME = "theme"
         private const val LOCAL_RESIZE_MODE = "resize_mode"
         private const val LOCAL_EXCLUDE_ADULT = "exclude_adult_channels"
+        private const val LOCAL_PLAYLIST_RULES = "playlist_rules"
         private const val KEY_THEME = "doo_doo_theme"
         private const val KEY_RESIZE_MODE = "resize_mode"
         private const val KEY_EXCLUDE_ADULT = "exclude_adult_channels"
+        private const val KEY_PLAYLIST_RULES = "playlist_rules"
         private const val KEY_MEDIA_WATCH_STATE = "media_watch_state"
         private const val LOCAL_WATCH_STATE_ID = "media"
         private const val KEY_GUIDE_MATCHES = "guide_matches"

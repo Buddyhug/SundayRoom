@@ -24,6 +24,23 @@ class PlaylistParserTest {
     }
 
     @Test
+    fun parsesLanguageSubtitleAndAdultMetadataForRules() {
+        val playlist = """
+            #EXTM3U
+            #EXTINF:-1 tvg-language="Spanish" tvg-subtitles="English" group-title="Noticias",Noticias ES
+            https://example.test/news-es.m3u8
+            #EXTINF:-1 group-title="Adult",Late Night
+            https://example.test/adult.m3u8
+        """.trimIndent()
+
+        val channels = M3uParser.parse(playlist)
+
+        assertEquals(PlaylistLanguage.SPANISH, channels[0].language)
+        assertTrue(channels[0].hasEnglishSubtitles)
+        assertTrue(channels[1].isAdult)
+    }
+
+    @Test
     fun ignoresDuplicateUrls() {
         val playlist = """
             #EXTINF:-1,One
@@ -167,5 +184,42 @@ class PlaylistParserTest {
             ChannelFilter.filter(channels, "", ChannelFilter.ALL_GROUP, excludeAdult = true).map { it.name }
         )
         assertEquals(2, ChannelFilter.filter(channels, "", ChannelFilter.ALL_GROUP).size)
+    }
+
+    @Test
+    fun appliesPlaylistRulesWithoutChangingChannelUrls() {
+        val channels = listOf(
+            PlaylistChannel(
+                "en-news",
+                "English News",
+                "https://example.test/en",
+                "News",
+                language = PlaylistLanguage.ENGLISH
+            ),
+            PlaylistChannel(
+                "es-news",
+                "Spanish News",
+                "https://example.test/es",
+                "News",
+                language = PlaylistLanguage.SPANISH
+            ),
+            PlaylistChannel(
+                "foreign",
+                "Dutch News",
+                "https://example.test/nl",
+                "News",
+                language = PlaylistLanguage.FOREIGN,
+                hasEnglishSubtitles = true
+            )
+        )
+
+        val visible = ChannelFilter.filterByRules(
+            channels,
+            query = "",
+            selectedGroup = ChannelFilter.ALL_GROUP,
+            rules = PlaylistRules(languageMode = PlaylistLanguageMode.ENGLISH_OR_SUBTITLED_FOREIGN)
+        )
+
+        assertEquals(listOf("https://example.test/en", "https://example.test/nl"), visible.map { it.url })
     }
 }

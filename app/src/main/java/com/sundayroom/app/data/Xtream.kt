@@ -87,7 +87,10 @@ object XtreamParser {
                         logoUrl = stream.optString("stream_icon").trim().ifBlank { null },
                         providerStreamId = streamId,
                         providerExtension = extension,
-                        providerKind = ProviderSourceKind.XTREAM
+                        providerKind = ProviderSourceKind.XTREAM,
+                        language = PlaylistMetadataClassifier.language(name, category),
+                        hasEnglishSubtitles = PlaylistMetadataClassifier.hasEnglishSubtitles(name, category),
+                        isAdult = PlaylistMetadataClassifier.isAdult(name, category, streamId)
                     )
                 )
             }
