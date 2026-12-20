@@ -44,6 +44,14 @@ class WebWatchlistContractTests(unittest.TestCase):
         self.assertIn("parsed.username||parsed.password||parsed.search||parsed.hash", HTML)
         self.assertIn("normalizeWebCloudEndpoint", HTML)
 
+    def test_cloud_household_inventory_is_runtime_only(self):
+        self.assertIn("/api/v1/households", HTML)
+        self.assertIn("webCloudRefreshHousehold", HTML)
+        self.assertIn("webCloudHousehold", HTML)
+        self.assertIn("household.profiles", HTML)
+        self.assertIn("household.devices", HTML)
+        self.assertIn("webCloud.household=null", HTML)
+
     def test_my_list_renders_stable_id_matches(self):
         self.assertIn("watchlist.forEach(id=>{const t=catalog.find(v=>v.id===id)", HTML)
         self.assertIn("My List is saved per profile.", HTML)
