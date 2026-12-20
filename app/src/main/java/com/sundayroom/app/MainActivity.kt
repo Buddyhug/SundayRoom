@@ -1695,6 +1695,7 @@ class MainActivity : Activity() {
         inputPanel.addView(label(storageStatus(), 13f, mutedColor, false))
         inputPanel.addView(button("Export local watch state backup") { exportLocalWatchState() }, LinearLayout.LayoutParams(-1, dp(54)))
         inputPanel.addView(button("Import local watch state backup") { launchImport(ImportType.LOCAL_WATCH_STATE) }, LinearLayout.LayoutParams(-1, dp(54)))
+        inputPanel.addView(button("Reset this profile's local watch history") { confirmResetLocalWatchHistory() }, LinearLayout.LayoutParams(-1, dp(54)))
         inputPanel.addView(button("Export safe local metadata backup") { exportLocalMetadata() }, LinearLayout.LayoutParams(-1, dp(54)))
         inputPanel.addView(button("Import safe local metadata backup") { launchImport(ImportType.LOCAL_METADATA) }, LinearLayout.LayoutParams(-1, dp(54)))
         playlistRulesButton = button(playlistRulesLabel()) { showPlaylistRulesPicker() }
@@ -2638,6 +2639,25 @@ class MainActivity : Activity() {
         renderWatchNext()
         refreshLibraryScreens()
         toast(if (state?.watched == true) "Marked ${card.title} watched" else "Local watch state updated")
+    }
+
+    private fun confirmResetLocalWatchHistory() {
+        val profile = householdDirectory.snapshot().profiles.firstOrNull { it.profileId == activeHouseholdProfileId() }
+        val profileName = profile?.displayName ?: "this profile"
+        AlertDialog.Builder(this)
+            .setTitle("Reset $profileName watch history?")
+            .setMessage("This clears local movie and series progress and watched marks for $profileName only. It does not affect other profiles, favorites, backups, or the current live player.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Reset history") { _, _ -> resetLocalWatchHistory() }
+            .show()
+    }
+
+    private fun resetLocalWatchHistory() {
+        mediaWatchStates = emptyMap()
+        saveProfileWatchState(WatchStateCodec.encode(mediaWatchStates))
+        renderWatchNext()
+        refreshLibraryScreens()
+        toast("Local watch history reset for this profile")
     }
 
     private fun refreshLibraryScreens() {

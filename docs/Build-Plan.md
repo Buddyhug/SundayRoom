@@ -59,6 +59,8 @@ The acceptance rule for captions is: embedded captions first, external captions 
 
 Use original Sunday Room artwork, components and typography. Validate focus contrast, text scaling, screen-reader labels, remote Back behavior, subtitle clearance and phone layouts. Performance matters more than animating every poster. Load a window of the guide, cache artwork and index the catalog locally.
 
+Profile state is isolated locally on the Shield. Settings can reset only the active profile's movie and series watch progress after confirmation; the action refreshes Watch Next and library cards without retuning or interrupting the current Media3 player.
+
 ## Game Day 2.0 Shield alpha acceptance
 
 The first Game Day 2.0 slice stays native Kotlin with the existing Media3 player and the regular Sunday Room theme by default. The screen uses a 16:9-oriented broadcast dashboard: RedZone on the left, both fantasy rosters and the score margin on the right, followed by fantasy-aware Watch Next and local media progress.

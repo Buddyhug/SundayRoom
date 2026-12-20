@@ -183,6 +183,8 @@ The native Shield now persists `PlaylistRules` in the local repository and expos
 
 The native channel list now also supports stable-ID overlays for custom name, group, and hidden state through `ChannelCustomizationCodec`. Overlays are stored separately from provider rows, included in the existing cloud sync payload as metadata only, and applied to playlist/guide rendering without storing or logging playback URLs. Bulk editing, logo management, hosted persistence, and refresh conflict UX remain Playlist Studio work.
 
+The native Shield now exposes a confirmed, profile-scoped local watch-history reset. It clears only that profile's movie and series progress/watched marks, refreshes Watch Next and library views, and leaves favorites, other profiles, backups, and the active Media3 player untouched. Cloud reset-marker propagation remains part of the later sync acceptance gate.
+
 Manual XMLTV matching now prefers the stable channel overlay's `guideChannelId` and falls back to the legacy URL-keyed mapping for migration. Provider refreshes therefore retain guide choices by stable ID; the legacy mapping remains local and is not sent to playback.
 
 Native playlist rules, channel overlays, and XMLTV mappings are now profile-scoped. The first read migrates the legacy unscoped value to the active household profile, later profile switches load independent values, and the current Media3 item is left untouched during the UI refresh. This closes the local profile-isolation portion of `CLD-05`; hosted cross-device acceptance remains open.
