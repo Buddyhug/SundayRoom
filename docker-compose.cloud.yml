@@ -1,0 +1,24 @@
+services:
+  sundayroom-cloud:
+    image: python:3.13-slim
+    working_dir: /app
+    command: ["python", "prototype/SundayRoomCloud.py", "--host", "0.0.0.0", "--port", "3010", "--db", "/cloud/sundayroom.sqlite3"]
+    ports:
+      - "${SUNDAYROOM_CLOUD_PORT:-3010}:3010"
+    volumes:
+      - .:/app:ro
+      - sundayroom_cloud_data:/cloud
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3010/healthz', timeout=2)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  sundayroom_cloud_data:

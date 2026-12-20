@@ -203,6 +203,8 @@ The first no-retune attachment slice is now present: `CaptionCueTimeline` and th
 
 The provider boundary now includes `SubtitleConsent`, a consent-aware search wrapper, and an ephemeral bounded HTTPS file service in `app/src/main/java/com/sundayroom/app/data/SubtitleDownload.kt`. Settings persists only default-off permission flags; provider API keys are runtime-only session values. Returned bytes parse into the existing cue timeline without persisting temporary links or subtitle content. Unit coverage proves consent blocks network calls and the download request contains a file ID rather than the API key.
 
+The optional `prototype/SundayRoomCloud.py` and `docker-compose.cloud.yml` now provide a credential-safe self-hosted SQLite reference for the local portions of `CLD-01` through `CLD-06`: account/household sessions, device pairing and revocation, deterministic sync, reset markers, and already-encrypted backup envelopes. This is a fixture and household-network development seam only; TLS, production token recovery and rotation, rate limits, deletion semantics, hosted deployment, platform transport, and security review remain open acceptance gates.
+
 ## Cost and approval gate
 
 Prefer free/open-source libraries and local processing. Hosted services, paid API tiers, commercial sports data, AI translation credits, and production cloud plans require explicit approval, usage caps, and a documented data-handling decision before implementation.
