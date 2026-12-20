@@ -64,12 +64,69 @@ class CloudContractTests(unittest.TestCase):
         }, session["token"], session["householdId"])
         self.assertEqual(status, 200)
         self.assertTrue(paired["paired"])
+        device_token = paired["deviceToken"]
+        status, device_view = self.request("GET", "/api/v1/households", token=device_token, household=session["householdId"])
+        self.assertEqual(status, 200)
+        self.assertEqual(device_view["household"]["householdId"], session["householdId"])
         status, devices = self.request("GET", "/api/v1/devices", token=session["token"], household=session["householdId"])
         self.assertEqual(status, 200)
         self.assertFalse(devices["devices"][0]["revoked"])
+        change = {
+            "apiVersion": "sundayroom.v1", "entityType": "FAVORITE", "entityId": "device-write",
+            "profileId": "home", "version": {"revision": 1, "changedAtMs": 1, "deviceId": "shield-test"},
+            "payload": '{"title":"Fixture"}', "deletedAtMs": None,
+        }
+        status, write = self.request("POST", "/api/v1/sync/push", {
+            "profileId": "home", "changes": [change], "resets": [],
+        }, device_token, session["householdId"])
+        self.assertEqual(status, 200)
+        self.assertEqual(write["acknowledgedChanges"][0]["entityId"], "device-write")
         status, revoked = self.request("POST", "/api/v1/devices/revoke", {"deviceId": "shield-test"}, session["token"], session["householdId"])
         self.assertEqual(status, 200)
         self.assertTrue(revoked["revoked"])
+        status, denied = self.request("GET", "/api/v1/households", token=device_token, household=session["householdId"])
+        self.assertEqual(status, 401)
+        self.assertEqual(denied["error"], "unauthorized")
+        status, queued_write = self.request("POST", "/api/v1/sync/push", {
+            "profileId": "home", "changes": [change], "resets": [],
+        }, device_token, session["householdId"])
+        self.assertEqual(status, 401)
+
+    def test_rotation_profiles_logout_and_account_delete(self):
+        _, session = self.register("lifecycle")
+        status, rotated = self.request("POST", "/api/v1/auth/rotate", {}, token=session["token"])
+        self.assertEqual(status, 200)
+        status, denied = self.request("GET", "/api/v1/households", token=session["token"], household=session["householdId"])
+        self.assertEqual(status, 401)
+        status, household = self.request("GET", "/api/v1/households", token=rotated["token"], household=rotated["householdId"])
+        self.assertEqual(status, 200)
+        self.assertEqual(len(household["profiles"]), 1)
+        status, created = self.request("POST", "/api/v1/households/profiles", {
+            "profileId": "guest", "name": "Guest",
+        }, token=rotated["token"], household=rotated["householdId"])
+        self.assertEqual(status, 201)
+        self.assertTrue(created["created"])
+        status, deleted = self.request("POST", "/api/v1/households/profiles/delete", {
+            "profileId": "guest",
+        }, token=rotated["token"], household=rotated["householdId"])
+        self.assertEqual(status, 200)
+        self.assertTrue(deleted["deleted"])
+        status, last_profile = self.request("POST", "/api/v1/households/profiles/delete", {
+            "profileId": "home",
+        }, token=rotated["token"], household=rotated["householdId"])
+        self.assertEqual(status, 400)
+        self.assertEqual(last_profile["error"], "last_profile")
+        status, logged_out = self.request("POST", "/api/v1/auth/logout", {}, token=rotated["token"])
+        self.assertEqual(status, 200)
+        self.assertTrue(logged_out["loggedOut"])
+        _, deleted_session = self.register("delete-account")
+        status, deleted_account = self.request("POST", "/api/v1/account/delete", {
+            "confirmation": "DELETE",
+        }, token=deleted_session["token"])
+        self.assertEqual(status, 200)
+        self.assertTrue(deleted_account["deleted"])
+        status, denied_account = self.request("GET", "/api/v1/households", token=deleted_session["token"], household=deleted_session["householdId"])
+        self.assertEqual(status, 401)
 
     def test_sync_is_deterministic_and_rejects_provider_payloads(self):
         _, session = self.register("sync")

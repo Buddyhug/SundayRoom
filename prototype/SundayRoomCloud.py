@@ -68,6 +68,19 @@ def backup_envelope(value):
             "ciphertextBase64": ciphertext, "createdAtMs": created}
 
 
+def error_status(error):
+    value = str(error)
+    if value == "unauthorized":
+        return 401
+    if value == "forbidden":
+        return 403
+    if value.endswith("_not_found") or value == "not_found":
+        return 404
+    if value.endswith("_exists"):
+        return 409
+    return 400
+
+
 class CloudStore:
     def __init__(self, path):
         self.path = str(path)
@@ -87,12 +100,17 @@ class CloudStore:
                     id TEXT PRIMARY KEY, account_id TEXT NOT NULL, name TEXT NOT NULL,
                     created_ms INTEGER NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS profiles (
+                    id TEXT NOT NULL, household_id TEXT NOT NULL, name TEXT NOT NULL,
+                    created_ms INTEGER NOT NULL, PRIMARY KEY (household_id, id)
+                );
                 CREATE TABLE IF NOT EXISTS devices (
                     id TEXT PRIMARY KEY, household_id TEXT NOT NULL, label TEXT NOT NULL,
                     revoked INTEGER NOT NULL DEFAULT 0, created_ms INTEGER NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS sessions (
-                    token TEXT PRIMARY KEY, account_id TEXT NOT NULL, expires_ms INTEGER NOT NULL
+                    token TEXT PRIMARY KEY, account_id TEXT NOT NULL, expires_ms INTEGER NOT NULL,
+                    device_id TEXT
                 );
                 CREATE TABLE IF NOT EXISTS entities (
                     household_id TEXT NOT NULL, profile_id TEXT NOT NULL, entity_key TEXT NOT NULL,
@@ -112,15 +130,21 @@ class CloudStore:
                     PRIMARY KEY (household_id, backup_id)
                 );
             """)
+            session_columns = {row["name"] for row in self.connection.execute("PRAGMA table_info(sessions)")}
+            if "device_id" not in session_columns:
+                self.connection.execute("ALTER TABLE sessions ADD COLUMN device_id TEXT")
 
-    def _session_account(self, token):
+    def _session_context(self, token):
         row = self.connection.execute(
-            "SELECT account_id FROM sessions WHERE token = ? AND expires_ms > ?",
+            "SELECT account_id, device_id FROM sessions WHERE token = ? AND expires_ms > ?",
             (token, now_ms()),
         ).fetchone()
         if not row:
             raise CloudError("unauthorized")
-        return row["account_id"]
+        return row["account_id"], row["device_id"]
+
+    def _session_account(self, token):
+        return self._session_context(token)[0]
 
     def register(self, email, password, household_name="Home"):
         email = required(email, "email", 240).lower()
@@ -141,6 +165,10 @@ class CloudStore:
                 "INSERT INTO households VALUES (?, ?, ?, ?)",
                 (household_id, account_id, required(household_name, "household", 100), now_ms()),
             )
+            self.connection.execute(
+                "INSERT INTO profiles VALUES (?, ?, ?, ?)",
+                ("home", household_id, "Home", now_ms()),
+            )
         return self._session(account_id, household_id)
 
     def login(self, email, password):
@@ -159,21 +187,58 @@ class CloudStore:
             ).fetchone()
             return self._session(row["id"], household["id"] if household else None)
 
-    def _session(self, account_id, household_id):
+    def _session(self, account_id, household_id, device_id=None):
         token = secrets.token_urlsafe(32)
         with self.lock, self.connection:
-            self.connection.execute("INSERT INTO sessions VALUES (?, ?, ?)", (token, account_id, now_ms() + SESSION_MS))
+            self.connection.execute("INSERT INTO sessions VALUES (?, ?, ?, ?)", (token, account_id, now_ms() + SESSION_MS, device_id))
         return {"apiVersion": API_VERSION, "token": token, "householdId": household_id}
+
+    def rotate(self, token):
+        with self.lock:
+            account_id, device_id = self._session_context(token)
+            row = self.connection.execute(
+                "SELECT id FROM households WHERE account_id = ? ORDER BY created_ms LIMIT 1", (account_id,)
+            ).fetchone()
+            self.connection.execute("DELETE FROM sessions WHERE token = ?", (token,))
+            return self._session(account_id, row["id"] if row else None, device_id)
+
+    def logout(self, token):
+        with self.lock, self.connection:
+            self.connection.execute("DELETE FROM sessions WHERE token = ?", (token,))
+        return {"apiVersion": API_VERSION, "loggedOut": True}
+
+    def delete_account(self, token, confirmation):
+        if confirmation != "DELETE":
+            raise CloudError("confirmation_required")
+        with self.lock, self.connection:
+            account_id, _ = self._session_context(token)
+            households = [row["id"] for row in self.connection.execute(
+                "SELECT id FROM households WHERE account_id = ?", (account_id,)
+            ).fetchall()]
+            for household_id in households:
+                for table in ("profiles", "devices", "entities", "resets", "events", "backups"):
+                    self.connection.execute(f"DELETE FROM {table} WHERE household_id = ?", (household_id,))
+                self.connection.execute("DELETE FROM households WHERE id = ?", (household_id,))
+            self.connection.execute("DELETE FROM sessions WHERE account_id = ?", (account_id,))
+            self.connection.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
+        return {"apiVersion": API_VERSION, "deleted": True}
 
     def household_allowed(self, token, household_id):
         household_id = required(household_id, "household_id", 100)
         with self.lock:
-            account_id = self._session_account(token)
+            account_id, device_id = self._session_context(token)
             row = self.connection.execute(
                 "SELECT 1 FROM households WHERE id = ? AND account_id = ?", (household_id, account_id)
             ).fetchone()
             if not row:
                 raise CloudError("forbidden")
+            if device_id:
+                device = self.connection.execute(
+                    "SELECT 1 FROM devices WHERE id = ? AND household_id = ? AND revoked = 0",
+                    (device_id, household_id),
+                ).fetchone()
+                if not device:
+                    raise CloudError("forbidden")
         return household_id
 
     def devices(self, token, household_id):
@@ -185,6 +250,60 @@ class CloudStore:
         return [{"deviceId": row["id"], "label": row["label"], "revoked": bool(row["revoked"]),
                  "createdAtMs": row["created_ms"]} for row in rows]
 
+    def household(self, token, household_id):
+        household_id = self.household_allowed(token, household_id)
+        with self.lock:
+            household = self.connection.execute(
+                "SELECT id, name, created_ms FROM households WHERE id = ?", (household_id,)
+            ).fetchone()
+            profiles = self.connection.execute(
+                "SELECT id, name, created_ms FROM profiles WHERE household_id = ? ORDER BY created_ms, id",
+                (household_id,),
+            ).fetchall()
+        return {
+            "apiVersion": API_VERSION,
+            "household": {"householdId": household["id"], "name": household["name"], "createdAtMs": household["created_ms"]},
+            "profiles": [{"profileId": row["id"], "name": row["name"], "createdAtMs": row["created_ms"]} for row in profiles],
+            "devices": self.devices(token, household_id),
+        }
+
+    def create_profile(self, token, household_id, profile_id, name):
+        household_id = self.household_allowed(token, household_id)
+        profile_id = required(profile_id, "profile_id", 80)
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", profile_id):
+            raise CloudError("invalid_profile_id")
+        name = required(name, "profile_name", 100)
+        with self.lock, self.connection:
+            try:
+                self.connection.execute("INSERT INTO profiles VALUES (?, ?, ?, ?)", (profile_id, household_id, name, now_ms()))
+            except sqlite3.IntegrityError as error:
+                raise CloudError("profile_exists") from error
+        return {"apiVersion": API_VERSION, "profileId": profile_id, "created": True}
+
+    def _require_profile(self, household_id, profile_id):
+        profile_id = required(profile_id, "profile_id", 80)
+        row = self.connection.execute(
+            "SELECT 1 FROM profiles WHERE household_id = ? AND id = ?", (household_id, profile_id)
+        ).fetchone()
+        if not row:
+            raise CloudError("profile_not_found")
+        return profile_id
+
+    def delete_profile(self, token, household_id, profile_id):
+        household_id = self.household_allowed(token, household_id)
+        profile_id = required(profile_id, "profile_id", 80)
+        with self.lock, self.connection:
+            count = self.connection.execute("SELECT COUNT(*) AS count FROM profiles WHERE household_id = ?", (household_id,)).fetchone()["count"]
+            if count <= 1:
+                raise CloudError("last_profile")
+            result = self.connection.execute("DELETE FROM profiles WHERE household_id = ? AND id = ?", (household_id, profile_id))
+            if result.rowcount != 1:
+                raise CloudError("profile_not_found")
+            self.connection.execute("DELETE FROM entities WHERE household_id = ? AND profile_id = ?", (household_id, profile_id))
+            self.connection.execute("DELETE FROM resets WHERE household_id = ? AND profile_id = ?", (household_id, profile_id))
+            self.connection.execute("DELETE FROM events WHERE household_id = ? AND profile_id = ?", (household_id, profile_id))
+        return {"apiVersion": API_VERSION, "profileId": profile_id, "deleted": True}
+
     def pair(self, token, household_id, device_id, label):
         household_id = self.household_allowed(token, household_id)
         device_id = required(device_id, "device_id", 80)
@@ -194,7 +313,9 @@ class CloudStore:
                 "INSERT OR REPLACE INTO devices VALUES (?, ?, ?, 0, ?)",
                 (device_id, household_id, label, now_ms()),
             )
-        return {"apiVersion": API_VERSION, "deviceId": device_id, "paired": True}
+        account_id = self._session_account(token)
+        session = self._session(account_id, household_id, device_id)
+        return {"apiVersion": API_VERSION, "deviceId": device_id, "paired": True, "deviceToken": session["token"]}
 
     def revoke(self, token, household_id, device_id):
         household_id = self.household_allowed(token, household_id)
@@ -202,13 +323,13 @@ class CloudStore:
             result = self.connection.execute(
                 "UPDATE devices SET revoked = 1 WHERE household_id = ? AND id = ?", (household_id, device_id)
             )
+            self.connection.execute("DELETE FROM sessions WHERE device_id = ?", (device_id,))
         if result.rowcount != 1:
             raise CloudError("device_not_found")
         return {"apiVersion": API_VERSION, "deviceId": device_id, "revoked": True}
 
     def sync_pull(self, token, household_id, profile_id, cursor=0):
         household_id = self.household_allowed(token, household_id)
-        profile_id = required(profile_id, "profile_id", 80)
         try:
             cursor = int(cursor or 0)
         except (TypeError, ValueError) as error:
@@ -216,6 +337,7 @@ class CloudStore:
         if cursor < 0:
             raise CloudError("invalid_cursor")
         with self.lock:
+            profile_id = self._require_profile(household_id, profile_id)
             rows = self.connection.execute(
                 "SELECT sequence, kind, value FROM events WHERE household_id = ? AND profile_id = ? AND sequence > ? ORDER BY sequence",
                 (household_id, profile_id, cursor),
@@ -230,7 +352,8 @@ class CloudStore:
 
     def sync_push(self, token, household_id, profile_id, changes, resets):
         household_id = self.household_allowed(token, household_id)
-        profile_id = required(profile_id, "profile_id", 80)
+        with self.lock:
+            profile_id = self._require_profile(household_id, profile_id)
         if not isinstance(changes, list) or not isinstance(resets, list) or len(changes) > 1000 or len(resets) > 1000:
             raise CloudError("invalid_sync_batch")
         try:
@@ -352,6 +475,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": True, "apiVersion": API_VERSION, "redacted": True})
             token = self._auth()
             household = self._household()
+            if path == "/api/v1/households":
+                return self._send(200, self.store.household(token, household))
             if path == "/api/v1/devices":
                 return self._send(200, {"apiVersion": API_VERSION, "devices": self.store.devices(token, household)})
             if path == "/api/v1/backups":
@@ -360,7 +485,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, self.store.backups(token, household, path.rsplit("/", 1)[1]))
             raise CloudError("not_found")
         except CloudError as error:
-            return self._send(401 if str(error) == "unauthorized" else 400, {"error": str(error), "redacted": True})
+            return self._send(error_status(error), {"error": str(error), "redacted": True})
 
     def do_POST(self):
         try:
@@ -372,6 +497,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, self.store.login(body.get("email", ""), body.get("password", "")))
             token = self._auth()
             household = self._household(body)
+            if path == "/api/v1/auth/rotate":
+                return self._send(200, self.store.rotate(token))
+            if path == "/api/v1/auth/logout":
+                return self._send(200, self.store.logout(token))
+            if path == "/api/v1/account/delete":
+                return self._send(200, self.store.delete_account(token, body.get("confirmation")))
+            if path == "/api/v1/households/profiles":
+                return self._send(201, self.store.create_profile(token, household, body.get("profileId"), body.get("name")))
+            if path == "/api/v1/households/profiles/delete":
+                return self._send(200, self.store.delete_profile(token, household, body.get("profileId")))
             if path == "/api/v1/devices/pair":
                 return self._send(200, self.store.pair(token, household, body.get("deviceId"), body.get("label")))
             if path == "/api/v1/devices/revoke":
@@ -384,7 +519,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(201, self.store.save_backup(token, household, body))
             raise CloudError("not_found")
         except CloudError as error:
-            return self._send(401 if str(error) == "unauthorized" else 400, {"error": str(error), "redacted": True})
+            return self._send(error_status(error), {"error": str(error), "redacted": True})
 
 
 def main():

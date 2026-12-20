@@ -31,9 +31,10 @@ internet.
 
 ## Contract boundaries
 
-- Accounts, households, device pairing/revocation, sync cursors, deterministic
-  conflict resolution, tombstones, reset markers, and encrypted backup envelopes
-  are supported for fixture data.
+- Accounts, households, device-bound pairing/revocation, bearer-session
+  rotation/logout, profile lifecycle, sync cursors, deterministic conflict
+  resolution, tombstones, reset markers, account deletion, and encrypted backup
+  envelopes are supported for fixture data.
 - Backup uploads must already be AES-256-GCM ciphertext. The service stores the
   envelope and exposes ciphertext only on an authenticated download; listings
   expose metadata only.
@@ -42,7 +43,6 @@ internet.
 - Playback stays local to the Shield and must continue when this service is down.
 
 Production gates remain open: TLS and hardened deployment, refresh-token
-rotation and recovery, rate limiting, audit/retention controls, account and
-household deletion semantics, hosted transport, platform clients, and security
-review. The service is not a Supabase replacement or a claim that cloud
-acceptance is complete.
+recovery, rate limiting, audit/retention controls, household-member deletion
+semantics, hosted transport, platform clients, and security review. The service
+is not a Supabase replacement or a claim that cloud acceptance is complete.
