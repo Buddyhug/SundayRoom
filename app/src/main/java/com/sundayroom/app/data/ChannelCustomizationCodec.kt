@@ -57,3 +57,16 @@ object ChannelCustomizationCodec {
         }.getOrNull()
     }
 }
+
+object ChannelGuideMapping {
+    fun resolve(
+        channel: PlaylistChannel,
+        customizations: Map<StableContentId, ChannelCustomization>,
+        legacyUrlMappings: Map<String, String>
+    ): String? = channel.stableContentId()?.let { customizations[it]?.guideChannelId }
+        ?: legacyUrlMappings[channel.url]
+
+    private fun PlaylistChannel.stableContentId(): StableContentId? = runCatching {
+        StableContentIds.channel(providerKind.name, providerStreamId ?: id)
+    }.getOrNull()
+}

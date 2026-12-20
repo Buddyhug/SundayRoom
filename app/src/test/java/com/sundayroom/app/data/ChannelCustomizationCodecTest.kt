@@ -33,4 +33,26 @@ class ChannelCustomizationCodecTest {
             ChannelCustomizationCodec.decode("sundayroom-channel-customizations-v1\nnot-a-row")
         )
     }
+
+    @Test
+    fun stableGuideOverlayWinsAndLegacyUrlMappingRemainsFallback() {
+        val channel = PlaylistChannel(
+            id = "redzone",
+            name = "RedZone",
+            url = "https://example.test/redzone",
+            providerStreamId = "99",
+            providerKind = ProviderSourceKind.XTREAM
+        )
+        val contentId = StableContentIds.channel("XTREAM", "99")
+        val customization = ChannelCustomization(contentId, guideChannelId = "stable-guide")
+
+        assertEquals(
+            "stable-guide",
+            ChannelGuideMapping.resolve(channel, mapOf(contentId to customization), mapOf(channel.url to "legacy-guide"))
+        )
+        assertEquals(
+            "legacy-guide",
+            ChannelGuideMapping.resolve(channel, emptyMap(), mapOf(channel.url to "legacy-guide"))
+        )
+    }
 }

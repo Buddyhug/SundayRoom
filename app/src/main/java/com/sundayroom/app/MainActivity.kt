@@ -82,6 +82,7 @@ import com.sundayroom.app.data.M3uParser
 import com.sundayroom.app.data.ChannelFilter
 import com.sundayroom.app.data.ChannelCustomization
 import com.sundayroom.app.data.ChannelCustomizationCodec
+import com.sundayroom.app.data.ChannelGuideMapping
 import com.sundayroom.app.data.ChannelOrdering
 import com.sundayroom.app.data.CompanionClient
 import com.sundayroom.app.data.CompanionDeviceGrant
@@ -4678,7 +4679,7 @@ class MainActivity : Activity() {
         var firstGuideCell: View? = null
         var focusedGuideCell: View? = null
         visibleChannels.forEach { channel ->
-            val mappedChannelId = guideMappings[channel.url]
+            val mappedChannelId = ChannelGuideMapping.resolve(channel, channelCustomizations, guideMappings)
             val currentProgram = guide.currentProgramFor(channel, mappedChannelId = mappedChannelId)
             val nextProgram = guide.nextProgramFor(channel, mappedChannelId = mappedChannelId)
             val guideState = when {
@@ -4758,7 +4759,7 @@ class MainActivity : Activity() {
         }
         val guideEntries = guide.channelNames.entries.sortedBy { it.value.lowercase() }
         val labels = listOf("Automatic matching") + guideEntries.map { "${it.value}  ·  ${it.key}" }
-        val mappedChannelId = guideMappings[channel.url]
+        val mappedChannelId = ChannelGuideMapping.resolve(channel, channelCustomizations, guideMappings)
         val checked = if (mappedChannelId == null) {
             0
         } else {
@@ -4767,16 +4768,25 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Match guide for ${channel.name}")
             .setSingleChoiceItems(labels.toTypedArray(), checked) { dialog, which ->
-                guideMappings = if (which == 0) {
-                    guideMappings - channel.url
+                val guideId = guideEntries.getOrNull(which - 1)?.key
+                val contentId = stableChannelId(channel)
+                if (contentId == null) {
+                    guideMappings = if (guideId == null) guideMappings - channel.url else guideMappings + (channel.url to guideId)
+                    saveLocalPreference(LOCAL_GUIDE_MATCHES_ID, KEY_GUIDE_MATCHES, GuideMatchCodec.encode(guideMappings))
                 } else {
-                    guideMappings + (channel.url to guideEntries[which - 1].key)
+                    val existing = channelCustomizations[contentId]
+                    channelCustomizations = channelCustomizations + (contentId to ChannelCustomization(
+                        contentId = contentId,
+                        customName = existing?.customName,
+                        customGroup = existing?.customGroup,
+                        customLogoUrl = existing?.customLogoUrl,
+                        guideChannelId = guideId,
+                        hidden = existing?.hidden == true,
+                        favorite = existing?.favorite == true,
+                        updatedAtMs = System.currentTimeMillis()
+                    ))
+                    saveChannelCustomizations()
                 }
-                saveLocalPreference(
-                    LOCAL_GUIDE_MATCHES_ID,
-                    KEY_GUIDE_MATCHES,
-                    GuideMatchCodec.encode(guideMappings)
-                )
                 dialog.dismiss()
                 renderGuideRows()
                 toast("Guide matching updated for ${channel.name}")
