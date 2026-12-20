@@ -65,6 +65,13 @@ def metadata_url(value):
     parsed = urlsplit(value)
     if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
         raise CloudError("unsafe_catalog")
+    query_keys = {
+        part.split("=", 1)[0].lower()
+        for part in parsed.query.split("&")
+        if "=" in part
+    }
+    if query_keys & {"username", "password", "token", "access_token", "refresh_token", "api_key", "apikey", "auth"}:
+        raise CloudError("unsafe_catalog")
     return value
 
 

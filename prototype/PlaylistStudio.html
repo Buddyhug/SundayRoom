@@ -123,6 +123,28 @@
           <div id="companionStatus" class="status"></div>
         </section>
         <section class="panel">
+          <h2>SundayRoom Cloud</h2>
+          <p class="notice">Optional metadata sync. Credentials and bearer tokens stay in this tab's memory only; live streams never pass through cloud.</p>
+          <label for="cloudBaseUrl">Cloud endpoint</label>
+          <input id="cloudBaseUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.20:3010">
+          <label for="cloudEmail">Account email</label>
+          <input id="cloudEmail" type="email" autocomplete="off" spellcheck="false">
+          <label for="cloudPassword">Account password</label>
+          <input id="cloudPassword" type="password" autocomplete="new-password">
+          <div class="actions">
+            <button id="cloudLogin" type="button">Sign in</button>
+            <button id="cloudLogout" class="secondary" type="button" disabled>Sign out</button>
+          </div>
+          <div class="actions">
+            <button id="cloudLoadCatalog" class="secondary" type="button" disabled>Load cloud metadata</button>
+            <button id="cloudPublishCatalog" type="button" disabled>Publish cloud metadata</button>
+          </div>
+          <label for="cloudCatalogVersion">Cloud catalog revision</label>
+          <select id="cloudCatalogVersion" disabled><option value="">No cloud revisions</option></select>
+          <button id="cloudRestoreCatalog" class="secondary" type="button" disabled>Restore cloud revision</button>
+          <div id="cloudStatus" class="status"></div>
+        </section>
+        <section class="panel">
           <h2>Paired devices</h2>
           <p>Pair a Shield on the home network. The device token is shown once and is never stored in catalog metadata.</p>
           <label for="deviceId">Device ID</label>
@@ -248,6 +270,7 @@
       const maxRemoteM3uCharacters = 8 * 1024 * 1024;
       const roomToken = new URL(window.location.href).searchParams.get('room') || '';
       const companion = { catalogRevision: 0, catalogRequestSerial: 0, catalogHistory: [], devices: [], exports: [] };
+      const cloud = { baseUrl: '', token: '', householdId: '', catalogRevision: 0, catalogHistory: [], requestSerial: 0 };
       const history = { entries: [], cursor: -1, restoring: false };
       const $ = id => document.getElementById(id);
       const sensitivePattern = /(^|\b)(adult|xxx|porn|18\+)(\b|$)/i;
@@ -928,6 +951,144 @@
           return value;
         } catch (_) { return null; }
       };
+      const normalizedCloudBaseUrl = value => {
+        try {
+          const parsed = new URL(String(value || '').trim());
+          if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) return null;
+          return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, '')}`;
+        } catch (_) { return null; }
+      };
+      const cloudPath = path => cloud.baseUrl ? `${cloud.baseUrl}${path}` : '';
+      const cloudRequest = async (path, options = {}) => {
+        if (!cloud.token || !cloud.householdId) throw new Error('Sign in to SundayRoom Cloud first.');
+        const headers = { ...(options.headers || {}), Authorization: `Bearer ${cloud.token}`, 'X-SundayRoom-Household': cloud.householdId };
+        return readJson(await fetch(cloudPath(path), { ...options, headers }));
+      };
+      const refreshCloudControls = () => {
+        const signedIn = Boolean(cloud.token && cloud.householdId);
+        $('cloudLogout').disabled = !signedIn;
+        $('cloudLoadCatalog').disabled = !signedIn;
+        $('cloudPublishCatalog').disabled = !signedIn;
+        $('cloudCatalogVersion').disabled = !signedIn || !cloud.catalogHistory.length;
+        $('cloudRestoreCatalog').disabled = !signedIn || !cloud.catalogHistory.length;
+      };
+      const refreshCloudHistory = () => {
+        const select = $('cloudCatalogVersion');
+        select.innerHTML = cloud.catalogHistory.length
+          ? cloud.catalogHistory.map(entry => `<option value="${Number(entry.revision)}">Revision ${Number(entry.revision)} · ${Number(entry.channelCount)} channels</option>`).join('')
+          : '<option value="">No cloud revisions</option>';
+        if (cloud.catalogHistory.length) select.value = String(cloud.catalogHistory[0].revision);
+        refreshCloudControls();
+      };
+      const loadCloudHistory = async () => {
+        const response = await cloudRequest('/api/v1/catalog/history');
+        cloud.catalogHistory = Array.isArray(response.history) ? response.history : [];
+        refreshCloudHistory();
+      };
+      const loadCloudCatalog = async () => {
+        if (!cloud.token) return;
+        const requestSerial = ++cloud.requestSerial;
+        try {
+          const catalog = await cloudRequest('/api/v1/catalog');
+          if (requestSerial !== cloud.requestSerial) return;
+          const matched = mergeCatalog(catalog);
+          cloud.catalogRevision = Number(catalog.revision || 0);
+          $('cloudStatus').innerHTML = `<strong>Cloud catalog v${cloud.catalogRevision} loaded.</strong> ${matched} local rows refreshed; playback URLs remained local.`;
+          if (matched) recordVersion(`Refresh cloud catalog v${cloud.catalogRevision}`);
+          render();
+          await loadCloudHistory();
+        } catch (error) {
+          $('cloudStatus').textContent = error.message;
+        }
+      };
+      const publishCloudCatalog = async () => {
+        if (!cloud.token) return;
+        if (!state.channels.length) {
+          $('cloudStatus').textContent = 'Import an M3U before publishing metadata.';
+          return;
+        }
+        const requestSerial = ++cloud.requestSerial;
+        try {
+          const catalog = await cloudRequest('/api/v1/catalog', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...catalogPayload(), expectedRevision: cloud.catalogRevision })
+          });
+          if (requestSerial !== cloud.requestSerial) return;
+          cloud.catalogRevision = Number(catalog.revision || 0);
+          $('cloudStatus').innerHTML = `<strong>Cloud catalog v${cloud.catalogRevision} published.</strong> Metadata only; stream URLs stayed local.`;
+          await loadCloudHistory();
+        } catch (error) {
+          $('cloudStatus').textContent = error.message === 'catalog_conflict'
+            ? 'Cloud catalog changed elsewhere. Load metadata, review it, then publish again.'
+            : error.message;
+        }
+      };
+      const restoreCloudCatalog = async () => {
+        const revision = Number($('cloudCatalogVersion').value);
+        if (!cloud.token || !Number.isInteger(revision) || revision < 1) return;
+        try {
+          const catalog = await cloudRequest('/api/v1/catalog/restore', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ revision, expectedRevision: cloud.catalogRevision })
+          });
+          const matched = mergeCatalog(catalog);
+          cloud.catalogRevision = Number(catalog.revision || 0);
+          $('cloudStatus').innerHTML = `<strong>Cloud catalog v${cloud.catalogRevision} restored.</strong> ${matched} local rows refreshed; playback URLs remained local.`;
+          if (matched) recordVersion(`Restore cloud catalog v${cloud.catalogRevision}`);
+          render();
+          await loadCloudHistory();
+        } catch (error) {
+          $('cloudStatus').textContent = error.message === 'catalog_conflict'
+            ? 'Cloud catalog changed elsewhere. Load metadata, then choose a revision again.'
+            : error.message;
+        }
+      };
+      const cloudLogin = async () => {
+        const baseUrl = normalizedCloudBaseUrl($('cloudBaseUrl').value);
+        const email = String($('cloudEmail').value || '').trim();
+        const password = String($('cloudPassword').value || '');
+        if (!baseUrl || !email || !password) {
+          $('cloudStatus').textContent = 'Enter a valid cloud endpoint, email, and password.';
+          return;
+        }
+        try {
+          const response = await readJson(await fetch(`${baseUrl}/api/v1/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password })
+          }));
+          cloud.baseUrl = baseUrl;
+          cloud.token = String(response.token || '');
+          cloud.householdId = String(response.householdId || '');
+          $('cloudPassword').value = '';
+          if (!cloud.token || !cloud.householdId) throw new Error('Cloud login returned no session.');
+          $('cloudStatus').textContent = 'Signed in. Cloud metadata is optional and playback remains local.';
+          refreshCloudControls();
+          await loadCloudCatalog();
+        } catch (error) {
+          cloud.token = '';
+          cloud.householdId = '';
+          $('cloudPassword').value = '';
+          refreshCloudControls();
+          $('cloudStatus').textContent = error.message;
+        }
+      };
+      const cloudLogout = async () => {
+        try {
+          if (cloud.token) await cloudRequest('/api/v1/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        } catch (_) {
+        } finally {
+          cloud.token = '';
+          cloud.householdId = '';
+          cloud.catalogRevision = 0;
+          cloud.catalogHistory = [];
+          $('cloudPassword').value = '';
+          $('cloudStatus').textContent = 'Signed out. Cloud credentials and token were cleared from memory.';
+          refreshCloudHistory();
+        }
+      };
       const exportSensitiveKeys = new Set(['username', 'password', 'user', 'pass', 'token', 'auth', 'apikey', 'api_key', 'access_token', 'refresh_token']);
       const safeExportPlaybackUrl = value => {
         if (!value) return null;
@@ -1307,6 +1468,11 @@
       $('loadCatalogHistory').addEventListener('click', loadCatalogHistory);
       $('catalogVersion').addEventListener('change', refreshCatalogHistory);
       $('restoreCatalog').addEventListener('click', restoreCatalog);
+      $('cloudLogin').addEventListener('click', cloudLogin);
+      $('cloudLogout').addEventListener('click', cloudLogout);
+      $('cloudLoadCatalog').addEventListener('click', loadCloudCatalog);
+      $('cloudPublishCatalog').addEventListener('click', publishCloudCatalog);
+      $('cloudRestoreCatalog').addEventListener('click', restoreCloudCatalog);
       $('pairDevice').addEventListener('click', pairDevice);
       $('loadDevices').addEventListener('click', loadDevices);
       $('revokeDevice').addEventListener('click', revokeDevice);
@@ -1346,6 +1512,7 @@
         loadPrivateExports();
       }
       recordVersion('Initial');
+      refreshCloudHistory();
       render();
       loadRoadmap().then(loadCapabilities);
       window.SundayRoomStudio = { parseM3u, parseXtream, parseXmltv, stableId, safeHost, languageOf, hasEnglishSubtitles, snapshot, snapshotKey, catalogPayload, mergeCatalog, apiPath, fetchRemoteText };

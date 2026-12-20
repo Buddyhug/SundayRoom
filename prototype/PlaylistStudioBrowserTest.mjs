@@ -219,6 +219,8 @@ async function run() {
     check('accessible_filters', await page.evaluate("document.querySelector('#search').getAttribute('aria-label') === 'Search channels or groups' && document.querySelector('#language').getAttribute('aria-label') === 'Filter by language' && document.querySelector('#source').getAttribute('aria-label') === 'Filter by source'"));
     check('accessible_channel_table', await page.evaluate("document.querySelector('table[aria-label=\\\"Playlist channels\\\"]') !== null && document.querySelectorAll('thead th[scope=\\\"col\\\"]').length === 6"));
     check('accessible_source_health', await page.evaluate("[...document.querySelectorAll('.source-health-choice')].every(select => select.getAttribute('aria-label')?.startsWith('Health for '))"));
+    check('cloud_controls_are_optional', await page.evaluate("document.querySelector('#cloudBaseUrl') !== null && document.querySelector('#cloudLogin') !== null && document.querySelector('#cloudLoadCatalog').disabled && document.querySelector('#cloudPublishCatalog').disabled"));
+    check('cloud_credentials_are_not_persisted', await page.evaluate("Object.keys(localStorage).every(key => !key.toLowerCase().includes('cloud') && !key.toLowerCase().includes('password') && !key.toLowerCase().includes('token'))"));
 
     await setValue(page, '#rows tr[data-id] .name', 'Sunday Room RedZone', 'change');
     await waitFor(page, "document.querySelector('#rows tr[data-id] .name').value === 'Sunday Room RedZone'");
