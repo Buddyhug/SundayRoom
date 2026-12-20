@@ -100,8 +100,9 @@ Status legend: `[x]` is an accepted roadmap item. `[~]` is a substantial local o
 `CLI-05` now has an independent native SwiftUI/AVPlayer iOS/iPadOS target in `apple-mobile/`, with fixture Game Day, no-retune guide state, bounded HTTPS M3U/XMLTV imports, native caption selection, and a Mac simulator workflow. It remains open until physical-device playback, touch/accessibility, interruption recovery, profile isolation, signing, and TestFlight acceptance pass.
 `CLI-03` now has native credential-safe App Intents/Siri definitions for Open Game Day, Pause Playback, and Show Guide in both Apple targets; signing, privacy review, Siri authorization, and device acceptance remain open.
 `CLD-06` is covered by the credential-free managed-versus-self-hosted evaluation in `docs/CloudProviderEvaluation.md`; hosted project setup, disposable-environment tests, and approval remain open.
+- `ADV-02` now has a documented compatibility decision in `docs/Wider-Platforms.md`: Fire TV reuses the Android TV/Media3 target with Amazon-specific ADB and distribution gates, while macOS remains an independent SwiftUI/AVFoundation target. Neither platform is claimed built or device-accepted until the relevant hardware and Xcode gates pass.
 - [~] `ADV-01` Add advanced sports mapping, smart playlists, health monitoring, and authorized DVR storage after reliability gates pass.
-- [ ] `ADV-02` Evaluate Fire TV and macOS only after the shared contracts and platform capability matrix are stable.
+- [~] `ADV-02` Evaluate Fire TV and macOS only after the shared contracts and platform capability matrix are stable.
 
 ## Release gates
 

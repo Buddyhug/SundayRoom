@@ -12,6 +12,12 @@ import Start_Sunday_Room as app
 class SundayRoomServerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.state_dir = tempfile.TemporaryDirectory()
+        state_path = app.Path(cls.state_dir.name) / 'companion-state.json'
+        cls.previous_store = app.store
+        cls.previous_sync_store = app.sync_store
+        app.store = app.CompanionStore(state_path)
+        app.sync_store = app.SyncStore(app.sync_state_path(state_path))
         cls.server = app.ThreadingHTTPServer(('127.0.0.1', 0), app.Handler)
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
@@ -20,6 +26,10 @@ class SundayRoomServerTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.server.shutdown()
         cls.server.server_close()
+        cls.thread.join(timeout=2)
+        app.store = cls.previous_store
+        app.sync_store = cls.previous_sync_store
+        cls.state_dir.cleanup()
 
     def request(self, method, path, payload=None, headers=None):
         connection = HTTPConnection('127.0.0.1', self.server.server_port, timeout=2)
@@ -60,7 +70,7 @@ class SundayRoomServerTest(unittest.TestCase):
         self.assertEqual(200, status)
         self.assertEqual('sundayroom.roadmap.v1', body['apiVersion'])
         self.assertEqual(28, body['completed_items'])
-        self.assertEqual(51, body['delivered_items'])
+        self.assertEqual(52, body['delivered_items'])
         self.assertIn('CLD-07', body['partial_items'])
         self.assertNotIn(app.TOKEN, json.dumps(body))
 

@@ -197,17 +197,17 @@ async function run() {
     await page.call('Page.navigate', { url: companion.url });
     await waitFor(page, "document.readyState === 'complete'");
     check('studio_loaded', await page.evaluate("document.title === 'Sunday Room Playlist Studio'"));
-    await waitFor(page, "document.querySelector('#roadmapStatus').textContent.includes('51/54')");
+    await waitFor(page, "document.querySelector('#roadmapStatus').textContent.includes('52/54')");
     await waitFor(page, "document.querySelector('#roadmapStatus').textContent.includes('5 native client foundations')");
-    check('roadmap_status_visible', await page.evaluate("document.querySelector('#roadmapStatus').textContent.includes('51/54 locally delivered') && document.querySelector('#roadmapStatus').textContent.includes('28/54 acceptance-complete') && document.querySelector('#roadmapStatus').textContent.includes('5 native client foundations')"));
+    check('roadmap_status_visible', await page.evaluate("document.querySelector('#roadmapStatus').textContent.includes('52/54 locally delivered') && document.querySelector('#roadmapStatus').textContent.includes('28/54 acceptance-complete') && document.querySelector('#roadmapStatus').textContent.includes('5 native client foundations')"));
 
     const appUrl = companion.roomUrl;
     if (!appUrl) throw new Error('room_url_missing');
     await page.call('Page.navigate', { url: appUrl });
     await waitFor(page, "location.pathname === '/' && document.readyState === 'complete'");
     check('sunday_room_loaded', await page.evaluate("document.title === 'Sunday Room · Fantasy TV'"));
-    await waitFor(page, "document.querySelector('#roadmapStatus').textContent.includes('51/54')");
-    check('main_app_roadmap_status_visible', await page.evaluate("document.querySelector('#roadmapStatus').textContent.includes('51/54 locally delivered') && document.querySelector('#roadmapStatus').textContent.includes('28/54 acceptance-complete')"));
+    await waitFor(page, "document.querySelector('#roadmapStatus').textContent.includes('52/54')");
+    check('main_app_roadmap_status_visible', await page.evaluate("document.querySelector('#roadmapStatus').textContent.includes('52/54 locally delivered') && document.querySelector('#roadmapStatus').textContent.includes('28/54 acceptance-complete')"));
 
     await page.call('Page.navigate', { url: companion.url });
     await waitFor(page, "location.pathname === '/studio' && document.readyState === 'complete'");
