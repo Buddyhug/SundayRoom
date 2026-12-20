@@ -185,6 +185,8 @@ The native channel list now also supports stable-ID overlays for custom name, gr
 
 Manual XMLTV matching now prefers the stable channel overlay's `guideChannelId` and falls back to the legacy URL-keyed mapping for migration. Provider refreshes therefore retain guide choices by stable ID; the legacy mapping remains local and is not sent to playback.
 
+Native playlist rules, channel overlays, and XMLTV mappings are now profile-scoped. The first read migrates the legacy unscoped value to the active household profile, later profile switches load independent values, and the current Media3 item is left untouched during the UI refresh. This closes the local profile-isolation portion of `CLD-05`; hosted cross-device acceptance remains open.
+
 Repeated stable event IDs now collapse to the latest provider version before scoring, so live-to-final updates do not double-count a play or its player attribution.
 
 `API-01` is implemented through the provider-neutral metadata contracts in `app/src/main/java/com/sundayroom/app/data/CatalogMetadata.kt`: TMDB search uses runtime-only bearer credentials, HTTPS-only bounded responses, rate limiting, status-only transport failures, attribution, and bounded local/repository caching. The Shield flow is opt-in from Movies details or the movie shelf, supports a capped refresh of up to 20 visible titles, applies safe overview/artwork/release/genre fields, and never changes the Media3 player or stores the token. Parser, expiry, LRU eviction, token-redaction, and UI-facing integration boundaries are covered; startup enrichment and uncapped catalog-wide refresh remain intentionally open.

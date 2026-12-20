@@ -385,6 +385,7 @@ class MainActivity : Activity() {
     private lateinit var fantasyConnectButton: Button
     private lateinit var fantasyStatusLabel: TextView
     private lateinit var playlistRulesButton: Button
+    private lateinit var excludeAdultCheckBox: CheckBox
     private var selectedChannelGroup = ChannelFilter.ALL_GROUP
     private var excludeAdultChannels = true
     private var playlistRules = PlaylistRules()
@@ -483,10 +484,7 @@ class MainActivity : Activity() {
         }.getOrNull() ?: runCatching {
             WatchAuthority.valueOf(readLocalOptional(LOCAL_WATCH_AUTHORITY, KEY_WATCH_AUTHORITY).orEmpty())
         }.getOrDefault(WatchAuthority.LOCAL)
-        excludeAdultChannels = readLocalBoolean(LOCAL_EXCLUDE_ADULT, KEY_EXCLUDE_ADULT, true)
-        playlistRules = PlaylistRulesCodec.decode(
-            readLocalPreference(LOCAL_PLAYLIST_RULES, KEY_PLAYLIST_RULES).orEmpty()
-        ).copy(excludeAdult = excludeAdultChannels)
+        loadProfilePlaylistState()
         subtitleConsent = SubtitleConsent(
             allowOpenSubtitles = readLocalBoolean(LOCAL_ALLOW_OPEN_SUBTITLES, KEY_ALLOW_OPEN_SUBTITLES, false),
             allowAiTranslation = readLocalBoolean(LOCAL_ALLOW_AI_TRANSLATION, KEY_ALLOW_AI_TRANSLATION, false),
@@ -509,9 +507,6 @@ class MainActivity : Activity() {
                 fallback = {}
             )
         }
-        guideMappings = GuideMatchCodec.decode(
-            readLocalPreference(LOCAL_GUIDE_MATCHES_ID, KEY_GUIDE_MATCHES).orEmpty()
-        )
         val savedTrackPreferences = PlaybackTrackPreferences.fromStored(
             readLocalOptional(LOCAL_PREFERRED_AUDIO_LANGUAGE, KEY_PREFERRED_AUDIO_LANGUAGE),
             readLocalOptional(LOCAL_PREFERRED_CAPTION_LANGUAGE, KEY_PREFERRED_CAPTION_LANGUAGE)
@@ -660,9 +655,6 @@ class MainActivity : Activity() {
             .filter { it.isNotBlank() && !it.contains("://") }
             .mapNotNull { runCatching { StableContentId(it) }.getOrNull() }
             .toSet()
-        channelCustomizations = ChannelCustomizationCodec.decode(
-            readLocalPreference(LOCAL_CHANNEL_CUSTOMIZATIONS, KEY_CHANNEL_CUSTOMIZATIONS).orEmpty()
-        )
         val playlistSelection = LocalStateRecovery.firstValid(
             listOfNotNull(
                 runCatching { localPlaylistRepository.get(LOCAL_PLAYLIST_CACHE_ID) }.getOrNull()
@@ -820,6 +812,46 @@ class MainActivity : Activity() {
 
     private fun readLocalInt(entityId: String, legacyKey: String, default: Int): Int =
         readLocalOptional(entityId, legacyKey)?.toIntOrNull() ?: default
+
+    private fun profileScopedEntity(base: String): String = "$base:${activeHouseholdProfileId()}"
+
+    private fun profileScopedKey(base: String): String = "$base:${activeHouseholdProfileId()}"
+
+    private fun readProfilePreference(baseEntity: String, baseKey: String): String? {
+        readLocalPreference(profileScopedEntity(baseEntity), profileScopedKey(baseKey))?.let { return it }
+        val legacy = readLocalPreference(baseEntity, baseKey) ?: return null
+        saveLocalPreference(profileScopedEntity(baseEntity), profileScopedKey(baseKey), legacy)
+        clearLocalPreference(baseEntity, baseKey)
+        return legacy
+    }
+
+    private fun readProfileBoolean(baseEntity: String, baseKey: String, default: Boolean): Boolean =
+        when (readProfilePreference(baseEntity, baseKey)?.lowercase()) {
+            "true" -> true
+            "false" -> false
+            else -> default
+        }
+
+    private fun saveProfilePreference(baseEntity: String, baseKey: String, value: String) {
+        saveLocalPreference(profileScopedEntity(baseEntity), profileScopedKey(baseKey), value)
+    }
+
+    private fun saveProfileBoolean(baseEntity: String, baseKey: String, value: Boolean) {
+        saveProfilePreference(baseEntity, baseKey, value.toString())
+    }
+
+    private fun loadProfilePlaylistState() {
+        excludeAdultChannels = readProfileBoolean(LOCAL_EXCLUDE_ADULT, KEY_EXCLUDE_ADULT, true)
+        playlistRules = PlaylistRulesCodec.decode(
+            readProfilePreference(LOCAL_PLAYLIST_RULES, KEY_PLAYLIST_RULES).orEmpty()
+        ).copy(excludeAdult = excludeAdultChannels)
+        channelCustomizations = ChannelCustomizationCodec.decode(
+            readProfilePreference(LOCAL_CHANNEL_CUSTOMIZATIONS, KEY_CHANNEL_CUSTOMIZATIONS).orEmpty()
+        )
+        guideMappings = GuideMatchCodec.decode(
+            readProfilePreference(LOCAL_GUIDE_MATCHES_ID, KEY_GUIDE_MATCHES).orEmpty()
+        )
+    }
 
     private fun saveLocalBoolean(entityId: String, legacyKey: String, value: Boolean) {
         saveLocalPreference(entityId, legacyKey, value.toString())
@@ -1645,7 +1677,7 @@ class MainActivity : Activity() {
         inputPanel.addView(button("Import safe local metadata backup") { launchImport(ImportType.LOCAL_METADATA) }, LinearLayout.LayoutParams(-1, dp(54)))
         playlistRulesButton = button(playlistRulesLabel()) { showPlaylistRulesPicker() }
         inputPanel.addView(playlistRulesButton, LinearLayout.LayoutParams(-1, dp(54)))
-        inputPanel.addView(CheckBox(this).apply {
+        excludeAdultCheckBox = CheckBox(this).apply {
             text = "Exclude adult categories from search and guide"
             setTextColor(textColor())
             setTextSize(14f)
@@ -1653,13 +1685,14 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, checked ->
                 excludeAdultChannels = checked
                 playlistRules = playlistRules.copy(excludeAdult = checked)
-                saveLocalBoolean(LOCAL_EXCLUDE_ADULT, KEY_EXCLUDE_ADULT, checked)
+                saveProfileBoolean(LOCAL_EXCLUDE_ADULT, KEY_EXCLUDE_ADULT, checked)
                 savePlaylistRules()
                 renderChannelList()
                 renderGuideRows()
                 toast(if (checked) "Adult categories hidden" else "Adult categories visible")
             }
-        }, LinearLayout.LayoutParams(-1, dp(52)))
+        }
+        inputPanel.addView(excludeAdultCheckBox, LinearLayout.LayoutParams(-1, dp(52)))
         column.addView(inputPanel)
         column.addView(space(16))
 
@@ -4772,10 +4805,10 @@ class MainActivity : Activity() {
                 val contentId = stableChannelId(channel)
                 if (contentId == null) {
                     guideMappings = if (guideId == null) guideMappings - channel.url else guideMappings + (channel.url to guideId)
-                    saveLocalPreference(LOCAL_GUIDE_MATCHES_ID, KEY_GUIDE_MATCHES, GuideMatchCodec.encode(guideMappings))
+                    saveProfilePreference(LOCAL_GUIDE_MATCHES_ID, KEY_GUIDE_MATCHES, GuideMatchCodec.encode(guideMappings))
                 } else {
                     guideMappings = guideMappings - channel.url
-                    saveLocalPreference(LOCAL_GUIDE_MATCHES_ID, KEY_GUIDE_MATCHES, GuideMatchCodec.encode(guideMappings))
+                saveProfilePreference(LOCAL_GUIDE_MATCHES_ID, KEY_GUIDE_MATCHES, GuideMatchCodec.encode(guideMappings))
                     val existing = channelCustomizations[contentId]
                     channelCustomizations = channelCustomizations + (contentId to ChannelCustomization(
                         contentId = contentId,
@@ -4818,7 +4851,7 @@ class MainActivity : Activity() {
     }
 
     private fun saveChannelCustomizations() {
-        saveLocalPreference(
+        saveProfilePreference(
             LOCAL_CHANNEL_CUSTOMIZATIONS,
             KEY_CHANNEL_CUSTOMIZATIONS,
             ChannelCustomizationCodec.encode(channelCustomizations)
@@ -4887,7 +4920,7 @@ class MainActivity : Activity() {
     }
 
     private fun savePlaylistRules() {
-        saveLocalPreference(LOCAL_PLAYLIST_RULES, KEY_PLAYLIST_RULES, PlaylistRulesCodec.encode(playlistRules))
+        saveProfilePreference(LOCAL_PLAYLIST_RULES, KEY_PLAYLIST_RULES, PlaylistRulesCodec.encode(playlistRules))
         if (::playlistRulesButton.isInitialized) playlistRulesButton.text = playlistRulesLabel()
     }
 
@@ -5738,9 +5771,14 @@ class MainActivity : Activity() {
             check(persistHouseholdDirectory()) { "Could not save room profiles on this device" }
         }
         result.onSuccess {
+            loadProfilePlaylistState()
             watchAuthority = runCatching { watchAuthorityStore.load(profileId)?.authority }
                 .getOrNull() ?: WatchAuthority.LOCAL
             if (::watchAuthorityButton.isInitialized) watchAuthorityButton.text = watchAuthorityLabel()
+            if (::playlistRulesButton.isInitialized) playlistRulesButton.text = playlistRulesLabel()
+            if (::excludeAdultCheckBox.isInitialized) excludeAdultCheckBox.isChecked = excludeAdultChannels
+            renderChannelList()
+            renderGuideRows()
             renderHouseholdPanel()
             toast("${householdDirectory.snapshot().profiles.first { it.profileId == profileId }.displayName} profile selected")
         }.onFailure {
