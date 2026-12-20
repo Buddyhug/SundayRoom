@@ -1,10 +1,131 @@
 package com.sundayroom.app.data
 
 import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 
 interface FantasyPlayEventTransport {
     /** Returns a provider response containing explicit play events only. */
     fun get(): String
+}
+
+enum class FantasyEventAuthHeader(val headerName: String, val prefix: String) {
+    BEARER("Authorization", "Bearer "),
+    API_KEY("X-API-Key", "")
+}
+
+class FantasyEventTransportException(
+    message: String,
+    val retryable: Boolean = false,
+    cause: Throwable? = null
+) : RuntimeException(message, cause)
+
+/** Runtime-only transport for an approved provider's normalized event endpoint. */
+class HttpFantasyPlayEventTransport(
+    endpoint: URL,
+    accessToken: CharArray,
+    private val authHeader: FantasyEventAuthHeader = FantasyEventAuthHeader.BEARER,
+    private val connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
+    private val readTimeoutMs: Int = DEFAULT_READ_TIMEOUT_MS,
+    private val connectionFactory: (URL) -> HttpURLConnection = { url ->
+        url.openConnection() as HttpURLConnection
+    }
+) : FantasyPlayEventTransport {
+    private val endpoint = validateEndpoint(endpoint)
+    private var privateToken = accessToken.copyOf()
+    private var cleared = false
+
+    init {
+        requireToken(privateToken)
+        require(connectTimeoutMs > 0) { "connectTimeoutMs must be positive" }
+        require(readTimeoutMs > 0) { "readTimeoutMs must be positive" }
+    }
+
+    @Synchronized
+    override fun get(): String {
+        check(!cleared) { "fantasy event authorization is unavailable" }
+        val token = privateToken.copyOf()
+        val connection = try {
+            connectionFactory(endpoint).apply {
+                requestMethod = "GET"
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                instanceFollowRedirects = false
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "SundayRoom/0.1")
+                setRequestProperty(authHeader.headerName, authHeader.prefix + String(token))
+            }
+        } catch (error: IOException) {
+            throw FantasyEventTransportException("fantasy event provider is unavailable", true, error)
+        } finally {
+            token.fill('\u0000')
+        }
+
+        return try {
+            val statusCode = connection.responseCode
+            if (statusCode !in 200..299) {
+                throw FantasyEventTransportException(
+                    "fantasy event provider request failed",
+                    statusCode == 408 || statusCode == 429 || statusCode >= 500
+                )
+            }
+            connection.inputStream.use { input -> readBounded(input) }
+        } catch (error: FantasyEventTransportException) {
+            throw error
+        } catch (error: IOException) {
+            throw FantasyEventTransportException("fantasy event provider request failed", true, error)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    @Synchronized
+    fun clear() {
+        if (!cleared) {
+            cleared = true
+            privateToken.fill('\u0000')
+        }
+    }
+
+    override fun toString(): String = "HttpFantasyPlayEventTransport(redacted=true)"
+
+    private fun readBounded(input: java.io.InputStream): String {
+        val buffer = ByteArray(16 * 1024)
+        val output = java.io.ByteArrayOutputStream()
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            if (total > MAX_RESPONSE_BYTES) {
+                throw FantasyEventTransportException("fantasy event response was too large")
+            }
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray().toString(Charsets.UTF_8)
+    }
+
+    private companion object {
+        const val DEFAULT_CONNECT_TIMEOUT_MS = 3_000
+        const val DEFAULT_READ_TIMEOUT_MS = 8_000
+        const val MAX_RESPONSE_BYTES = 256 * 1024
+
+        fun validateEndpoint(value: URL): URL {
+            require(value.protocol.lowercase() == "https") { "fantasy event endpoint must use HTTPS" }
+            require(value.userInfo == null && value.query == null && value.ref == null) {
+                "fantasy event endpoint must not contain credentials or query data"
+            }
+            return value
+        }
+
+        fun requireToken(value: CharArray) {
+            require(value.isNotEmpty() && value.size <= 512) { "fantasy event authorization must be bounded" }
+            require(value.none(Char::isWhitespace) && value.all { it.code in 0..127 }) {
+                "fantasy event authorization must be ASCII without whitespace"
+            }
+        }
+    }
 }
 
 class NormalizedFantasyPlayEventParser(
