@@ -190,6 +190,46 @@ class CloudClientTest {
     }
 
     @Test
+    fun catalogUsesStableMetadataAndNeverSendsPlaybackFields() {
+        lateinit var connection: RecordingConnection
+        val response = JSONObject()
+            .put("apiVersion", SUNDAY_ROOM_API_V1)
+            .put("revision", 2)
+            .put("sourceRevision", "source-a")
+            .put("fetchedAtMs", 10)
+            .put("channels", org.json.JSONArray().put(
+                JSONObject()
+                    .put("contentId", "sr1:channel:provider-a:redzone")
+                    .put("providerId", "provider-a")
+                    .put("sourceId", "redzone")
+                    .put("name", "RedZone")
+                    .put("group", "Sports")
+                    .put("logoUrl", "https://cdn.example.test/redzone.png")
+                    .put("guideChannelId", "redzone")
+                    .put("language", "english")
+                    .put("hasEnglishSubtitles", true)
+                    .put("isAdult", false)
+            ))
+            .toString()
+        val client = CloudClient(URL("https://cloud.test")) { url ->
+            RecordingConnection(url, response).also { connection = it }
+        }
+        val session = CloudSession.fromAccountResponse(
+            JSONObject().put("apiVersion", SUNDAY_ROOM_API_V1).put("token", "runtime-token").put("householdId", "home")
+        )
+
+        val catalog = client.catalog(session)
+
+        assertEquals(2, catalog.revision)
+        assertEquals("sr1:channel:provider-a:redzone", catalog.channels.single().contentId)
+        client.updateCatalog(session, catalog, 2)
+        assertEquals("POST", connection.requestMethod)
+        assertFalse(connection.requestBody().contains("playback"))
+        assertFalse(connection.requestBody().contains("streamUrl"))
+        session.clear()
+    }
+
+    @Test
     fun cloudSessionTransportUsesEphemeralTokenAndStopsAfterClear() {
         val session = CloudSession.fromDeviceResponse(
             JSONObject()

@@ -134,6 +134,33 @@ data class CloudStudioRevision(
     val sourceCount: Int
 )
 
+data class CloudCatalogChannel(
+    val contentId: String,
+    val providerId: String,
+    val sourceId: String,
+    val name: String,
+    val group: String,
+    val logoUrl: String?,
+    val guideChannelId: String?,
+    val language: String,
+    val hasEnglishSubtitles: Boolean,
+    val isAdult: Boolean
+)
+
+data class CloudCatalog(
+    val revision: Int,
+    val sourceRevision: String,
+    val fetchedAtMs: Long,
+    val channels: List<CloudCatalogChannel>
+)
+
+data class CloudCatalogRevision(
+    val revision: Int,
+    val sourceRevision: String,
+    val fetchedAtMs: Long,
+    val channelCount: Int
+)
+
 class CloudClient(
     baseUrl: URL,
     private val connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
@@ -309,6 +336,47 @@ class CloudClient(
         )
     }
 
+    fun catalog(session: CloudSession): CloudCatalog = parseCatalog(
+        request("GET", "/api/v1/catalog", null, session)
+    )
+
+    fun updateCatalog(session: CloudSession, catalog: CloudCatalog, expectedRevision: Int): CloudCatalog {
+        require(expectedRevision >= 0) { "expectedRevision must be non-negative" }
+        return parseCatalog(
+            request("POST", "/api/v1/catalog", catalogJson(catalog).put("expectedRevision", expectedRevision), session)
+        )
+    }
+
+    fun catalogHistory(session: CloudSession): List<CloudCatalogRevision> {
+        val values = request("GET", "/api/v1/catalog/history", null, session).getJSONArray("history")
+        return buildList {
+            for (index in 0 until values.length()) {
+                val value = values.getJSONObject(index)
+                add(
+                    CloudCatalogRevision(
+                        revision = value.getInt("revision"),
+                        sourceRevision = value.optString("sourceRevision"),
+                        fetchedAtMs = value.optLong("fetchedAtMs", 0L),
+                        channelCount = value.getInt("channelCount")
+                    )
+                )
+            }
+        }
+    }
+
+    fun restoreCatalog(session: CloudSession, revision: Int, expectedRevision: Int): CloudCatalog {
+        require(revision > 0) { "revision must be positive" }
+        require(expectedRevision >= 0) { "expectedRevision must be non-negative" }
+        return parseCatalog(
+            request(
+                "POST",
+                "/api/v1/catalog/restore",
+                JSONObject().put("revision", revision).put("expectedRevision", expectedRevision),
+                session
+            )
+        )
+    }
+
     private fun request(
         method: String,
         path: String,
@@ -397,6 +465,59 @@ class CloudClient(
         put("sourceHealth", JSONObject().apply {
             state.sourceHealth.forEach { (providerId, status) -> put(providerId, status) }
         })
+    }
+
+    private fun catalogJson(catalog: CloudCatalog): JSONObject = JSONObject().apply {
+        put("apiVersion", SUNDAY_ROOM_API_V1)
+        put("sourceRevision", catalog.sourceRevision)
+        put("fetchedAtMs", catalog.fetchedAtMs)
+        put("channels", JSONArray().apply {
+            catalog.channels.forEach { channel ->
+                put(JSONObject().apply {
+                    put("contentId", channel.contentId)
+                    put("providerId", channel.providerId)
+                    put("sourceId", channel.sourceId)
+                    put("name", channel.name)
+                    put("group", channel.group)
+                    put("logoUrl", channel.logoUrl ?: "")
+                    put("guideChannelId", channel.guideChannelId ?: "")
+                    put("language", channel.language)
+                    put("hasEnglishSubtitles", channel.hasEnglishSubtitles)
+                    put("isAdult", channel.isAdult)
+                })
+            }
+        })
+    }
+
+    private fun parseCatalog(response: JSONObject): CloudCatalog {
+        require(response.optString("apiVersion") == SUNDAY_ROOM_API_V1) { "unsupported cloud API version" }
+        val channels = response.getJSONArray("channels").let { values ->
+            buildList {
+                for (index in 0 until values.length()) {
+                    val value = values.getJSONObject(index)
+                    add(
+                        CloudCatalogChannel(
+                            contentId = value.getString("contentId"),
+                            providerId = value.getString("providerId"),
+                            sourceId = value.getString("sourceId"),
+                            name = value.getString("name"),
+                            group = value.getString("group"),
+                            logoUrl = value.optString("logoUrl").ifBlank { null },
+                            guideChannelId = value.optString("guideChannelId").ifBlank { null },
+                            language = value.optString("language"),
+                            hasEnglishSubtitles = value.optBoolean("hasEnglishSubtitles", false),
+                            isAdult = value.optBoolean("isAdult", false)
+                        )
+                    )
+                }
+            }
+        }
+        return CloudCatalog(
+            revision = response.optInt("revision", 0),
+            sourceRevision = response.optString("sourceRevision"),
+            fetchedAtMs = response.optLong("fetchedAtMs", 0L),
+            channels = channels
+        )
     }
 
     private fun parseStudioState(response: JSONObject): CloudStudioState {
