@@ -377,6 +377,18 @@ class CloudClient(
         )
     }
 
+    fun <T> syncEndpoint(
+        session: CloudSession,
+        payloadCodec: SyncPayloadJsonCodec<T>
+    ): AuthenticatedSyncEndpoint<T> = HttpSyncEndpoint(
+        baseUrl = baseUrl,
+        payloadCodec = payloadCodec,
+        connectTimeoutMs = connectTimeoutMs,
+        readTimeoutMs = readTimeoutMs,
+        connectionFactory = connectionFactory,
+        householdId = session.householdId
+    )
+
     private fun request(
         method: String,
         path: String,

@@ -46,6 +46,28 @@ class HttpSyncEndpointTest {
     }
 
     @Test
+    fun cloudScopedEndpointSendsHouseholdHeaderAlongsideBearerToken() {
+        lateinit var connection: RecordingConnection
+        val endpoint = HttpSyncEndpoint(
+            baseUrl = URL("https://cloud.test"),
+            payloadCodec = StringPayloadCodec,
+            householdId = "home",
+            connectionFactory = { url ->
+                RecordingConnection(
+                    url,
+                    200,
+                    """{"apiVersion":"$SUNDAY_ROOM_API_V1","cursor":"0","changes":[],"resets":[]}"""
+                ).also { connection = it }
+            }
+        )
+
+        endpoint.pull("profile-1", null, "fixture-token".toCharArray())
+
+        assertEquals("Bearer fixture-token", connection.getRequestProperty("Authorization"))
+        assertEquals("home", connection.getRequestProperty("X-SundayRoom-Household"))
+    }
+
+    @Test
     fun pushEncodesChangesAndDecodesAcknowledgements() {
         lateinit var connection: RecordingConnection
         val endpoint = endpoint(

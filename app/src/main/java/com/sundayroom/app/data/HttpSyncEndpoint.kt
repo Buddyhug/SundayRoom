@@ -19,9 +19,11 @@ class HttpSyncEndpoint<T>(
     private val readTimeoutMs: Int = DEFAULT_TIMEOUT_MS,
     private val connectionFactory: (URL) -> HttpURLConnection = { url ->
         url.openConnection() as HttpURLConnection
-    }
+    },
+    householdId: String? = null
 ) : AuthenticatedSyncEndpoint<T> {
     private val baseUrl = validateBaseUrl(baseUrl)
+    private val householdId = householdId?.also { validateHouseholdId(it) }
 
     init {
         require(connectTimeoutMs > 0) { "connectTimeoutMs must be positive" }
@@ -84,6 +86,7 @@ class HttpSyncEndpoint<T>(
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("Authorization", "Bearer ${String(accessToken)}")
+                this@HttpSyncEndpoint.householdId?.let { setRequestProperty("X-SundayRoom-Household", it) }
             }
         } catch (error: IOException) {
             throw SyncTransportException(
@@ -143,6 +146,12 @@ class HttpSyncEndpoint<T>(
                 "sync base URL must not contain query or fragment data"
             }
             return url
+        }
+
+        fun validateHouseholdId(value: String) {
+            require(value.matches(Regex("[A-Za-z0-9._-]{1,160}"))) {
+                "householdId must use bounded URL-safe identifier characters"
+            }
         }
     }
 }

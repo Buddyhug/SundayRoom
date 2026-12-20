@@ -230,6 +230,33 @@ class CloudClientTest {
     }
 
     @Test
+    fun cloudClientBuildsHouseholdScopedSyncEndpoint() {
+        lateinit var connection: RecordingConnection
+        val client = CloudClient(URL("https://cloud.test")) { url ->
+            RecordingConnection(
+                url,
+                JSONObject()
+                    .put("apiVersion", SUNDAY_ROOM_API_V1)
+                    .put("cursor", "cursor-1")
+                    .put("changes", org.json.JSONArray())
+                    .put("resets", org.json.JSONArray())
+                    .toString()
+            ).also { connection = it }
+        }
+        val session = CloudSession.fromAccountResponse(
+            JSONObject().put("apiVersion", SUNDAY_ROOM_API_V1).put("token", "runtime-token").put("householdId", "home")
+        )
+
+        val endpoint = client.syncEndpoint(session, StringPayloadCodec)
+        val page = endpoint.pull("home", null, "runtime-token".toCharArray())
+
+        assertEquals("cursor-1", page.cursor)
+        assertEquals("Bearer runtime-token", connection.requestProperty("Authorization"))
+        assertEquals("home", connection.requestProperty("X-SundayRoom-Household"))
+        session.clear()
+    }
+
+    @Test
     fun cloudSessionTransportUsesEphemeralTokenAndStopsAfterClear() {
         val session = CloudSession.fromDeviceResponse(
             JSONObject()
@@ -296,5 +323,11 @@ class CloudClientTest {
         fun requestBody(): String = requestBytes.toByteArray().toString(Charsets.UTF_8)
 
         fun requestProperty(key: String): String? = requestProperties[key]
+    }
+
+    private object StringPayloadCodec : SyncPayloadJsonCodec<String> {
+        override fun encode(payload: String): String = payload
+
+        override fun decode(encoded: String): String = encoded
     }
 }
