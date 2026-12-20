@@ -48,6 +48,11 @@ internet.
   household-scoped metadata check, and explicit logout/session clearing. It
   never saves the endpoint, password, bearer token, or playback data, and cloud
   failure leaves local playback available.
+- Sign-in attempts household-scoped runtime device pairing using the existing
+  local device ID. A paired device receives only an in-memory device session;
+  if pairing is unavailable, the account session remains usable without making
+  playback fail. A locally revoked device is prevented from running profile
+  sync before any sync request is sent.
 - The Shield Settings screen also offers an explicit `Sync this profile` action.
   It bridges the existing SQLite offline queue to the authenticated sync
   endpoint for local stable favorite IDs and watch progress, keeps pending

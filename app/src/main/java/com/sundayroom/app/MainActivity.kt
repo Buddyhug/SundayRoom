@@ -1747,7 +1747,19 @@ class MainActivity : Activity() {
         cloudStatus.text = "Signing in… local playback remains available."
         executeNetwork {
             try {
-                val session = client.login(email, password)
+                val accountSession = client.login(email, password)
+                val localDeviceId = currentHouseholdDeviceId()
+                val localDeviceActive = householdDirectory.canSync(localDeviceId)
+                val deviceLabel = Build.MODEL.trim().ifBlank { "Sunday Room Shield" }.take(120)
+                val pairedSession = if (localDeviceActive) {
+                    runCatching {
+                        client.pairDevice(accountSession, localDeviceId, deviceLabel)
+                    }.getOrNull()
+                } else {
+                    null
+                }
+                pairedSession?.let { accountSession.clear() }
+                val session = pairedSession ?: accountSession
                 mainHandler.post {
                     if (activityDestroyed) {
                         session.clear()
@@ -1760,7 +1772,14 @@ class MainActivity : Activity() {
                     cloudCatalogButton.isEnabled = true
                     cloudSyncButton.isEnabled = true
                     cloudLogoutButton.isEnabled = true
-                    cloudStatus.text = "Signed in · household ${session.householdId} · playback remains local."
+                    cloudStatus.text = when {
+                        session.deviceId != null ->
+                            "Signed in · Shield paired · household ${session.householdId} · playback remains local."
+                        !localDeviceActive ->
+                            "Signed in · local device is revoked; cloud sync is disabled."
+                        else ->
+                            "Signed in · device pairing unavailable; playback remains local."
+                    }
                 }
             } catch (error: CloudClientException) {
                 mainHandler.post {
@@ -1834,6 +1853,10 @@ class MainActivity : Activity() {
         }
         val profileId = activeHouseholdProfileId()
         val deviceId = currentHouseholdDeviceId()
+        if (!householdDirectory.canSync(deviceId)) {
+            cloudStatus.text = "Cloud sync disabled · this local device is revoked."
+            return
+        }
         val localSnapshot = currentUserStateSyncSnapshot()
         cloudSyncButton.isEnabled = false
         cloudStatus.text = "Syncing profile metadata… playback remains local."
