@@ -617,6 +617,18 @@
           status.textContent = 'Roadmap status is available from the local companion.';
         }
       };
+      const loadCapabilities = async () => {
+        const status = $('roadmapStatus');
+        try {
+          const response = await fetch('/api/capabilities', { cache: 'no-store' });
+          if (!response.ok) throw new Error('capabilities_unavailable');
+          const manifest = await response.json();
+          const localCount = Array.isArray(manifest.platforms)
+            ? manifest.platforms.filter(platform => platform.delivery === 'local' || platform.delivery === 'reference').length
+            : 0;
+          status.insertAdjacentHTML('beforeend', `<span>${escapeHtml(`${localCount} native client foundations`)}</span>`);
+        } catch (_) {}
+      };
       const currentSmartRules = () => ({
         search: $('search').value,
         group: $('group').value,
@@ -1336,6 +1348,7 @@
       recordVersion('Initial');
       render();
       loadRoadmap();
+      loadCapabilities();
       window.SundayRoomStudio = { parseM3u, parseXtream, parseXmltv, stableId, safeHost, languageOf, hasEnglishSubtitles, snapshot, snapshotKey, catalogPayload, mergeCatalog, apiPath, fetchRemoteText };
     })();
   </script>

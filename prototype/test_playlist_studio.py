@@ -15,6 +15,12 @@ class PlaylistStudioTests(unittest.TestCase):
         for control in ("versionSelect", "undo", "redo", "restoreVersion", "versionStatus"):
             self.assertIn(f'id="{control}"', self.html)
 
+    def test_roadmap_status_discovers_redacted_client_foundations(self):
+        self.assertIn("const loadCapabilities = async () =>", self.html)
+        self.assertIn("fetch('/api/capabilities', { cache: 'no-store' })", self.html)
+        self.assertIn("native client foundations", self.html)
+        self.assertIn("platform.delivery === 'local' || platform.delivery === 'reference'", self.html)
+
     def test_mutations_record_reversible_versions(self):
         self.assertIn("const history = { entries: [], cursor: -1, restoring: false };", self.html)
         self.assertIn("const recordVersion = label =>", self.html)
