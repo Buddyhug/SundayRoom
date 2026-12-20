@@ -44,6 +44,10 @@ internet.
 - Android can use `CloudClient` and `CloudSessionSyncTransport` with the existing
   offline queue; the token is runtime-only and can be cleared on logout, revoke,
   or account deletion.
+- The Shield Settings screen now offers optional runtime-only sign-in, a
+  household-scoped metadata check, and explicit logout/session clearing. It
+  never saves the endpoint, password, bearer token, or playback data, and cloud
+  failure leaves local playback available.
 - The cloud reference exposes household-scoped catalog metadata at
   `/api/v1/catalog` with optimistic revision checks, bounded history, and restore.
   It stores stable channel IDs and custom metadata only; source refresh and

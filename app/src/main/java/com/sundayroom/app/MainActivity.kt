@@ -157,6 +157,9 @@ import com.sundayroom.app.data.XtreamCredentials
 import com.sundayroom.app.data.XtreamLibrary
 import com.sundayroom.app.data.XtreamParser
 import com.sundayroom.app.data.XtreamServerAddress
+import com.sundayroom.app.data.CloudClient
+import com.sundayroom.app.data.CloudClientException
+import com.sundayroom.app.data.CloudSession
 import com.sundayroom.app.data.ProviderSourceKind
 import com.sundayroom.app.data.SourceFailoverAction
 import com.sundayroom.app.data.SourceFailoverCandidate
@@ -284,6 +287,8 @@ class MainActivity : Activity() {
     private var subtitleSearchLoading = false
     private var companionEndpoint: CompanionEndpoint? = null
     private var companionDeviceGrant: CompanionDeviceGrant? = null
+    private var cloudClient: CloudClient? = null
+    private var cloudSession: CloudSession? = null
     private var bufferProfile = PlaybackBufferProfile.BALANCED
     private var fantasyDataSource: FantasyDataSource = FixtureFantasyDataSource()
     private var fantasySourceLabel = "Sample fixtures"
@@ -343,6 +348,13 @@ class MainActivity : Activity() {
     private lateinit var bufferProfileButton: Button
     private lateinit var companionUrlInput: EditText
     private lateinit var companionStatus: TextView
+    private lateinit var cloudEndpointInput: EditText
+    private lateinit var cloudEmailInput: EditText
+    private lateinit var cloudPasswordInput: EditText
+    private lateinit var cloudLoginButton: Button
+    private lateinit var cloudCatalogButton: Button
+    private lateinit var cloudLogoutButton: Button
+    private lateinit var cloudStatus: TextView
     private lateinit var xtreamServerInput: EditText
     private lateinit var xtreamUsernameInput: EditText
     private lateinit var xtreamPasswordInput: EditText
@@ -1454,6 +1466,32 @@ class MainActivity : Activity() {
         renderHouseholdPanel()
         column.addView(space(16))
 
+        val cloudPanel = panel()
+        cloudPanel.addView(label("OPTIONAL SUNDAYROOM CLOUD", 11f, mutedColor, true))
+        cloudPanel.addView(label("Sync metadata without touching playback", 22f, textColor, true))
+        cloudPanel.addView(label("Cloud is optional and runtime-only on this Shield. The account endpoint, password, bearer token, and provider playback URLs are never saved here.", 14f, mutedColor, false))
+        cloudEndpointInput = inputField("https://cloud.example.test:3010")
+        cloudEmailInput = inputField("Account email")
+        cloudPasswordInput = inputField("Account password", secret = true)
+        cloudPanel.addView(cloudEndpointInput, LinearLayout.LayoutParams(-1, dp(56)))
+        cloudPanel.addView(space(8))
+        cloudPanel.addView(cloudEmailInput, LinearLayout.LayoutParams(-1, dp(56)))
+        cloudPanel.addView(space(8))
+        cloudPanel.addView(cloudPasswordInput, LinearLayout.LayoutParams(-1, dp(56)))
+        cloudPanel.addView(space(10))
+        cloudLoginButton = button("Sign in to SundayRoom Cloud") { signInToCloud() }
+        cloudPanel.addView(cloudLoginButton, LinearLayout.LayoutParams(-1, dp(54)))
+        cloudPanel.addView(space(6))
+        cloudCatalogButton = button("Check cloud metadata") { checkCloudMetadata() }.apply { isEnabled = false }
+        cloudPanel.addView(cloudCatalogButton, LinearLayout.LayoutParams(-1, dp(54)))
+        cloudPanel.addView(space(6))
+        cloudLogoutButton = button("Sign out and clear session") { signOutOfCloud() }.apply { isEnabled = false }
+        cloudPanel.addView(cloudLogoutButton, LinearLayout.LayoutParams(-1, dp(54)))
+        cloudStatus = label("Not connected · local playback remains available", 13f, mutedColor, false)
+        cloudPanel.addView(cloudStatus)
+        column.addView(cloudPanel)
+        column.addView(space(16))
+
         val inputPanel = panel()
         inputPanel.addView(label("LIVE INPUTS", 11f, mutedColor, true))
         inputPanel.addView(label("Playlist and XMLTV", 22f, textColor, true))
@@ -1652,6 +1690,100 @@ class MainActivity : Activity() {
         samplePanel.addView(button("Reload sample fixtures") { reloadSampleFixtures() }, LinearLayout.LayoutParams(-1, dp(54)))
         column.addView(samplePanel)
         return scroll
+    }
+
+    private fun signInToCloud() {
+        val endpointText = cloudEndpointInput.text.toString().trim()
+        val email = cloudEmailInput.text.toString().trim()
+        val password = cloudPasswordInput.text.toString().toCharArray()
+        if (endpointText.isBlank() || email.isBlank() || password.isEmpty()) {
+            password.fill('\u0000')
+            cloudStatus.text = "Enter a cloud endpoint, email, and password."
+            return
+        }
+        val client = runCatching { CloudClient(URL(endpointText)) }.getOrElse {
+            password.fill('\u0000')
+            cloudStatus.text = "Cloud endpoint must be a credential-free HTTP or HTTPS URL."
+            return
+        }
+        cloudLoginButton.isEnabled = false
+        cloudStatus.text = "Signing in… local playback remains available."
+        executeNetwork {
+            try {
+                val session = client.login(email, password)
+                mainHandler.post {
+                    if (activityDestroyed) {
+                        session.clear()
+                        return@post
+                    }
+                    cloudClient = client
+                    cloudSession = session
+                    cloudPasswordInput.setText("")
+                    cloudLoginButton.isEnabled = true
+                    cloudCatalogButton.isEnabled = true
+                    cloudLogoutButton.isEnabled = true
+                    cloudStatus.text = "Signed in · household ${session.householdId} · playback remains local."
+                }
+            } catch (error: CloudClientException) {
+                mainHandler.post {
+                    if (activityDestroyed) return@post
+                    cloudLoginButton.isEnabled = true
+                    cloudStatus.text = if (error.code == null) {
+                        "Cloud sign-in unavailable; local playback remains available."
+                    } else {
+                        "Cloud sign-in failed · ${error.code}."
+                    }
+                }
+            } finally {
+                password.fill('\u0000')
+            }
+        }
+    }
+
+    private fun checkCloudMetadata() {
+        val client = cloudClient
+        val session = cloudSession
+        if (client == null || session == null) {
+            cloudStatus.text = "Sign in to Cloud first."
+            return
+        }
+        cloudCatalogButton.isEnabled = false
+        cloudStatus.text = "Checking cloud metadata… playback remains local."
+        executeNetwork {
+            try {
+                val catalog = client.catalog(session)
+                mainHandler.post {
+                    if (activityDestroyed) return@post
+                    cloudCatalogButton.isEnabled = true
+                    cloudStatus.text = "Cloud metadata v${catalog.revision} · ${catalog.channels.size} channels · playback remained local."
+                }
+            } catch (error: CloudClientException) {
+                mainHandler.post {
+                    if (activityDestroyed) return@post
+                    cloudCatalogButton.isEnabled = true
+                    cloudStatus.text = if (error.code == null) {
+                        "Cloud metadata unavailable · local playback remains available."
+                    } else {
+                        "Cloud metadata unavailable · ${error.code}."
+                    }
+                }
+            }
+        }
+    }
+
+    private fun signOutOfCloud() {
+        val client = cloudClient
+        val session = cloudSession
+        cloudClient = null
+        cloudSession = null
+        cloudPasswordInput.setText("")
+        cloudCatalogButton.isEnabled = false
+        cloudLogoutButton.isEnabled = false
+        cloudLoginButton.isEnabled = true
+        cloudStatus.text = "Signed out · cloud credentials and token cleared; playback remains local."
+        if (client != null && session != null) {
+            executeNetwork { runCatching { client.logout(session) } }
+        }
     }
 
     private fun showRecordingPlanner() {
@@ -5610,6 +5742,9 @@ class MainActivity : Activity() {
         companionRequestGate.begin()
         companionDeviceGrant?.clear()
         companionDeviceGrant = null
+        cloudSession?.clear()
+        cloudSession = null
+        cloudClient = null
         mediaDetailsDialog?.dismiss()
         mediaDetailsDialog = null
         clearTmdbSession(updateControls = false)
