@@ -53,25 +53,23 @@ struct ShowGuideIntent: AppIntent {
 
 struct SundayRoomShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
-        [
             AppShortcut(
                 intent: OpenGameDayIntent(),
                 phrases: ["Open Game Day in \(.applicationName)"],
                 shortTitle: "Open Game Day",
                 systemImageName: "sportscourt"
-            ),
+            )
             AppShortcut(
                 intent: PausePlaybackIntent(),
                 phrases: ["Pause \(.applicationName)"],
                 shortTitle: "Pause Playback",
                 systemImageName: "pause.fill"
-            ),
+            )
             AppShortcut(
                 intent: ShowGuideIntent(),
                 phrases: ["Show the guide in \(.applicationName)"],
                 shortTitle: "Show Guide",
                 systemImageName: "list.bullet.rectangle"
-            ),
-        ]
+            )
     }
 }
