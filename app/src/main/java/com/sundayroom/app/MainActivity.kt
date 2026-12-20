@@ -80,6 +80,8 @@ import com.sundayroom.app.data.catalogSubtitleWithMetadata
 import com.sundayroom.app.data.HttpTvmazeApiTransport
 import com.sundayroom.app.data.M3uParser
 import com.sundayroom.app.data.ChannelFilter
+import com.sundayroom.app.data.ChannelCustomization
+import com.sundayroom.app.data.ChannelCustomizationCodec
 import com.sundayroom.app.data.ChannelOrdering
 import com.sundayroom.app.data.CompanionClient
 import com.sundayroom.app.data.CompanionDeviceGrant
@@ -252,6 +254,7 @@ class MainActivity : Activity() {
     private var currentChannel: PlaylistChannel? = null
     private var favoriteUrls = emptySet<String>()
     private var favoriteContentIds = emptySet<StableContentId>()
+    private var channelCustomizations = emptyMap<StableContentId, ChannelCustomization>()
     private var mediaWatchStates = emptyMap<String, MediaWatchState>()
     private var lastPlaybackError: String? = null
     private var xtreamSessionActive = false
@@ -656,6 +659,9 @@ class MainActivity : Activity() {
             .filter { it.isNotBlank() && !it.contains("://") }
             .mapNotNull { runCatching { StableContentId(it) }.getOrNull() }
             .toSet()
+        channelCustomizations = ChannelCustomizationCodec.decode(
+            readLocalPreference(LOCAL_CHANNEL_CUSTOMIZATIONS, KEY_CHANNEL_CUSTOMIZATIONS).orEmpty()
+        )
         val playlistSelection = LocalStateRecovery.firstValid(
             listOfNotNull(
                 runCatching { localPlaylistRepository.get(LOCAL_PLAYLIST_CACHE_ID) }.getOrNull()
@@ -1946,6 +1952,7 @@ class MainActivity : Activity() {
                         previous.copy(
                             favorites = local.favorites,
                             watchStates = local.watchStates,
+                            channelCustomizations = local.channelCustomizations,
                             playlistRules = local.playlistRules
                         )
                     }
@@ -1981,6 +1988,7 @@ class MainActivity : Activity() {
         return UserStateSyncSnapshot(
             favorites = stableFavorites,
             watchStates = watchStates,
+            channelCustomizations = channelCustomizations,
             playlistRules = playlistRules
         )
     }
@@ -1994,6 +2002,8 @@ class MainActivity : Activity() {
         saveLocalPreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS, favoriteContentIds.joinToString("\n") { it.value })
         saveLocalPreference(LOCAL_FAVORITE_URLS_ID, KEY_FAVORITE_URLS, favoriteUrls.joinToString("\n"))
         mediaWatchStates = snapshot.watchStates.mapKeys { it.key.value }
+        channelCustomizations = snapshot.channelCustomizations
+        saveChannelCustomizations()
         playlistRules = snapshot.playlistRules
         excludeAdultChannels = playlistRules.excludeAdult
         savePlaylistRules()
@@ -4559,15 +4569,16 @@ class MainActivity : Activity() {
             channelList.addView(label("No playlist channels yet. Import an M3U source in Settings.", 14f, mutedColor, false))
             return
         }
+        val customizedPlaylist = customizedChannels(playlistChannels)
         val availableGroups = ChannelFilter.groups(
-            ChannelFilter.filterByRules(playlistChannels, "", ChannelFilter.ALL_GROUP, playlistRules)
+            ChannelFilter.filterByRules(customizedPlaylist, "", ChannelFilter.ALL_GROUP, playlistRules)
         )
         if (selectedChannelGroup !in availableGroups) {
             selectedChannelGroup = ChannelFilter.ALL_GROUP
             if (::channelGroupButton.isInitialized) channelGroupButton.text = selectedChannelGroup
         }
         val filteredChannels = ChannelFilter.filterByRules(
-            playlistChannels,
+            customizedPlaylist,
             if (::channelSearchInput.isInitialized) channelSearchInput.text?.toString().orEmpty() else "",
             selectedChannelGroup,
             playlistRules
@@ -4594,6 +4605,8 @@ class MainActivity : Activity() {
             if (channel.url == focusUrl) focusTarget = playButton
             row.addView(playButton, LinearLayout.LayoutParams(0, dp(54), 1f))
             row.addView(space(6))
+            row.addView(button("Edit") { showChannelCustomizationDialog(channel) }, LinearLayout.LayoutParams(dp(84), dp(54)))
+            row.addView(space(6))
             val favoriteButton = button(if (channel.url in favoriteUrls) "★" else "☆") {
                 toggleFavorite(channel)
             }.apply {
@@ -4612,8 +4625,9 @@ class MainActivity : Activity() {
     }
 
     private fun showGroupPicker() {
+        val customizedPlaylist = customizedChannels(playlistChannels)
         val groups = ChannelFilter.groups(
-            ChannelFilter.filterByRules(playlistChannels, "", ChannelFilter.ALL_GROUP, playlistRules)
+            ChannelFilter.filterByRules(customizedPlaylist, "", ChannelFilter.ALL_GROUP, playlistRules)
         )
         val checkedGroup = groups.indexOf(selectedChannelGroup).coerceAtLeast(0)
         AlertDialog.Builder(this)
@@ -4772,8 +4786,81 @@ class MainActivity : Activity() {
     }
 
     private fun channelsForUi(): List<PlaylistChannel> {
-        val safeChannels = ChannelFilter.filterByRules(playlistChannels, "", ChannelFilter.ALL_GROUP, playlistRules)
+        val safeChannels = ChannelFilter.filterByRules(
+            customizedChannels(playlistChannels),
+            "",
+            ChannelFilter.ALL_GROUP,
+            playlistRules
+        )
         return ChannelOrdering.prioritize(safeChannels, favoriteUrls, MAX_RENDERED_CHANNELS)
+    }
+
+    private fun customizedChannels(channels: List<PlaylistChannel>): List<PlaylistChannel> = channels.mapNotNull { channel ->
+        val customization = stableChannelId(channel)?.let(channelCustomizations::get) ?: return@mapNotNull channel
+        if (customization.hidden) return@mapNotNull null
+        channel.copy(
+            name = customization.customName?.trim().takeUnless { it.isNullOrBlank() } ?: channel.name,
+            group = customization.customGroup?.trim().takeUnless { it.isNullOrBlank() } ?: channel.group,
+            logoUrl = customization.customLogoUrl?.trim().takeUnless { it.isNullOrBlank() } ?: channel.logoUrl
+        )
+    }
+
+    private fun saveChannelCustomizations() {
+        saveLocalPreference(
+            LOCAL_CHANNEL_CUSTOMIZATIONS,
+            KEY_CHANNEL_CUSTOMIZATIONS,
+            ChannelCustomizationCodec.encode(channelCustomizations)
+        )
+    }
+
+    private fun showChannelCustomizationDialog(channel: PlaylistChannel) {
+        val contentId = stableChannelId(channel) ?: run {
+            toast("This channel has no stable ID to customize")
+            return
+        }
+        val existing = channelCustomizations[contentId]
+        val nameInput = inputField("Custom channel name").apply { setText(existing?.customName.orEmpty()) }
+        val groupInput = inputField("Custom group").apply { setText(existing?.customGroup.orEmpty()) }
+        val hiddenCheck = CheckBox(this).apply {
+            text = "Hide this channel from playlist and guide"
+            setTextColor(textColor())
+            isChecked = existing?.hidden == true
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(label("Only the stable channel ID and overlay are saved. The provider URL remains outside the customization record.", 14f, mutedColor, false))
+            addView(nameInput, LinearLayout.LayoutParams(-1, dp(56)))
+            addView(space(8))
+            addView(groupInput, LinearLayout.LayoutParams(-1, dp(56)))
+            addView(hiddenCheck, LinearLayout.LayoutParams(-1, dp(52)))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Customize ${channel.name}")
+            .setView(body)
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Clear") { _, _ ->
+                channelCustomizations = channelCustomizations - contentId
+                saveChannelCustomizations()
+                renderChannelList(focusUrl = channel.url)
+                renderGuideRows()
+                toast("Channel customization cleared")
+            }
+            .setPositiveButton("Save") { _, _ ->
+                channelCustomizations = channelCustomizations + (contentId to ChannelCustomization(
+                    contentId = contentId,
+                    customName = nameInput.text?.toString()?.trim()?.takeUnless { it.isNullOrBlank() },
+                    customGroup = groupInput.text?.toString()?.trim()?.takeUnless { it.isNullOrBlank() },
+                    hidden = hiddenCheck.isChecked,
+                    favorite = existing?.favorite == true,
+                    updatedAtMs = System.currentTimeMillis()
+                ))
+                saveChannelCustomizations()
+                renderChannelList(focusUrl = channel.url)
+                renderGuideRows()
+                toast("Channel customization saved locally")
+            }
+            .show()
     }
 
     private fun playlistRulesLabel(): String = buildString {
@@ -6120,10 +6207,12 @@ class MainActivity : Activity() {
         private const val LOCAL_RESIZE_MODE = "resize_mode"
         private const val LOCAL_EXCLUDE_ADULT = "exclude_adult_channels"
         private const val LOCAL_PLAYLIST_RULES = "playlist_rules"
+        private const val LOCAL_CHANNEL_CUSTOMIZATIONS = "channel_customizations"
         private const val KEY_THEME = "doo_doo_theme"
         private const val KEY_RESIZE_MODE = "resize_mode"
         private const val KEY_EXCLUDE_ADULT = "exclude_adult_channels"
         private const val KEY_PLAYLIST_RULES = "playlist_rules"
+        private const val KEY_CHANNEL_CUSTOMIZATIONS = "channel_customizations"
         private const val KEY_MEDIA_WATCH_STATE = "media_watch_state"
         private const val LOCAL_WATCH_STATE_ID = "media"
         private const val KEY_GUIDE_MATCHES = "guide_matches"
