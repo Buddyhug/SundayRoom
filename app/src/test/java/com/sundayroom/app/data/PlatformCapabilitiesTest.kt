@@ -24,19 +24,21 @@ class PlatformCapabilitiesTest {
     }
 
     @Test
-    fun unsupportedTargetsRemainExplicitlyUnimplemented() {
+    fun webCompanionRemainsExplicitlyUnimplementedForPlayback() {
         assertFalse(
             PlatformCapabilityMatrix.supports(
                 SundayRoomPlatform.WEB_COMPANION,
                 SundayRoomCapability.PERSONAL_CHANNEL_SCHEDULE
             )
         )
-        assertFalse(
-            PlatformCapabilityMatrix.supports(
-                SundayRoomPlatform.ANDROID_MOBILE,
-                SundayRoomCapability.LIVE_PLAYBACK
-            )
-        )
+    }
+
+    @Test
+    fun androidMobileAdvertisesItsLocalPlaybackFoundation() {
+        assertTrue(PlatformCapabilityMatrix.supports(SundayRoomPlatform.ANDROID_MOBILE, SundayRoomCapability.LIVE_PLAYBACK))
+        assertTrue(PlatformCapabilityMatrix.supports(SundayRoomPlatform.ANDROID_MOBILE, SundayRoomCapability.XMLTV_GUIDE))
+        assertTrue(PlatformCapabilityMatrix.supports(SundayRoomPlatform.ANDROID_MOBILE, SundayRoomCapability.FANTASY_SAMPLE_DATA))
+        assertFalse(PlatformCapabilityMatrix.supports(SundayRoomPlatform.ANDROID_MOBILE, SundayRoomCapability.XTREAM_LOGIN))
     }
 
     @Test
