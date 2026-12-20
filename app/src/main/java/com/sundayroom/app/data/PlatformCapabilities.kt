@@ -34,13 +34,19 @@ object PlatformCapabilityMatrix {
         SundayRoomCapability.FANTASY_SAMPLE_DATA
     )
 
+    private val currentApplePlaybackCapabilities = setOf(
+        SundayRoomCapability.LIVE_PLAYBACK,
+        SundayRoomCapability.XMLTV_GUIDE,
+        SundayRoomCapability.FANTASY_SAMPLE_DATA
+    )
+
     fun supports(platform: SundayRoomPlatform, capability: SundayRoomCapability): Boolean =
         when (platform) {
             SundayRoomPlatform.NVIDIA_SHIELD,
             SundayRoomPlatform.ANDROID_TV -> capability in currentShieldCapabilities
             SundayRoomPlatform.APPLE_TV,
+            SundayRoomPlatform.APPLE_MOBILE -> capability in currentApplePlaybackCapabilities
             SundayRoomPlatform.ANDROID_MOBILE,
-            SundayRoomPlatform.APPLE_MOBILE,
             SundayRoomPlatform.WEB_COMPANION -> false
         }
 

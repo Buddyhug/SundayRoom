@@ -27,21 +27,25 @@ class PlatformCapabilitiesTest {
     fun unsupportedTargetsRemainExplicitlyUnimplemented() {
         assertFalse(
             PlatformCapabilityMatrix.supports(
-                SundayRoomPlatform.APPLE_TV,
-                SundayRoomCapability.LIVE_PLAYBACK
-            )
-        )
-        assertFalse(
-            PlatformCapabilityMatrix.supports(
                 SundayRoomPlatform.WEB_COMPANION,
                 SundayRoomCapability.PERSONAL_CHANNEL_SCHEDULE
             )
         )
         assertFalse(
             PlatformCapabilityMatrix.supports(
-                SundayRoomPlatform.APPLE_MOBILE,
+                SundayRoomPlatform.ANDROID_MOBILE,
                 SundayRoomCapability.LIVE_PLAYBACK
             )
         )
+    }
+
+    @Test
+    fun appleClientsAdvertiseTheirLocalPlaybackFoundation() {
+        for (platform in listOf(SundayRoomPlatform.APPLE_TV, SundayRoomPlatform.APPLE_MOBILE)) {
+            assertTrue(PlatformCapabilityMatrix.supports(platform, SundayRoomCapability.LIVE_PLAYBACK))
+            assertTrue(PlatformCapabilityMatrix.supports(platform, SundayRoomCapability.XMLTV_GUIDE))
+            assertTrue(PlatformCapabilityMatrix.supports(platform, SundayRoomCapability.FANTASY_SAMPLE_DATA))
+            assertFalse(PlatformCapabilityMatrix.supports(platform, SundayRoomCapability.XTREAM_LOGIN))
+        }
     }
 }
