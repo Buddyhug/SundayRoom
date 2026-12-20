@@ -31,6 +31,19 @@ class WebWatchlistContractTests(unittest.TestCase):
         self.assertIn("saveProfileValue('channels',custom)", HTML)
         self.assertIn("const loadProfileValue=(key,fallback)=>", HTML)
 
+    def test_optional_cloud_sync_uses_watchlist_entities_only(self):
+        self.assertIn("const webCloud={baseUrl:'',token:'',householdId:'',cursor:0", HTML)
+        self.assertIn("entityType:'WATCHLIST'", HTML)
+        self.assertIn("/api/v1/sync/pull", HTML)
+        self.assertIn("/api/v1/sync/push", HTML)
+        self.assertIn("Syncs only this profile stable My List IDs.", HTML)
+        self.assertIn("$('webCloudPassword').value=''", HTML)
+        self.assertNotIn("save('webCloud", HTML)
+
+    def test_cloud_endpoint_rejects_embedded_credentials_and_query(self):
+        self.assertIn("parsed.username||parsed.password||parsed.search||parsed.hash", HTML)
+        self.assertIn("normalizeWebCloudEndpoint", HTML)
+
     def test_my_list_renders_stable_id_matches(self):
         self.assertIn("watchlist.forEach(id=>{const t=catalog.find(v=>v.id===id)", HTML)
         self.assertIn("My List is saved per profile.", HTML)
