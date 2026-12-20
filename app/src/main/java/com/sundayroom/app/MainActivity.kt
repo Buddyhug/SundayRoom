@@ -4774,6 +4774,8 @@ class MainActivity : Activity() {
                     guideMappings = if (guideId == null) guideMappings - channel.url else guideMappings + (channel.url to guideId)
                     saveLocalPreference(LOCAL_GUIDE_MATCHES_ID, KEY_GUIDE_MATCHES, GuideMatchCodec.encode(guideMappings))
                 } else {
+                    guideMappings = guideMappings - channel.url
+                    saveLocalPreference(LOCAL_GUIDE_MATCHES_ID, KEY_GUIDE_MATCHES, GuideMatchCodec.encode(guideMappings))
                     val existing = channelCustomizations[contentId]
                     channelCustomizations = channelCustomizations + (contentId to ChannelCustomization(
                         contentId = contentId,
