@@ -19,6 +19,8 @@ GUIDE_TRANSITION_TIMEOUT = 45.0
 LAUNCH_TIMEOUT = 60.0
 UI_DUMP_ATTEMPTS = 10
 UI_DUMP_RETRY_DELAY = 0.5
+UI_DUMP_TIMEOUT = 8
+LAUNCH_SETTLE_DELAY = 2.0
 
 
 class JourneyError(RuntimeError):
@@ -44,9 +46,13 @@ def _nodes(adb: str) -> list[dict[str, str]]:
     dump = None
     for _ in range(UI_DUMP_ATTEMPTS):
         _run(adb, ["shell", "rm", "-f", REMOTE_XML], timeout=10)
-        dump = _run(adb, ["shell", "uiautomator", "dump", REMOTE_XML])
-        candidate = _run(adb, ["shell", "cat", REMOTE_XML])
-        if candidate.returncode == 0 and candidate.stdout.strip():
+        dump = _run(
+            adb,
+            ["shell", "uiautomator", "dump", "--compressed", REMOTE_XML],
+            timeout=UI_DUMP_TIMEOUT,
+        )
+        candidate = _run(adb, ["shell", "cat", REMOTE_XML], timeout=UI_DUMP_TIMEOUT)
+        if dump.returncode == 0 and candidate.returncode == 0 and candidate.stdout.strip().startswith("<?xml"):
             read = candidate
             break
         time.sleep(UI_DUMP_RETRY_DELAY)
@@ -113,11 +119,19 @@ def _player_focus(nodes: list[dict[str, str]]) -> bool:
 
 def _wait_for(adb: str, predicate, timeout: float = 45.0) -> list[dict[str, str]]:
     deadline = time.monotonic() + timeout
+    last_dump_error = None
     while time.monotonic() < deadline:
-        nodes = _nodes(adb)
+        try:
+            nodes = _nodes(adb)
+        except JourneyError as error:
+            last_dump_error = error
+            time.sleep(UI_DUMP_RETRY_DELAY)
+            continue
         if predicate(nodes):
             return nodes
         time.sleep(0.4)
+    if last_dump_error is not None:
+        raise JourneyError("ui_timeout") from last_dump_error
     raise JourneyError("ui_timeout")
 
 
@@ -138,6 +152,7 @@ def _launch(adb: str) -> list[dict[str, str]]:
     launched = _run(adb, ["shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity"], timeout=15)
     if launched.returncode != 0:
         raise JourneyError("app_launch_failed")
+    time.sleep(LAUNCH_SETTLE_DELAY)
     return _wait_for(
         adb,
         lambda nodes: _has(nodes, "Game Day")

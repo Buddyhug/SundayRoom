@@ -1,8 +1,9 @@
 import json
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
-from ShieldJourney import _guide_action_focused, _has_resource, _is_guide_cell, _player_focus
+from ShieldJourney import JourneyError, _guide_action_focused, _has_resource, _is_guide_cell, _player_focus, _wait_for
 from ShieldDiagnostics import _summary
 
 
@@ -57,6 +58,15 @@ class ShieldJourneyTests(unittest.TestCase):
                 }]
             )
         )
+
+    def test_wait_for_retries_transient_ui_dump_failure(self):
+        nodes = [{"text": "Game Day", "resource_id": "", "focused": "true", "clickable": "false"}]
+        with patch(
+            "ShieldJourney._nodes",
+            side_effect=[JourneyError("ui_dump_failed"), nodes],
+        ), patch("ShieldJourney.time.sleep"):
+            result = _wait_for("adb", lambda current: current == nodes, timeout=1)
+        self.assertEqual(result, nodes)
 
     def test_reports_are_json_safe_and_redacted(self):
         report = {"ok": True, "redacted": True}
