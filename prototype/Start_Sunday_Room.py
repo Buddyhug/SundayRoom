@@ -101,6 +101,7 @@ def roadmap_snapshot():
 def capabilities_snapshot():
     """Return the local client foundation without provider or playback data."""
     foundation = ['live_playback', 'xmltv_guide', 'fantasy_sample_data']
+    apple_foundation = foundation + ['voice_controls']
     return {
         'apiVersion': CAPABILITY_API_VERSION,
         'platforms': [
@@ -140,13 +141,13 @@ def capabilities_snapshot():
                 'id': 'APPLE_TV',
                 'surface': 'native_tvos',
                 'delivery': 'local',
-                'capabilities': foundation,
+                'capabilities': apple_foundation,
             },
             {
                 'id': 'APPLE_MOBILE',
                 'surface': 'native_ios_ipados',
                 'delivery': 'local',
-                'capabilities': foundation,
+                'capabilities': apple_foundation,
             },
             {
                 'id': 'WEB_COMPANION',

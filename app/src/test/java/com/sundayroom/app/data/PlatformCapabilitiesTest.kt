@@ -47,6 +47,7 @@ class PlatformCapabilitiesTest {
             assertTrue(PlatformCapabilityMatrix.supports(platform, SundayRoomCapability.LIVE_PLAYBACK))
             assertTrue(PlatformCapabilityMatrix.supports(platform, SundayRoomCapability.XMLTV_GUIDE))
             assertTrue(PlatformCapabilityMatrix.supports(platform, SundayRoomCapability.FANTASY_SAMPLE_DATA))
+            assertTrue(PlatformCapabilityMatrix.supports(platform, SundayRoomCapability.VOICE_CONTROLS))
             assertFalse(PlatformCapabilityMatrix.supports(platform, SundayRoomCapability.XTREAM_LOGIN))
         }
     }

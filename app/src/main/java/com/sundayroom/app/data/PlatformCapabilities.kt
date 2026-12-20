@@ -18,7 +18,8 @@ enum class SundayRoomCapability {
     WATCH_ROOM_TIMELINE,
     PERSONAL_CHANNEL_SCHEDULE,
     DVR_PLANNING,
-    FANTASY_SAMPLE_DATA
+    FANTASY_SAMPLE_DATA,
+    VOICE_CONTROLS
 }
 
 object PlatformCapabilityMatrix {
@@ -37,7 +38,8 @@ object PlatformCapabilityMatrix {
     private val currentApplePlaybackCapabilities = setOf(
         SundayRoomCapability.LIVE_PLAYBACK,
         SundayRoomCapability.XMLTV_GUIDE,
-        SundayRoomCapability.FANTASY_SAMPLE_DATA
+        SundayRoomCapability.FANTASY_SAMPLE_DATA,
+        SundayRoomCapability.VOICE_CONTROLS
     )
 
     private val currentAndroidMobileCapabilities = setOf(
