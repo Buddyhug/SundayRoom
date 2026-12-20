@@ -324,6 +324,7 @@ class MainActivity : Activity() {
     private lateinit var mediaPlayerSlot: FrameLayout
     private lateinit var mediaPlayerTitle: TextView
     private lateinit var mediaPlayerStatus: TextView
+    private lateinit var mediaPlayerMenuButton: Button
     private lateinit var mediaPlayerRetryButton: Button
     private lateinit var broadcastFocus: BroadcastFocusFrame
     private lateinit var watchNextList: LinearLayout
@@ -2621,7 +2622,8 @@ class MainActivity : Activity() {
         mediaPlayerStatus = label("Connecting to provider media…", 13f, mutedColor, false)
         copy.addView(mediaPlayerStatus)
         heading.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
-        heading.addView(button("Playback menu") { showPlaybackOptions() }, LinearLayout.LayoutParams(-2, dp(52)))
+        mediaPlayerMenuButton = button("Playback menu") { showPlaybackOptions() }
+        heading.addView(mediaPlayerMenuButton, LinearLayout.LayoutParams(-2, dp(52)))
         heading.addView(space(10))
         heading.addView(button("Back to library") { showScreen(mediaPlayerReturnScreen) }, LinearLayout.LayoutParams(-2, dp(52)))
         frame.addView(heading)
@@ -2823,7 +2825,9 @@ class MainActivity : Activity() {
             }
             Screen.MEDIA_PLAYER -> {
                 attachPlayer(mediaPlayerSlot, expanded = true)
-                mediaPlayerScreen.post { mediaPlayerScreen.requestFocus() }
+                mediaPlayerScreen.post {
+                    if (::mediaPlayerMenuButton.isInitialized) mediaPlayerMenuButton.requestFocus()
+                }
             }
         }
     }

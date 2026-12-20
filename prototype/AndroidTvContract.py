@@ -18,6 +18,7 @@ def _check(name: str, ok: bool) -> dict:
 def source_checks(root: Path = ROOT) -> list[dict]:
     gradle = (root / "app" / "build.gradle.kts").read_text(encoding="utf-8")
     manifest = (root / "app" / "src" / "androidTv" / "AndroidManifest.xml").read_text(encoding="utf-8")
+    activity = (root / "app" / "src" / "main" / "java" / "com" / "sundayroom" / "app" / "MainActivity.kt").read_text(encoding="utf-8")
     return [
         _check("android_tv_build_type", 'create("androidTv")' in gradle),
         _check("android_tv_package_suffix", 'applicationIdSuffix = ".tv"' in gradle),
@@ -29,6 +30,14 @@ def source_checks(root: Path = ROOT) -> list[dict]:
         _check(
             "android_tv_touchscreen_optional",
             'android:name="android.hardware.touchscreen" android:required="false"' in manifest,
+        ),
+        _check(
+            "android_tv_media_menu_focus",
+            'mediaPlayerMenuButton = button("Playback menu")' in activity and "mediaPlayerMenuButton.requestFocus()" in activity,
+        ),
+        _check(
+            "android_tv_media_menu_remote_key",
+            "KeyEvent.KEYCODE_MENU" in activity and "showPlaybackOptions()" in activity,
         ),
     ]
 
