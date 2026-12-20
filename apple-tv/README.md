@@ -4,7 +4,7 @@ This is the first independent tvOS client slice. It opens on a clearly labeled s
 
 M3U import accepts up to 1 MB of UTF-8 text and 200 HTTPS channels per import. It does not follow redirects. An import appends channels without changing the selected or playing channel. XMLTV import accepts up to 5 MB and 10,000 programmes, matches programme channel IDs to `tvg-id`, and updates NOW/NEXT labels without changing playback. The app does not retain either source URL after a successful import.
 
-Remote focus and guide browsing leave the playing stream alone. Selecting a channel with an assigned stream tunes it explicitly. An unassigned channel leaves the previous stream playing and prompts for a URL. The same AVPlayer stays in use when expanding video and returning to the Game Day card. Stop releases its current item.
+Remote focus and guide browsing leave the playing stream alone. Selecting a channel with an assigned stream tunes it explicitly. An unassigned channel leaves the previous stream playing and prompts for a URL. The same AVPlayer stays in use when expanding video and returning to the Game Day card; the expanded view keeps both labeled sample fantasy teams in a sidebar and Exit returns focus to the selected guide row. Stop releases its current item.
 
 The native tvOS target is described in `project.yml` for XcodeGen. On a Mac with full Xcode, the tvOS platform, and XcodeGen installed, run:
 

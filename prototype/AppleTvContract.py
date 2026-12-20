@@ -21,6 +21,8 @@ def source_checks(root: Path = ROOT) -> list[dict]:
         _check("apple_tv_avplayer", "let player = AVPlayer()" in game_day),
         _check("apple_tv_single_player_owner", game_day.count("@StateObject private var playback = GameDayPlayer()") == 1),
         _check("apple_tv_expanded_surface", ".fullScreenCover(isPresented: $showingPlayer" in game_day),
+        _check("apple_tv_expanded_matchup_sidebar", "private var expandedMatchupSidebar: some View" in game_day and "matchupTeam(\"Your team\"" in game_day and "matchupTeam(\"Opponent\"" in game_day),
+        _check("apple_tv_expanded_player_reuses_owner", "VideoPlayer(player: playback.player)" in game_day and "showingPlayer = false" in game_day),
         _check("apple_tv_remote_back", ".onExitCommand" in game_day),
         _check("apple_tv_guide_selection_state", "mutating func select(_ id: String) -> GuideSelection" in guide),
         _check("apple_tv_guide_no_retune_browse", "guard let url = channel.streamURL" in guide and "if playingID == id" in guide),

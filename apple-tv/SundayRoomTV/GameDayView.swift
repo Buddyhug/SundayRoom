@@ -140,15 +140,21 @@ struct GameDayView: View {
             .fullScreenCover(isPresented: $showingPlayer, onDismiss: {
                 focusedChannelID = guide.selectedID
             }) {
-                VStack(spacing: 16) {
+                HStack(alignment: .top, spacing: 28) {
                     VideoPlayer(player: playback.player)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    expandedMatchupSidebar
+                        .frame(width: 320)
+                }
+                .padding(32)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(roomHex: room.background))
+                .overlay(alignment: .bottom) {
                     Button("Back to Game Day") {
                         showingPlayer = false
                     }
                     .padding(.bottom, 24)
                 }
-                .background(Color(roomHex: room.background))
                 .tint(accent)
                 .onExitCommand {
                     showingPlayer = false
@@ -169,6 +175,32 @@ struct GameDayView: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var expandedMatchupSidebar: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("MATCHUP")
+                .font(.caption.bold())
+                .foregroundStyle(accent)
+            Text("Sunday Room")
+                .font(.title2.bold())
+            matchupTeam("Your team", score: "124.6", color: Color(roomHex: "#D5FF66"))
+            matchupTeam("Opponent", score: "119.2", color: Color(roomHex: "#D2BBFF"))
+            Text("Sample scores")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(22)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(roomHex: room.surface), in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private func matchupTeam(_ name: String, score: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(name).font(.headline)
+            Text(score).font(.title.bold())
+        }
+        .foregroundStyle(color)
     }
 
     private var playerCard: some View {

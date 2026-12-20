@@ -35,6 +35,7 @@ After Apple processes the build, add it to an internal or external TestFlight gr
 ## Manual acceptance checks
 
 - The app opens on the fixture Game Day screen and labels sample scores clearly.
+- Select an assigned channel, choose Expand, verify the playing video remains visible beside both labeled sample fantasy teams, then press Menu/Back and confirm the card and selected guide row return without retuning.
 - D-pad focus moves through guide rows without changing the current player.
 - Selecting an assigned channel changes the same AVPlayer once.
 - Back returns from expanded playback to the Game Day card and retains the selected row.

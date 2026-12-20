@@ -10,6 +10,11 @@ class AppleTvContractTests(unittest.TestCase):
         self.assertTrue(report["ok"])
         self.assertTrue(report["redacted"])
 
+    def test_expanded_player_keeps_matchup_sidebar(self):
+        checks = {check["name"]: check["ok"] for check in source_checks(ROOT)}
+        self.assertTrue(checks["apple_tv_expanded_matchup_sidebar"])
+        self.assertTrue(checks["apple_tv_expanded_player_reuses_owner"])
+
 
 if __name__ == "__main__":
     unittest.main()
