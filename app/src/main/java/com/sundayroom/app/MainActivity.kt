@@ -131,6 +131,7 @@ import com.sundayroom.app.data.XmlTvGuide
 import com.sundayroom.app.data.XmlTvParser
 import com.sundayroom.app.data.XmlTvProgram
 import com.sundayroom.app.data.MediaWatchState
+import com.sundayroom.app.data.MediaWatchlistCodec
 import com.sundayroom.app.data.LocalStateDatabase
 import com.sundayroom.app.data.LocalStateAccess
 import com.sundayroom.app.data.LocalStateWriteResult
@@ -257,6 +258,7 @@ class MainActivity : Activity() {
     private var currentChannel: PlaylistChannel? = null
     private var favoriteUrls = emptySet<String>()
     private var favoriteContentIds = emptySet<StableContentId>()
+    private var mediaWatchlistIds = emptySet<StableContentId>()
     private var channelCustomizations = emptyMap<StableContentId, ChannelCustomization>()
     private var mediaWatchStates = emptyMap<String, MediaWatchState>()
     private var lastPlaybackError: String? = null
@@ -867,6 +869,9 @@ class MainActivity : Activity() {
         )
         guideMappings = GuideMatchCodec.decode(
             readProfilePreference(LOCAL_GUIDE_MATCHES_ID, KEY_GUIDE_MATCHES).orEmpty()
+        )
+        mediaWatchlistIds = MediaWatchlistCodec.decode(
+            readProfilePreference(LOCAL_MEDIA_WATCHLIST, KEY_MEDIA_WATCHLIST).orEmpty()
         )
     }
 
@@ -2010,6 +2015,7 @@ class MainActivity : Activity() {
                     mergeLocalSnapshot = { previous, local ->
                         previous.copy(
                             favorites = local.favorites,
+                            watchlist = local.watchlist,
                             watchStates = local.watchStates,
                             channelCustomizations = local.channelCustomizations,
                             playlistRules = local.playlistRules
@@ -2046,6 +2052,7 @@ class MainActivity : Activity() {
             .mapNotNull(::stableChannelId)
         return UserStateSyncSnapshot(
             favorites = stableFavorites,
+            watchlist = mediaWatchlistIds,
             watchStates = watchStates,
             channelCustomizations = channelCustomizations,
             playlistRules = playlistRules
@@ -2060,6 +2067,8 @@ class MainActivity : Activity() {
             .toSet()
         saveProfilePreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS, favoriteContentIds.joinToString("\n") { it.value })
         saveProfilePreference(LOCAL_FAVORITE_URLS_ID, KEY_FAVORITE_URLS, favoriteUrls.joinToString("\n"))
+        mediaWatchlistIds = snapshot.watchlist
+        saveProfilePreference(LOCAL_MEDIA_WATCHLIST, KEY_MEDIA_WATCHLIST, MediaWatchlistCodec.encode(mediaWatchlistIds))
         mediaWatchStates = snapshot.watchStates.mapKeys { it.key.value }
         channelCustomizations = snapshot.channelCustomizations
         saveChannelCustomizations()
@@ -2079,6 +2088,32 @@ class MainActivity : Activity() {
         return runCatching {
             StableContentIds.channel(channel.providerKind.name, sourceId)
         }.getOrNull()
+    }
+
+    private fun stableMediaId(card: MediaCard): StableContentId? = card.id
+        .trim()
+        .takeIf { it.isNotBlank() && !it.contains("://") }
+        ?.let(::StableContentId)
+
+    private fun toggleMediaWatchlist(card: MediaCard) {
+        val contentId = stableMediaId(card) ?: run {
+            toast("This title has no safe stable ID for My List")
+            return
+        }
+        val isRemoving = contentId in mediaWatchlistIds
+        mediaWatchlistIds = if (isRemoving) {
+            mediaWatchlistIds - contentId
+        } else {
+            mediaWatchlistIds + contentId
+        }
+        saveProfilePreference(
+            LOCAL_MEDIA_WATCHLIST,
+            KEY_MEDIA_WATCHLIST,
+            MediaWatchlistCodec.encode(mediaWatchlistIds)
+        )
+        renderWatchNext()
+        refreshLibraryScreens()
+        toast(if (isRemoving) "Removed ${card.title} from My List" else "Added ${card.title} to My List")
     }
 
     private fun showRecordingPlanner() {
@@ -2380,6 +2415,8 @@ class MainActivity : Activity() {
         mediaDetailsDialog?.dismiss()
         mediaPlayerReturnCardId = card.id
         val watchState = mediaWatchStates[card.id]
+        val mediaId = stableMediaId(card)
+        val isInWatchlist = mediaId?.let { it in mediaWatchlistIds } == true
         val metadata = catalogMetadata[card.id]
         val details = buildString {
             append(card.subtitle)
@@ -2395,6 +2432,7 @@ class MainActivity : Activity() {
                     else -> "Not started"
                 }
             )
+            append(if (isInWatchlist) "\nOn My List" else "\nNot on My List")
             append("\n\n")
             append(metadata?.overview?.ifBlank { null } ?: card.description)
             metadata?.let { enriched ->
@@ -2431,6 +2469,13 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(24), dp(4), dp(24), dp(8))
                 addView(metadataAction, LinearLayout.LayoutParams(-1, dp(54)))
+                addView(
+                    button(if (isInWatchlist) "Remove from My List" else "Add to My List") {
+                        toggleMediaWatchlist(card)
+                        mediaDetailsDialog?.dismiss()
+                    },
+                    LinearLayout.LayoutParams(-1, dp(54))
+                )
             }
             builder.setView(actionPanel)
         }
@@ -6059,11 +6104,29 @@ class MainActivity : Activity() {
             watchNextList.addView(space(8))
         }
         val cards = if (providerLibraryLoaded) libraryMovies + librarySeries else MediaFixtures.movies + MediaFixtures.series
+        val watchlistCards = cards
+            .filter { stableMediaId(it)?.let(mediaWatchlistIds::contains) == true }
+            .take(6)
+        if (watchlistCards.isNotEmpty()) {
+            watchNextList.addView(label("MY LIST", 10f, mutedColor, true))
+            watchNextList.addView(label("Saved for this profile", 13f, mutedColor, false))
+            watchNextList.addView(space(6))
+            watchlistCards.forEach { card ->
+                watchNextList.addView(
+                    button("${card.title}  ·  ${if (card.kind == MediaKind.MOVIE) "Movie" else "Series"}") {
+                        showMediaDetails(card)
+                    },
+                    LinearLayout.LayoutParams(-1, dp(54))
+                )
+                watchNextList.addView(space(6))
+            }
+            watchNextList.addView(space(8))
+        }
         val items = WatchNextSelector.select(cards, mediaWatchStates)
         if (items.isEmpty()) {
-            if (fantasyTargets.isEmpty()) {
+            if (fantasyTargets.isEmpty() && watchlistCards.isEmpty()) {
                 watchNextList.addView(label("Nothing is waiting locally yet.", 13f, mutedColor, false))
-            } else {
+            } else if (watchlistCards.isEmpty()) {
                 watchNextList.addView(label("No local movie or series progress yet.", 13f, mutedColor, false))
             }
             return
@@ -6290,10 +6353,12 @@ class MainActivity : Activity() {
         private const val KEY_FAVORITE_NAME = "favorite_name"
         private const val KEY_FAVORITE_URLS = "favorite_urls"
         private const val KEY_FAVORITE_IDS = "favorite_content_ids"
+        private const val KEY_MEDIA_WATCHLIST = "media_watchlist"
         private const val LOCAL_FAVORITE_URL_ID = "favorite_url"
         private const val LOCAL_FAVORITE_NAME_ID = "favorite_name"
         private const val LOCAL_FAVORITE_URLS_ID = "favorite_urls"
         private const val LOCAL_FAVORITE_IDS_ID = "favorite_content_ids"
+        private const val LOCAL_MEDIA_WATCHLIST = "media_watchlist"
         private const val LOCAL_THEME = "theme"
         private const val LOCAL_RESIZE_MODE = "resize_mode"
         private const val LOCAL_EXCLUDE_ADULT = "exclude_adult_channels"
