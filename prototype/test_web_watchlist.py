@@ -47,6 +47,10 @@ class WebWatchlistContractTests(unittest.TestCase):
     def test_cloud_household_inventory_is_runtime_only(self):
         self.assertIn("/api/v1/households", HTML)
         self.assertIn("webCloudRefreshHousehold", HTML)
+        self.assertIn("/api/v1/devices/pair", HTML)
+        self.assertIn("/api/v1/devices/revoke", HTML)
+        self.assertIn("webCloud.paired=true", HTML)
+        self.assertIn("webCloudPair", HTML)
         self.assertIn("webCloudHousehold", HTML)
         self.assertIn("household.profiles", HTML)
         self.assertIn("household.devices", HTML)
