@@ -169,6 +169,8 @@ import com.sundayroom.app.data.CloudClientException
 import com.sundayroom.app.data.CloudSession
 import com.sundayroom.app.data.CloudSessionSyncTransport
 import com.sundayroom.app.data.DurableOfflineSyncQueue
+import com.sundayroom.app.data.HistoryReset
+import com.sundayroom.app.data.HistoryResetScope
 import com.sundayroom.app.data.SqliteSyncQueueStorage
 import com.sundayroom.app.data.StableContentId
 import com.sundayroom.app.data.UserStateSyncCoordinator
@@ -2653,11 +2655,33 @@ class MainActivity : Activity() {
     }
 
     private fun resetLocalWatchHistory() {
+        val resetAtMs = System.currentTimeMillis().coerceAtLeast(0L)
         mediaWatchStates = emptyMap()
         saveProfileWatchState(WatchStateCodec.encode(mediaWatchStates))
+        val resetQueued = runCatching {
+            DurableOfflineSyncQueue(
+                profileId = activeHouseholdProfileId(),
+                deviceId = currentHouseholdDeviceId(),
+                storage = SqliteSyncQueueStorage(localStateDatabase, UserStateSyncStringPayloadCodec)
+            ).enqueueReset(
+                HistoryReset(
+                    profileId = activeHouseholdProfileId(),
+                    scope = HistoryResetScope.ALL_PROFILE_HISTORY,
+                    resetAtMs = resetAtMs,
+                    issuedAtMs = resetAtMs,
+                    deviceId = currentHouseholdDeviceId()
+                )
+            )
+        }.getOrDefault(false)
         renderWatchNext()
         refreshLibraryScreens()
-        toast("Local watch history reset for this profile")
+        toast(
+            if (resetQueued) {
+                "Local watch history reset · sync reset queued for this profile"
+            } else {
+                "Local watch history reset for this profile · sync marker unavailable"
+            }
+        )
     }
 
     private fun refreshLibraryScreens() {
