@@ -4,7 +4,7 @@ This is the independent native iOS/iPadOS client slice. It opens on a labeled fi
 
 The target accepts HTTPS M3U and XMLTV URLs in memory, rejects embedded credentials and insecure URLs, bounds imports, and applies guide metadata without changing the playing item. Native AVPlayer legible tracks can be selected from the Audio & captions sheet without a retune. Scores are labeled sample fixtures until an approved fantasy provider is connected.
 
-On a Mac with Xcode and XcodeGen:
+On a Mac with Xcode and XcodeGen, or through the GitHub-hosted `macos-15` workflow (override it with the repository Actions variable `SUNDAYROOM_APPLE_RUNNER` when an authorized self-hosted Mac is preferred):
 
 ```bash
 cd apple-mobile

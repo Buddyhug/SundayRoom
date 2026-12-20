@@ -20,6 +20,6 @@ See [TestFlight.md](TestFlight.md) for the App Store Connect, signing, archive, 
 
 The repeatable preflight is `./apple-tv/testflight-preflight.sh`. Run it on the Mac before opening Organizer; use `--archive` only after the Apple Developer signing team is configured.
 
-The repository Apple TV workflow runs on the self-hosted Apple Silicon Mac runner labeled `tvos`. It verifies Xcode and the tvOS SDK before generating the project and running simulator tests.
+The repository Apple TV workflow defaults to the GitHub-hosted `macos-15` runner so simulator builds do not wait indefinitely for a private Mac. To use an authorized self-hosted runner instead, set the repository Actions variable `SUNDAYROOM_APPLE_RUNNER` to that runner's unique label (for example, `tvos`). It verifies Xcode and the tvOS SDK before generating the project and running simulator tests.
 
 Open `SundayRoomTV.xcodeproj` in Xcode and choose an Apple TV simulator to run it. For a physical Apple TV, pair the device in Xcode, select an Apple development team, and build the same scheme to the device. Do not add provider credentials or signed playback URLs to the project. This slice has no provider account integration, sync, or real fantasy scores yet.
