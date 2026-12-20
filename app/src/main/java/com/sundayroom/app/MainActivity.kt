@@ -3447,8 +3447,6 @@ class MainActivity : Activity() {
             val credentials = activeXtreamCredentials
             clearLocalPreference(LOCAL_FAVORITE_URL_ID, KEY_FAVORITE_URL)
             clearLocalPreference(LOCAL_FAVORITE_NAME_ID, KEY_FAVORITE_NAME)
-            clearLocalPreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS)
-            favoriteContentIds = emptySet()
             channel.providerStreamId?.let {
                 saveLocalPreference(LOCAL_LAST_PROVIDER_STREAM_ID, KEY_LAST_PROVIDER_STREAM_ID, it)
             } ?: clearLocalPreference(LOCAL_LAST_PROVIDER_STREAM_ID, KEY_LAST_PROVIDER_STREAM_ID)
@@ -4793,8 +4791,6 @@ class MainActivity : Activity() {
                         ?: session.channels.firstOrNull()
                     clearLocalPreference(LOCAL_FAVORITE_URL_ID, KEY_FAVORITE_URL)
                     clearLocalPreference(LOCAL_FAVORITE_NAME_ID, KEY_FAVORITE_NAME)
-                    clearLocalPreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS)
-                    favoriteContentIds = emptySet()
                     preferences.edit().remove(KEY_PLAYLIST).apply()
                     saveLocalBoolean(LOCAL_XTREAM_ACTIVE, KEY_XTREAM_ACTIVE, true)
                     runCatching {
@@ -4866,8 +4862,6 @@ class MainActivity : Activity() {
                     currentChannel = replacement
                     clearLocalPreference(LOCAL_FAVORITE_URL_ID, KEY_FAVORITE_URL)
                     clearLocalPreference(LOCAL_FAVORITE_NAME_ID, KEY_FAVORITE_NAME)
-                    clearLocalPreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS)
-                    favoriteContentIds = emptySet()
                     preferences.edit().remove(KEY_PLAYLIST).apply()
                     saveLocalBoolean(LOCAL_XTREAM_ACTIVE, KEY_XTREAM_ACTIVE, true)
                     runCatching {
@@ -5197,8 +5191,6 @@ class MainActivity : Activity() {
         currentChannel = playlistChannels.firstOrNull { it.name.contains("RedZone", ignoreCase = true) }
         clearLocalPreference(LOCAL_FAVORITE_URL_ID, KEY_FAVORITE_URL)
         clearLocalPreference(LOCAL_FAVORITE_NAME_ID, KEY_FAVORITE_NAME)
-        clearLocalPreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS)
-        favoriteContentIds = emptySet()
         preferences.edit().remove(KEY_PLAYLIST).apply()
         runCatching {
             localPlaylistRepository.delete(LOCAL_PLAYLIST_CACHE_ID, System.currentTimeMillis())
