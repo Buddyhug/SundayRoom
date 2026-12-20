@@ -14,6 +14,7 @@ The Cloud and Playlist Studio requirements are an additive part of this roadmap,
 - **Playlist rules checkpoint.** The Shield now persists the portable playlist-rule contract locally and applies language, adult, deduplication, and sort choices to playlist and guide rows only. Rules are safe to sync later because they carry no provider credentials or playback URLs; selecting a channel remains the only action that retunes the existing Media3 player.
 - **Channel overlay checkpoint.** The Shield can persist stable-ID channel overlays for a custom name, group, and hidden state. Refreshing or replacing a provider catalog leaves these overlays separate, and the edit surface never changes the active player until the user explicitly selects a visible channel.
 - **Profile isolation checkpoint.** Playlist rules, channel overlays, and manual XMLTV mappings are now scoped to the active household profile. Switching profiles reloads only those metadata layers and refreshes the visible UI; it does not recreate or retune the Media3 player.
+- **Profile state checkpoint.** Favorites and local watch progress now use the same profile scope, including backup/import fallback keys. Profile switching refreshes library shelves and Watch Next while leaving the current live stream connected.
 - **Cross-platform rule.** Share pure models, rules, repositories, and API contracts. Keep playback, focus, and surface design native on Shield/Android TV, mobile, Apple TV, and web.
 
 ### Independent native application targets

@@ -490,23 +490,8 @@ class MainActivity : Activity() {
             allowAiTranslation = readLocalBoolean(LOCAL_ALLOW_AI_TRANSLATION, KEY_ALLOW_AI_TRANSLATION, false),
             allowRemoteAi = readLocalBoolean(LOCAL_ALLOW_REMOTE_AI, KEY_ALLOW_REMOTE_AI, false)
         )
-        val savedWatchState = LocalStateAccess.read(
-            canonical = { localWatchStateRepository.get(LOCAL_WATCH_STATE_ID) },
-            fallback = { preferences.getString(KEY_MEDIA_WATCH_STATE, "") }
-        ).orEmpty()
+        val savedWatchState = readProfileWatchState()
         mediaWatchStates = WatchStateCodec.decode(savedWatchState)
-        if (savedWatchState.isNotBlank()) {
-            LocalStateAccess.write(
-                canonical = {
-                    localWatchStateRepository.put(
-                        LOCAL_WATCH_STATE_ID,
-                        savedWatchState,
-                        System.currentTimeMillis()
-                    )
-                },
-                fallback = {}
-            )
-        }
         val savedTrackPreferences = PlaybackTrackPreferences.fromStored(
             readLocalOptional(LOCAL_PREFERRED_AUDIO_LANGUAGE, KEY_PREFERRED_AUDIO_LANGUAGE),
             readLocalOptional(LOCAL_PREFERRED_CAPTION_LANGUAGE, KEY_PREFERRED_CAPTION_LANGUAGE)
@@ -644,12 +629,12 @@ class MainActivity : Activity() {
     }
 
     private fun loadPlaylistAndGuide() {
-        favoriteUrls = readLocalPreference(LOCAL_FAVORITE_URLS_ID, KEY_FAVORITE_URLS)
+        favoriteUrls = readProfilePreference(LOCAL_FAVORITE_URLS_ID, KEY_FAVORITE_URLS)
             .orEmpty()
             .lineSequence()
             .filter { it.isNotBlank() }
             .toSet()
-        favoriteContentIds = readLocalPreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS)
+        favoriteContentIds = readProfilePreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS)
             .orEmpty()
             .lineSequence()
             .filter { it.isNotBlank() && !it.contains("://") }
@@ -686,7 +671,7 @@ class MainActivity : Activity() {
             .toSet()
         if (legacyFavoriteIds.isNotEmpty()) {
             favoriteContentIds = favoriteContentIds + legacyFavoriteIds
-            saveLocalPreference(
+            saveProfilePreference(
                 LOCAL_FAVORITE_IDS_ID,
                 KEY_FAVORITE_IDS,
                 favoriteContentIds.joinToString("\n") { it.value }
@@ -840,6 +825,36 @@ class MainActivity : Activity() {
         saveProfilePreference(baseEntity, baseKey, value.toString())
     }
 
+    private fun profileWatchStateEntity(): String = "$LOCAL_WATCH_STATE_ID:${activeHouseholdProfileId()}"
+
+    private fun profileWatchStateKey(): String = "$KEY_MEDIA_WATCH_STATE:${activeHouseholdProfileId()}"
+
+    private fun readProfileWatchState(): String {
+        runCatching { localWatchStateRepository.get(profileWatchStateEntity()) }
+            .getOrNull()
+            ?.let { return it }
+        preferences.getString(profileWatchStateKey(), null)?.let { return it }
+
+        val legacy = runCatching { localWatchStateRepository.get(LOCAL_WATCH_STATE_ID) }
+            .getOrNull()
+            ?: preferences.getString(KEY_MEDIA_WATCH_STATE, null)
+            ?: return ""
+        saveProfileWatchState(legacy)
+        runCatching { localWatchStateRepository.delete(LOCAL_WATCH_STATE_ID, System.currentTimeMillis()) }
+        preferences.edit().remove(KEY_MEDIA_WATCH_STATE).apply()
+        return legacy
+    }
+
+    private fun saveProfileWatchState(encoded: String) {
+        preferences.edit().putString(profileWatchStateKey(), encoded).apply()
+        LocalStateAccess.write(
+            canonical = {
+                localWatchStateRepository.put(profileWatchStateEntity(), encoded, System.currentTimeMillis())
+            },
+            fallback = {}
+        )
+    }
+
     private fun loadProfilePlaylistState() {
         excludeAdultChannels = readProfileBoolean(LOCAL_EXCLUDE_ADULT, KEY_EXCLUDE_ADULT, true)
         playlistRules = PlaylistRulesCodec.decode(
@@ -851,6 +866,20 @@ class MainActivity : Activity() {
         guideMappings = GuideMatchCodec.decode(
             readProfilePreference(LOCAL_GUIDE_MATCHES_ID, KEY_GUIDE_MATCHES).orEmpty()
         )
+    }
+
+    private fun loadProfileFavorites() {
+        favoriteUrls = readProfilePreference(LOCAL_FAVORITE_URLS_ID, KEY_FAVORITE_URLS)
+            .orEmpty()
+            .lineSequence()
+            .filter { it.isNotBlank() }
+            .toSet()
+        favoriteContentIds = readProfilePreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS)
+            .orEmpty()
+            .lineSequence()
+            .filter { it.isNotBlank() && !it.contains("://") }
+            .mapNotNull { runCatching { StableContentId(it) }.getOrNull() }
+            .toSet()
     }
 
     private fun saveLocalBoolean(entityId: String, legacyKey: String, value: Boolean) {
@@ -984,17 +1013,7 @@ class MainActivity : Activity() {
                     ) {
                         mediaWatchStates = restored
                         val encoded = WatchStateCodec.encode(restored)
-                        preferences.edit().putString(KEY_MEDIA_WATCH_STATE, encoded).apply()
-                        LocalStateAccess.write(
-                            canonical = {
-                                localWatchStateRepository.put(
-                                    LOCAL_WATCH_STATE_ID,
-                                    encoded,
-                                    System.currentTimeMillis()
-                                )
-                            },
-                            fallback = {}
-                        )
+                        saveProfileWatchState(encoded)
                         renderWatchNext()
                         refreshLibraryScreens()
                         settingsStatus.takeIf { ::settingsStatus.isInitialized }?.text = "${restored.size} local watch states restored"
@@ -1176,7 +1195,7 @@ class MainActivity : Activity() {
                         localWatchStateRepository.put(record.entityId, record.payload, record.changedAtMs)
                     },
                     fallback = {
-                        preferences.edit().putString(KEY_MEDIA_WATCH_STATE, record.payload).apply()
+                        preferences.edit().putString(watchStateLegacyKey(record.entityId), record.payload).apply()
                     }
                 )
                 "user_preferences" -> LocalStateAccess.write(
@@ -1191,19 +1210,22 @@ class MainActivity : Activity() {
                 )
             }
         }
-        runCatching { localWatchStateRepository.get(LOCAL_WATCH_STATE_ID) }
-            .getOrNull()
-            ?.let { encoded ->
-            mediaWatchStates = WatchStateCodec.decode(encoded)
-            renderWatchNext()
-            refreshLibraryScreens()
-        }
+        mediaWatchStates = WatchStateCodec.decode(readProfileWatchState())
+        renderWatchNext()
+        refreshLibraryScreens()
     }
 
     private fun legacyPreferenceKey(entityId: String): String = when (entityId) {
         LOCAL_THEME -> KEY_THEME
         else -> entityId
     }
+
+    private fun watchStateLegacyKey(entityId: String): String =
+        if (entityId.startsWith("$LOCAL_WATCH_STATE_ID:")) {
+            "$KEY_MEDIA_WATCH_STATE:${entityId.substringAfter(':')}"
+        } else {
+            KEY_MEDIA_WATCH_STATE
+        }
 
     private fun buildUi() {
         root = LinearLayout(this).apply {
@@ -2033,8 +2055,8 @@ class MainActivity : Activity() {
             .filter { stableChannelId(it) in favoriteContentIds }
             .map { it.url }
             .toSet()
-        saveLocalPreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS, favoriteContentIds.joinToString("\n") { it.value })
-        saveLocalPreference(LOCAL_FAVORITE_URLS_ID, KEY_FAVORITE_URLS, favoriteUrls.joinToString("\n"))
+        saveProfilePreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS, favoriteContentIds.joinToString("\n") { it.value })
+        saveProfilePreference(LOCAL_FAVORITE_URLS_ID, KEY_FAVORITE_URLS, favoriteUrls.joinToString("\n"))
         mediaWatchStates = snapshot.watchStates.mapKeys { it.key.value }
         channelCustomizations = snapshot.channelCustomizations
         saveChannelCustomizations()
@@ -2042,14 +2064,7 @@ class MainActivity : Activity() {
         excludeAdultChannels = playlistRules.excludeAdult
         savePlaylistRules()
         val encoded = WatchStateCodec.encode(mediaWatchStates)
-        LocalStateAccess.write(
-            canonical = {
-                localWatchStateRepository.put(LOCAL_WATCH_STATE_ID, encoded, System.currentTimeMillis())
-            },
-            fallback = {
-                preferences.edit().putString(KEY_MEDIA_WATCH_STATE, encoded).apply()
-            }
-        )
+        saveProfileWatchState(encoded)
         renderWatchNext()
         refreshLibraryScreens()
         renderChannelList()
@@ -2619,19 +2634,7 @@ class MainActivity : Activity() {
         } else {
             mediaWatchStates + (card.id to state)
         }
-        preferences.edit()
-            .putString(KEY_MEDIA_WATCH_STATE, WatchStateCodec.encode(mediaWatchStates))
-            .apply()
-        LocalStateAccess.write(
-            canonical = {
-                localWatchStateRepository.put(
-                    LOCAL_WATCH_STATE_ID,
-                    WatchStateCodec.encode(mediaWatchStates),
-                    System.currentTimeMillis()
-                )
-            },
-            fallback = {}
-        )
+        saveProfileWatchState(WatchStateCodec.encode(mediaWatchStates))
         renderWatchNext()
         refreshLibraryScreens()
         toast(if (state?.watched == true) "Marked ${card.title} watched" else "Local watch state updated")
@@ -2995,19 +2998,7 @@ class MainActivity : Activity() {
         val state = previous.copy(positionMs = position, durationMs = duration, watched = watched)
         if (state == previous) return
         mediaWatchStates = mediaWatchStates + (mediaId to state)
-        preferences.edit()
-            .putString(KEY_MEDIA_WATCH_STATE, WatchStateCodec.encode(mediaWatchStates))
-            .apply()
-        LocalStateAccess.write(
-            canonical = {
-                localWatchStateRepository.put(
-                    LOCAL_WATCH_STATE_ID,
-                    WatchStateCodec.encode(mediaWatchStates),
-                    System.currentTimeMillis()
-                )
-            },
-            fallback = {}
-        )
+        saveProfileWatchState(WatchStateCodec.encode(mediaWatchStates))
         renderWatchNext()
         if (refreshUi && ::moviesScreen.isInitialized) refreshLibraryScreens()
     }
@@ -4685,14 +4676,14 @@ class MainActivity : Activity() {
             } else {
                 favoriteContentIds + contentId
             }
-            saveLocalPreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS, favoriteContentIds.joinToString("\n") { it.value })
+            saveProfilePreference(LOCAL_FAVORITE_IDS_ID, KEY_FAVORITE_IDS, favoriteContentIds.joinToString("\n") { it.value })
         }
         favoriteUrls = if (channel.url in favoriteUrls) {
             favoriteUrls - channel.url
         } else {
             favoriteUrls + channel.url
         }
-        saveLocalPreference(LOCAL_FAVORITE_URLS_ID, KEY_FAVORITE_URLS, favoriteUrls.joinToString("\n"))
+        saveProfilePreference(LOCAL_FAVORITE_URLS_ID, KEY_FAVORITE_URLS, favoriteUrls.joinToString("\n"))
         renderChannelList(focusUrl = channel.url)
         toast(if (channel.url in favoriteUrls) "Added ${channel.name} to favorites" else "Removed ${channel.name} from favorites")
     }
@@ -5772,6 +5763,8 @@ class MainActivity : Activity() {
         }
         result.onSuccess {
             loadProfilePlaylistState()
+            loadProfileFavorites()
+            mediaWatchStates = WatchStateCodec.decode(readProfileWatchState())
             watchAuthority = runCatching { watchAuthorityStore.load(profileId)?.authority }
                 .getOrNull() ?: WatchAuthority.LOCAL
             if (::watchAuthorityButton.isInitialized) watchAuthorityButton.text = watchAuthorityLabel()
@@ -5779,6 +5772,8 @@ class MainActivity : Activity() {
             if (::excludeAdultCheckBox.isInitialized) excludeAdultCheckBox.isChecked = excludeAdultChannels
             renderChannelList()
             renderGuideRows()
+            renderWatchNext()
+            refreshLibraryScreens()
             renderHouseholdPanel()
             toast("${householdDirectory.snapshot().profiles.first { it.profileId == profileId }.displayName} profile selected")
         }.onFailure {
