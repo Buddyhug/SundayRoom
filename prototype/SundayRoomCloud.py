@@ -15,7 +15,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 from SyncService import SyncServiceError, _merge_reset, _normalize_entity, _normalize_reset, merge_entity
 
@@ -24,10 +24,18 @@ API_VERSION = "sundayroom.v1"
 SESSION_MS = 30 * 24 * 60 * 60 * 1000
 MAX_BODY = 512 * 1024
 EMAIL = re.compile(r"^[^@\s]{1,120}@[^@\s]{1,120}$")
+MAX_CATALOG_CHANNELS = 5_000
+MAX_CATALOG_HISTORY = 20
 
 
 class CloudError(ValueError):
     pass
+
+
+class CatalogConflict(CloudError):
+    def __init__(self, current_revision):
+        super().__init__("catalog_conflict")
+        self.current_revision = current_revision
 
 
 def now_ms():
@@ -38,6 +46,88 @@ def required(value, name, limit=160):
     if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
         raise CloudError(f"invalid_{name}")
     return value.strip()
+
+
+def stable_channel_id(provider_id, source_id):
+    def normalize(value):
+        return re.sub(r"[^a-z0-9._~-]+", "-", value.strip().lower()).strip("-") or "unknown"
+
+    if "://" in provider_id or "://" in source_id:
+        raise CloudError("unsafe_catalog")
+    return f"sr1:channel:{normalize(provider_id)}:{normalize(source_id)}"
+
+
+def metadata_url(value):
+    if value in (None, ""):
+        return None
+    if not isinstance(value, str) or len(value) > 2_048:
+        raise CloudError("unsafe_catalog")
+    parsed = urlsplit(value)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+        raise CloudError("unsafe_catalog")
+    return value
+
+
+def catalog_channel(value):
+    if not isinstance(value, dict):
+        raise CloudError("invalid_catalog")
+    allowed = {
+        "contentId", "providerId", "sourceId", "name", "group", "logoUrl",
+        "guideChannelId", "language", "hasEnglishSubtitles", "isAdult",
+    }
+    if set(value) - allowed:
+        raise CloudError("unsafe_catalog")
+    provider_id = required(value.get("providerId"), "provider_id", 120)
+    source_id = required(value.get("sourceId"), "source_id", 240)
+    name = required(value.get("name"), "name", 240)
+    group = required(value.get("group", "Other"), "group", 120)
+    language = required(value.get("language", "UNKNOWN"), "language", 32)
+    guide_id = value.get("guideChannelId")
+    if guide_id is not None and (not isinstance(guide_id, str) or len(guide_id.strip()) > 240):
+        raise CloudError("invalid_catalog")
+    subtitles = value.get("hasEnglishSubtitles", False)
+    adult = value.get("isAdult", False)
+    if not isinstance(subtitles, bool) or not isinstance(adult, bool):
+        raise CloudError("invalid_catalog")
+    content_id = value.get("contentId") or stable_channel_id(provider_id, source_id)
+    if not isinstance(content_id, str) or content_id != stable_channel_id(provider_id, source_id):
+        raise CloudError("invalid_catalog")
+    return {
+        "contentId": content_id,
+        "providerId": provider_id,
+        "sourceId": source_id,
+        "name": name,
+        "group": group,
+        "logoUrl": metadata_url(value.get("logoUrl")),
+        "guideChannelId": guide_id.strip() if isinstance(guide_id, str) and guide_id.strip() else None,
+        "language": language,
+        "hasEnglishSubtitles": subtitles,
+        "isAdult": adult,
+    }
+
+
+def cloud_catalog(value):
+    if not isinstance(value, dict) or value.get("apiVersion", API_VERSION) != API_VERSION:
+        raise CloudError("invalid_catalog")
+    source_revision = value.get("sourceRevision", "")
+    fetched_at = value.get("fetchedAtMs", 0)
+    channels = value.get("channels", [])
+    if not isinstance(source_revision, str) or len(source_revision) > 240 or "://" in source_revision:
+        raise CloudError("unsafe_catalog")
+    if isinstance(fetched_at, bool) or not isinstance(fetched_at, int) or fetched_at < 0:
+        raise CloudError("invalid_catalog")
+    if not isinstance(channels, list) or len(channels) > MAX_CATALOG_CHANNELS:
+        raise CloudError("invalid_catalog")
+    normalized = [catalog_channel(channel) for channel in channels]
+    if len({channel["contentId"] for channel in normalized}) != len(normalized):
+        raise CloudError("invalid_catalog")
+    return {
+        "apiVersion": API_VERSION,
+        "revision": 0,
+        "sourceRevision": source_revision.strip(),
+        "fetchedAtMs": fetched_at,
+        "channels": normalized,
+    }
 
 
 def password_hash(password, salt=None):
@@ -78,6 +168,8 @@ def error_status(error):
         return 404
     if value.endswith("_exists"):
         return 409
+    if value == "catalog_conflict":
+        return 409
     return 400
 
 
@@ -103,6 +195,14 @@ class CloudStore:
                 CREATE TABLE IF NOT EXISTS profiles (
                     id TEXT NOT NULL, household_id TEXT NOT NULL, name TEXT NOT NULL,
                     created_ms INTEGER NOT NULL, PRIMARY KEY (household_id, id)
+                );
+                CREATE TABLE IF NOT EXISTS catalogs (
+                    household_id TEXT PRIMARY KEY, revision INTEGER NOT NULL,
+                    source_revision TEXT NOT NULL, fetched_ms INTEGER NOT NULL, channels TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS catalog_history (
+                    household_id TEXT NOT NULL, revision INTEGER NOT NULL, catalog TEXT NOT NULL,
+                    PRIMARY KEY (household_id, revision)
                 );
                 CREATE TABLE IF NOT EXISTS devices (
                     id TEXT PRIMARY KEY, household_id TEXT NOT NULL, label TEXT NOT NULL,
@@ -216,7 +316,7 @@ class CloudStore:
                 "SELECT id FROM households WHERE account_id = ?", (account_id,)
             ).fetchall()]
             for household_id in households:
-                for table in ("profiles", "devices", "entities", "resets", "events", "backups"):
+                for table in ("profiles", "devices", "entities", "resets", "events", "backups", "catalogs", "catalog_history"):
                     self.connection.execute(f"DELETE FROM {table} WHERE household_id = ?", (household_id,))
                 self.connection.execute("DELETE FROM households WHERE id = ?", (household_id,))
             self.connection.execute("DELETE FROM sessions WHERE account_id = ?", (account_id,))
@@ -266,6 +366,105 @@ class CloudStore:
             "profiles": [{"profileId": row["id"], "name": row["name"], "createdAtMs": row["created_ms"]} for row in profiles],
             "devices": self.devices(token, household_id),
         }
+
+    def catalog(self, token, household_id):
+        household_id = self.household_allowed(token, household_id)
+        with self.lock, self.connection:
+            row = self.connection.execute(
+                "SELECT revision, source_revision, fetched_ms, channels FROM catalogs WHERE household_id = ?",
+                (household_id,),
+            ).fetchone()
+            if row is None:
+                return {"apiVersion": API_VERSION, "revision": 0, "sourceRevision": "", "fetchedAtMs": 0, "channels": []}
+            return {
+                "apiVersion": API_VERSION,
+                "revision": row["revision"],
+                "sourceRevision": row["source_revision"],
+                "fetchedAtMs": row["fetched_ms"],
+                "channels": json.loads(row["channels"]),
+            }
+
+    def catalog_history(self, token, household_id):
+        household_id = self.household_allowed(token, household_id)
+        with self.lock:
+            rows = self.connection.execute(
+                "SELECT revision, catalog FROM catalog_history WHERE household_id = ? ORDER BY revision DESC",
+                (household_id,),
+            ).fetchall()
+        return [
+            {
+                "apiVersion": API_VERSION,
+                "revision": row["revision"],
+                "sourceRevision": json.loads(row["catalog"])["sourceRevision"],
+                "fetchedAtMs": json.loads(row["catalog"])["fetchedAtMs"],
+                "channelCount": len(json.loads(row["catalog"])["channels"]),
+            }
+            for row in rows
+        ]
+
+    def update_catalog(self, token, household_id, value, expected_revision=None):
+        household_id = self.household_allowed(token, household_id)
+        normalized = cloud_catalog(value)
+        if expected_revision is not None and (
+            isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or expected_revision < 0
+        ):
+            raise CloudError("invalid_revision")
+        with self.lock, self.connection:
+            current = self.connection.execute(
+                "SELECT revision, source_revision, fetched_ms, channels FROM catalogs WHERE household_id = ?",
+                (household_id,),
+            ).fetchone()
+            current_revision = current["revision"] if current else 0
+            if expected_revision is not None and expected_revision != current_revision:
+                raise CatalogConflict(current_revision)
+            if current:
+                previous = {
+                    "apiVersion": API_VERSION,
+                    "revision": current_revision,
+                    "sourceRevision": current["source_revision"],
+                    "fetchedAtMs": current["fetched_ms"],
+                    "channels": json.loads(current["channels"]),
+                }
+                self.connection.execute(
+                    "INSERT OR REPLACE INTO catalog_history VALUES (?, ?, ?)",
+                    (household_id, current_revision, json.dumps(previous, separators=(",", ":"))),
+                )
+                history = self.connection.execute(
+                    "SELECT revision FROM catalog_history WHERE household_id = ? ORDER BY revision DESC",
+                    (household_id,),
+                ).fetchall()
+                for row in history[MAX_CATALOG_HISTORY:]:
+                    self.connection.execute(
+                        "DELETE FROM catalog_history WHERE household_id = ? AND revision = ?",
+                        (household_id, row["revision"]),
+                    )
+            revision = current_revision + 1
+            self.connection.execute(
+                "INSERT OR REPLACE INTO catalogs VALUES (?, ?, ?, ?, ?)",
+                (household_id, revision, normalized["sourceRevision"], normalized["fetchedAtMs"],
+                 json.dumps(normalized["channels"], separators=(",", ":"))),
+            )
+        normalized["revision"] = revision
+        return normalized
+
+    def restore_catalog(self, token, household_id, revision, expected_revision=None):
+        household_id = self.household_allowed(token, household_id)
+        if isinstance(revision, bool) or not isinstance(revision, int) or revision < 1:
+            raise CloudError("invalid_revision")
+        with self.lock:
+            row = self.connection.execute(
+                "SELECT catalog FROM catalog_history WHERE household_id = ? AND revision = ?",
+                (household_id, revision),
+            ).fetchone()
+            if row is None:
+                raise CloudError("catalog_revision_not_found")
+            saved = json.loads(row["catalog"])
+        return self.update_catalog(token, household_id, {
+            "apiVersion": API_VERSION,
+            "sourceRevision": saved["sourceRevision"],
+            "fetchedAtMs": saved["fetchedAtMs"],
+            "channels": saved["channels"],
+        }, expected_revision)
 
     def create_profile(self, token, household_id, profile_id, name):
         household_id = self.household_allowed(token, household_id)
@@ -477,6 +676,10 @@ class Handler(BaseHTTPRequestHandler):
             household = self._household()
             if path == "/api/v1/households":
                 return self._send(200, self.store.household(token, household))
+            if path == "/api/v1/catalog":
+                return self._send(200, self.store.catalog(token, household))
+            if path == "/api/v1/catalog/history":
+                return self._send(200, {"apiVersion": API_VERSION, "history": self.store.catalog_history(token, household)})
             if path == "/api/v1/devices":
                 return self._send(200, {"apiVersion": API_VERSION, "devices": self.store.devices(token, household)})
             if path == "/api/v1/backups":
@@ -484,6 +687,8 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/v1/backups/"):
                 return self._send(200, self.store.backups(token, household, path.rsplit("/", 1)[1]))
             raise CloudError("not_found")
+        except CatalogConflict as error:
+            return self._send(409, {"error": str(error), "currentRevision": error.current_revision, "redacted": True})
         except CloudError as error:
             return self._send(error_status(error), {"error": str(error), "redacted": True})
 
@@ -503,6 +708,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, self.store.logout(token))
             if path == "/api/v1/account/delete":
                 return self._send(200, self.store.delete_account(token, body.get("confirmation")))
+            if path == "/api/v1/catalog":
+                value = dict(body)
+                expected_revision = value.pop("expectedRevision", None)
+                value.pop("householdId", None)
+                return self._send(200, self.store.update_catalog(token, household, value, expected_revision))
+            if path == "/api/v1/catalog/restore":
+                return self._send(200, self.store.restore_catalog(token, household, body.get("revision"), body.get("expectedRevision")))
             if path == "/api/v1/households/profiles":
                 return self._send(201, self.store.create_profile(token, household, body.get("profileId"), body.get("name")))
             if path == "/api/v1/households/profiles/delete":
@@ -518,6 +730,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/v1/backups":
                 return self._send(201, self.store.save_backup(token, household, body))
             raise CloudError("not_found")
+        except CatalogConflict as error:
+            return self._send(409, {"error": str(error), "currentRevision": error.current_revision, "redacted": True})
         except CloudError as error:
             return self._send(error_status(error), {"error": str(error), "redacted": True})
 

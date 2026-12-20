@@ -168,6 +168,43 @@ class CloudContractTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(downloaded["algorithm"], "AES-256-GCM")
 
+    def test_catalog_is_versioned_restorable_and_rejects_playback_urls(self):
+        _, session = self.register("catalog")
+        first = {
+            "apiVersion": "sundayroom.v1", "sourceRevision": "source-a", "fetchedAtMs": 10,
+            "channels": [{
+                "providerId": "provider-a", "sourceId": "channel-1", "name": "RedZone",
+                "group": "Sports", "logoUrl": "https://cdn.example.test/redzone.png",
+                "guideChannelId": "redzone", "language": "en", "hasEnglishSubtitles": True, "isAdult": False,
+            }],
+        }
+        status, published = self.request("POST", "/api/v1/catalog", {**first, "expectedRevision": 0}, session["token"], session["householdId"])
+        self.assertEqual(status, 200)
+        self.assertEqual(published["revision"], 1)
+        status, current = self.request("GET", "/api/v1/catalog", token=session["token"], household=session["householdId"])
+        self.assertEqual(status, 200)
+        self.assertEqual(current["channels"][0]["contentId"], "sr1:channel:provider-a:channel-1")
+        status, conflict = self.request("POST", "/api/v1/catalog", {**first, "expectedRevision": 0}, session["token"], session["householdId"])
+        self.assertEqual(status, 409)
+        self.assertEqual(conflict["currentRevision"], 1)
+        second = {**first, "sourceRevision": "source-b", "fetchedAtMs": 20, "channels": [{**first["channels"][0], "name": "RedZone Updated"}], "expectedRevision": 1}
+        status, published_again = self.request("POST", "/api/v1/catalog", second, session["token"], session["householdId"])
+        self.assertEqual(status, 200)
+        self.assertEqual(published_again["revision"], 2)
+        status, history = self.request("GET", "/api/v1/catalog/history", token=session["token"], household=session["householdId"])
+        self.assertEqual(status, 200)
+        self.assertEqual([item["revision"] for item in history["history"]], [1])
+        status, restored = self.request("POST", "/api/v1/catalog/restore", {
+            "revision": 1, "expectedRevision": 2,
+        }, session["token"], session["householdId"])
+        self.assertEqual(status, 200)
+        self.assertEqual(restored["revision"], 3)
+        self.assertEqual(restored["channels"][0]["name"], "RedZone")
+        unsafe = {**first, "expectedRevision": 3, "channels": [{**first["channels"][0], "sourceId": "https://provider.example/live"}]}
+        status, error = self.request("POST", "/api/v1/catalog", unsafe, session["token"], session["householdId"])
+        self.assertEqual(status, 400)
+        self.assertIn(error["error"], {"unsafe_catalog", "invalid_catalog"})
+
 
 if __name__ == "__main__":
     unittest.main()

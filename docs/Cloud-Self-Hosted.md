@@ -44,6 +44,10 @@ internet.
 - Android can use `CloudClient` and `CloudSessionSyncTransport` with the existing
   offline queue; the token is runtime-only and can be cleared on logout, revoke,
   or account deletion.
+- The cloud reference exposes household-scoped catalog metadata at
+  `/api/v1/catalog` with optimistic revision checks, bounded history, and restore.
+  It stores stable channel IDs and custom metadata only; source refresh and
+  playback URL resolution remain local to Playlist Studio and the client.
 
 Production gates remain open: TLS and hardened deployment, refresh-token
 recovery, rate limiting, audit/retention controls, household-member deletion
