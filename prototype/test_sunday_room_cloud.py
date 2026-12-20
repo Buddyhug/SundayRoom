@@ -92,6 +92,30 @@ class CloudContractTests(unittest.TestCase):
         }, device_token, session["householdId"])
         self.assertEqual(status, 401)
 
+    def test_local_browser_cloud_preflight_is_non_credentialed_and_origin_bound(self):
+        request = urllib.request.Request(
+            self.base + "/api/v1/studio/state",
+            headers={
+                "Origin": "http://localhost:3000",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "authorization,content-type,x-sundayroom-household",
+            },
+            method="OPTIONS",
+        )
+        with urllib.request.urlopen(request, timeout=3) as response:
+            self.assertEqual(response.status, 204)
+            self.assertEqual(response.headers.get("Access-Control-Allow-Origin"), "http://localhost:3000")
+            self.assertNotIn("Access-Control-Allow-Credentials", response.headers)
+            self.assertIn("Authorization", response.headers.get("Access-Control-Allow-Headers", ""))
+
+        rejected = urllib.request.Request(
+            self.base + "/api/v1/studio/state",
+            headers={"Origin": "https://public.example.test"},
+            method="OPTIONS",
+        )
+        with urllib.request.urlopen(rejected, timeout=3) as response:
+            self.assertIsNone(response.headers.get("Access-Control-Allow-Origin"))
+
     def test_rotation_profiles_logout_and_account_delete(self):
         _, session = self.register("lifecycle")
         status, rotated = self.request("POST", "/api/v1/auth/rotate", {}, token=session["token"])

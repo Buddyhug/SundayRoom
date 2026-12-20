@@ -56,6 +56,11 @@ internet.
 - `prototype/PlaylistStudio.html` has an optional Cloud mode for runtime-only
   login, metadata and Studio-state load/publish, history, and restore. The room-token companion
   mode remains the default and works without cloud connectivity.
+- Browser Cloud requests use non-credentialed, local-origin-only CORS
+  preflight (`localhost`, loopback, or private LAN origins). Bearer tokens are
+  sent explicitly by the app; the service does not enable browser cookies or
+  credentialed CORS. Public-origin deployment still requires a hardened reverse
+  proxy and an explicit security review.
 
 Production gates remain open: TLS and hardened deployment, refresh-token
 recovery, rate limiting, audit/retention controls, household-member deletion

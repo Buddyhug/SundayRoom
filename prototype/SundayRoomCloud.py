@@ -30,6 +30,10 @@ MAX_STUDIO_CUSTOMIZATIONS = 5_000
 MAX_STUDIO_RULES = 500
 MAX_STUDIO_HISTORY = 20
 STUDIO_HEALTH_VALUES = {"auto", "healthy", "degraded", "offline"}
+LOCAL_ORIGIN = re.compile(
+    r"^https?://(?:localhost|127\.0\.0\.1|10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[0-1])(?:\.\d{1,3}){2})(?::\d{1,5})?$",
+    re.IGNORECASE,
+)
 
 
 class CloudError(ValueError):
@@ -833,12 +837,26 @@ class Handler(BaseHTTPRequestHandler):
         return
 
     def _send(self, status, value):
-        body = json.dumps(value, separators=(",", ":")).encode()
+        body = b"" if status == 204 else json.dumps(value, separators=(",", ":")).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        origin = self.headers.get("Origin", "")
+        if LOCAL_ORIGIN.fullmatch(origin):
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-SundayRoom-Household")
+            self.send_header("Access-Control-Max-Age", "600")
+            self.send_header("Vary", "Origin")
         self.end_headers()
-        self.wfile.write(body)
+        if body:
+            self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        path = urlparse(self.path).path.rstrip("/")
+        if path.startswith("/api/"):
+            return self._send(204, {})
+        return self._send(404, {"error": "not_found", "redacted": True})
 
     def _auth(self):
         value = self.headers.get("Authorization", "")
