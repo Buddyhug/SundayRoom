@@ -1,13 +1,40 @@
 import AVKit
+import Combine
 import SwiftUI
 
 @MainActor
 final class GameDayPlayer: ObservableObject {
     let player = AVPlayer()
+    @Published private(set) var captionLabels: [String] = []
+    @Published private(set) var captionsEnabled = false
 
     func play(_ url: URL) {
         player.replaceCurrentItem(with: AVPlayerItem(url: url))
+        refreshCaptionOptions()
         player.play()
+    }
+
+    func refreshCaptionOptions() {
+        guard let group = player.currentItem?.asset.mediaSelectionGroup(forMediaCharacteristic: .legible) else {
+            captionLabels = []
+            return
+        }
+        captionLabels = group.options.enumerated().map { index, option in
+            option.displayName.isEmpty ? "Caption \(index + 1)" : option.displayName
+        }
+    }
+
+    func selectCaption(index: Int?) {
+        guard let item = player.currentItem,
+              let group = item.asset.mediaSelectionGroup(forMediaCharacteristic: .legible) else { return }
+        guard let index else {
+            item.select(nil, in: group)
+            captionsEnabled = false
+            return
+        }
+        guard group.options.indices.contains(index) else { return }
+        item.select(group.options[index], in: group)
+        captionsEnabled = true
     }
 
     func stop() {
@@ -31,6 +58,7 @@ struct GameDayView: View {
     @State private var isImportingGuide = false
     @State private var statusMessage: String?
     @State private var showingPlayer = false
+    @State private var showingCaptions = false
     @State private var errorMessage: String?
     @FocusState private var focusedChannelID: String?
 
@@ -160,6 +188,9 @@ struct GameDayView: View {
                     showingPlayer = false
                 }
             }
+            .sheet(isPresented: $showingCaptions) {
+                captionPicker
+            }
         }
     }
 
@@ -189,6 +220,11 @@ struct GameDayView: View {
             Text("Sample scores")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            Button("Audio & captions") {
+                playback.refreshCaptionOptions()
+                showingCaptions = true
+            }
+            .buttonStyle(.borderedProminent)
         }
         .padding(22)
         .frame(maxHeight: .infinity, alignment: .topLeading)
@@ -203,6 +239,35 @@ struct GameDayView: View {
         .foregroundStyle(color)
     }
 
+    private var captionPicker: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Audio & captions")
+                .font(.title.bold())
+            Text("Caption choices apply to the current AVPlayer item without retuning.")
+                .foregroundStyle(.secondary)
+            Button("Captions off") {
+                playback.selectCaption(index: nil)
+                showingCaptions = false
+            }
+            .buttonStyle(.bordered)
+            ForEach(Array(playback.captionLabels.enumerated()), id: \.offset) { index, label in
+                Button(label) {
+                    playback.selectCaption(index: index)
+                    showingCaptions = false
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            if playback.captionLabels.isEmpty {
+                Text("No provider caption tracks are advertised for this stream.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(48)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(roomHex: room.background))
+        .tint(accent)
+    }
+
     private var playerCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(guide.playingChannel.map { "Watching \($0.name)" } ?? "No channel playing")
@@ -212,6 +277,10 @@ struct GameDayView: View {
                     .frame(height: 230)
                 HStack {
                     Button("Expand") { showingPlayer = true }
+                    Button("Captions") {
+                        playback.refreshCaptionOptions()
+                        showingCaptions = true
+                    }
                     Button("Stop") {
                         playback.stop()
                         guide.stop()

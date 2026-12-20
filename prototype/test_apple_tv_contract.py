@@ -15,6 +15,10 @@ class AppleTvContractTests(unittest.TestCase):
         self.assertTrue(checks["apple_tv_expanded_matchup_sidebar"])
         self.assertTrue(checks["apple_tv_expanded_player_reuses_owner"])
 
+    def test_native_caption_selection_stays_on_current_item(self):
+        checks = {check["name"]: check["ok"] for check in source_checks(ROOT)}
+        self.assertTrue(checks["apple_tv_native_caption_selection"])
+
 
 if __name__ == "__main__":
     unittest.main()
