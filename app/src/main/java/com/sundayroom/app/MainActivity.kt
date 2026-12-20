@@ -4931,6 +4931,8 @@ class MainActivity : Activity() {
                     contentId = contentId,
                     customName = nameInput.text?.toString()?.trim()?.takeUnless { it.isNullOrBlank() },
                     customGroup = groupInput.text?.toString()?.trim()?.takeUnless { it.isNullOrBlank() },
+                    customLogoUrl = existing?.customLogoUrl,
+                    guideChannelId = existing?.guideChannelId,
                     hidden = hiddenCheck.isChecked,
                     favorite = existing?.favorite == true,
                     updatedAtMs = System.currentTimeMillis()
