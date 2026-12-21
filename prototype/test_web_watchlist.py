@@ -20,7 +20,7 @@ class WebWatchlistContractTests(unittest.TestCase):
     def test_profile_switch_does_not_touch_playback(self):
         self.assertIn("function switchProfile(profileId)", HTML)
         self.assertIn("watchlist=loadProfileWatchlist()", HTML)
-        self.assertIn("custom=loadProfileValue('channels',[])", HTML)
+        self.assertIn("custom=normalizePersonalChannels(loadProfileValue('channels',[]))", HTML)
         self.assertIn("progress=loadProfileValue('progress',{})", HTML)
         self.assertIn("rebuildGuide()", HTML)
         self.assertNotIn("switchProfile(profileId);.*watch", HTML)
@@ -40,10 +40,15 @@ class WebWatchlistContractTests(unittest.TestCase):
         self.assertIn("syncWebProgress", HTML)
         self.assertIn("/api/v1/sync/pull", HTML)
         self.assertIn("/api/v1/sync/push", HTML)
-        self.assertIn("stable My List IDs, watch progress, and reset markers", HTML)
+        self.assertIn("stable My List IDs, watch progress, reset markers, and personal channel definitions", HTML)
         self.assertIn("scope:'WATCH_PROGRESS'", HTML)
         self.assertIn("pendingProgressResetAtMs", HTML)
         self.assertIn("resetWebProgress", HTML)
+        self.assertIn("entityType:'CHANNEL_CUSTOMIZATION'", HTML)
+        self.assertIn("channelSyncPayload", HTML)
+        self.assertIn("channelCursor", HTML)
+        self.assertIn("channelFromRemoteChange", HTML)
+        self.assertNotIn("channelSyncPayload=channel=>`sundayroom.v1|channel|${encodeSyncText(JSON.stringify({id:channel.id,name:channel.name,items:channel.items}))}`", HTML)
         self.assertIn("$('webCloudPassword').value=''", HTML)
         self.assertNotIn("save('webCloud", HTML)
 
@@ -65,7 +70,7 @@ class WebWatchlistContractTests(unittest.TestCase):
 
     def test_my_list_renders_stable_id_matches(self):
         self.assertIn("watchlist.forEach(id=>{const t=catalog.find(v=>v.id===id)", HTML)
-        self.assertIn("My List and watch progress are saved per profile.", HTML)
+        self.assertIn("My List, watch progress, and personal channels are saved per profile.", HTML)
 
     def test_progress_reset_is_profile_scoped_and_does_not_touch_player(self):
         self.assertIn("id=\"webResetProgress\"", HTML)
