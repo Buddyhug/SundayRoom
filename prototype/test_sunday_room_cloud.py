@@ -176,6 +176,44 @@ class CloudContractTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertEqual(error["error"], "")
 
+    def test_profile_safe_channel_progress_and_reset_round_trip(self):
+        _, session = self.register("profile-state")
+        channel_payload = "sundayroom.v1|channel|" + json.dumps({
+            "id": "channel:fixture",
+            "name": "Sunday Favorites",
+            "items": ["sr1:media:series:1", "sr1:media:movie:2"],
+        }, separators=(",", ":")).encode().hex()
+        changes = [
+            {
+                "apiVersion": "sundayroom.v1", "entityType": "CHANNEL_CUSTOMIZATION",
+                "entityId": "channel:fixture", "profileId": "home",
+                "version": {"revision": 1, "changedAtMs": 100, "deviceId": "browser"},
+                "payload": channel_payload, "deletedAtMs": None,
+            },
+            {
+                "apiVersion": "sundayroom.v1", "entityType": "WATCH_STATE",
+                "entityId": "progress:sr1:media:series:1", "profileId": "home",
+                "version": {"revision": 2, "changedAtMs": 101, "deviceId": "browser"},
+                "payload": "sundayroom.v1|progress|sr1:media:series:1|2", "deletedAtMs": None,
+            },
+        ]
+        status, pushed = self.request("POST", "/api/v1/sync/push", {
+            "profileId": "home", "changes": changes, "resets": [{
+                "profileId": "home", "scope": "WATCH_PROGRESS", "resetAtMs": 200,
+                "issuedAtMs": 201, "deviceId": "browser",
+            }],
+        }, session["token"], session["householdId"])
+        self.assertEqual(status, 200)
+        self.assertEqual(len(pushed["acknowledgedChanges"]), 2)
+        self.assertEqual(pushed["acknowledgedResets"][0]["scope"], "WATCH_PROGRESS")
+        status, pulled = self.request("POST", "/api/v1/sync/pull", {
+            "profileId": "home", "cursor": 0,
+        }, session["token"], session["householdId"])
+        self.assertEqual(status, 200)
+        self.assertEqual({item["entityType"] for item in pulled["changes"]}, {"CHANNEL_CUSTOMIZATION", "WATCH_STATE"})
+        self.assertEqual(pulled["resets"][0]["scope"], "WATCH_PROGRESS")
+        self.assertTrue(all("://" not in item["payload"] for item in pulled["changes"]))
+
     def test_backup_stores_only_encrypted_envelope(self):
         _, session = self.register("backup")
         backup = {
