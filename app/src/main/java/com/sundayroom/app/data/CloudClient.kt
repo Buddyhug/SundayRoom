@@ -297,6 +297,58 @@ class CloudClient(
         }
     }
 
+    fun listBackups(session: CloudSession): List<CloudBackupMetadata> {
+        val values = request("GET", "/api/v1/backups", null, session).getJSONArray("backups")
+        return buildList {
+            for (index in 0 until values.length()) {
+                val value = values.getJSONObject(index)
+                add(
+                    CloudBackupMetadata(
+                        backupId = value.getString("backupId"),
+                        algorithm = value.getString("algorithm"),
+                        keyRef = value.getString("keyRef"),
+                        createdAtMs = value.getLong("createdAtMs")
+                    )
+                )
+            }
+        }
+    }
+
+    fun uploadBackup(session: CloudSession, backup: CloudBackupEnvelope): String {
+        val response = request(
+            "POST",
+            "/api/v1/backups",
+            JSONObject()
+                .put("backupId", backup.backupId)
+                .put("algorithm", backup.algorithm)
+                .put("keyRef", backup.keyRef)
+                .put("ciphertextBase64", backup.ciphertextBase64)
+                .put("createdAtMs", backup.createdAtMs),
+            session,
+            maxResponseChars = MAX_BACKUP_RESPONSE_CHARS
+        )
+        require(response.optBoolean("stored", false)) { "cloud backup was not stored" }
+        return response.getString("backupId")
+    }
+
+    fun downloadBackup(session: CloudSession, backupId: String): CloudBackupEnvelope {
+        requireCloudIdentifier(backupId, "backupId", 100)
+        val value = request(
+            "GET",
+            "/api/v1/backups/$backupId",
+            null,
+            session,
+            maxResponseChars = MAX_BACKUP_RESPONSE_CHARS
+        )
+        return CloudBackupEnvelope(
+            backupId = value.getString("backupId"),
+            algorithm = value.getString("algorithm"),
+            keyRef = value.getString("keyRef"),
+            ciphertextBase64 = value.getString("ciphertextBase64"),
+            createdAtMs = value.getLong("createdAtMs")
+        )
+    }
+
     fun studioState(session: CloudSession): CloudStudioState = parseStudioState(
         request("GET", "/api/v1/studio/state", null, session)
     )
@@ -395,7 +447,8 @@ class CloudClient(
         method: String,
         path: String,
         body: JSONObject?,
-        session: CloudSession? = null
+        session: CloudSession? = null,
+        maxResponseChars: Int = MAX_RESPONSE_CHARS
     ): JSONObject {
         val connection = try {
             connectionFactory(URL(baseUrl.toString().trimEnd('/') + path)).apply {
@@ -427,7 +480,7 @@ class CloudClient(
             val responseCode = connection.responseCode
             val responseText = try {
                 val stream = if (responseCode in 200..299) connection.inputStream else connection.errorStream
-                stream?.bufferedReader()?.use { it.readText().take(MAX_RESPONSE_CHARS) }.orEmpty()
+                stream?.bufferedReader()?.use { it.readText().take(maxResponseChars) }.orEmpty()
             } catch (_: IOException) {
                 ""
             }
@@ -603,6 +656,7 @@ class CloudClient(
         const val DEFAULT_CONNECT_TIMEOUT_MS = 2_000
         const val DEFAULT_READ_TIMEOUT_MS = 3_000
         const val MAX_RESPONSE_CHARS = 64 * 1024
+        const val MAX_BACKUP_RESPONSE_CHARS = EncryptedBackupCodec.MAX_PAYLOAD_BYTES * 3
 
         fun validateBaseUrl(url: URL): URL {
             require(url.protocol.lowercase() in setOf("http", "https")) {

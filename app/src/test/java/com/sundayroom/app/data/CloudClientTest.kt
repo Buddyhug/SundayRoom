@@ -4,6 +4,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -279,6 +280,62 @@ class CloudClientTest {
     }
 
     @Test
+    fun cloudBackupListUploadAndDownloadStayHouseholdScoped() {
+        val responses = ArrayDeque(
+            listOf(
+                JSONObject()
+                    .put("apiVersion", SUNDAY_ROOM_API_V1)
+                    .put("backups", JSONArray().put(
+                        JSONObject()
+                            .put("backupId", "backup-1")
+                            .put("algorithm", "AES-256-GCM")
+                            .put("keyRef", "shield-key")
+                            .put("createdAtMs", 10)
+                    ))
+                    .toString(),
+                JSONObject()
+                    .put("apiVersion", SUNDAY_ROOM_API_V1)
+                    .put("backupId", "backup-1")
+                    .put("stored", true)
+                    .toString(),
+                JSONObject()
+                    .put("apiVersion", SUNDAY_ROOM_API_V1)
+                    .put("backupId", "backup-1")
+                    .put("algorithm", "AES-256-GCM")
+                    .put("keyRef", "shield-key")
+                    .put("ciphertextBase64", "A".repeat(40))
+                    .put("createdAtMs", 10)
+                    .toString()
+            )
+        )
+        val connections = mutableListOf<RecordingConnection>()
+        val client = CloudClient(URL("https://cloud.test")) { url ->
+            RecordingConnection(url, responses.removeFirst()).also(connections::add)
+        }
+        val session = CloudSession.fromAccountResponse(
+            JSONObject().put("apiVersion", SUNDAY_ROOM_API_V1).put("token", "runtime-token").put("householdId", "home")
+        )
+        val backup = CloudBackupEnvelope("backup-1", "AES-256-GCM", "shield-key", "A".repeat(40), 10)
+
+        assertEquals("backup-1", client.listBackups(session).single().backupId)
+        assertEquals("backup-1", client.uploadBackup(session, backup))
+        assertEquals(backup, client.downloadBackup(session, "backup-1"))
+        assertEquals("home", connections[1].requestProperty("X-SundayRoom-Household"))
+        assertTrue(connections[1].requestBody().contains("ciphertextBase64"))
+        assertFalse(connections[1].requestBody().contains("runtime-token"))
+        assertEquals("/api/v1/backups/backup-1", connections[2].url.path)
+        session.clear()
+    }
+
+    @Test
+    fun cloudBackupRejectsUrlsAndUnsupportedAlgorithmsBeforeTransport() {
+        assertFails { CloudBackupMetadata("backup-1", "AES-128-GCM", "shield-key", 1) }
+        assertFails { CloudBackupMetadata("backup-1", "AES-256-GCM", "https://key", 1) }
+        assertFails { CloudBackupEnvelope("backup-1", "AES-256-GCM", "shield-key", "too-short", 1) }
+        assertFails { CloudBackupEnvelope("backup-1", "AES-256-GCM", "shield-key", "A".repeat(40), -1) }
+    }
+
+    @Test
     fun cloudSessionTransportUsesEphemeralTokenAndStopsAfterClear() {
         val session = CloudSession.fromDeviceResponse(
             JSONObject()
@@ -355,5 +412,13 @@ class CloudClientTest {
         override fun encode(payload: String): String = payload
 
         override fun decode(encoded: String): String = encoded
+    }
+
+    private fun assertFails(block: () -> Unit) {
+        try {
+            block()
+            throw AssertionError("expected validation failure")
+        } catch (_: IllegalArgumentException) {
+        }
     }
 }

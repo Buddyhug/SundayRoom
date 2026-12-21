@@ -56,6 +56,39 @@ data class EncryptedBackupMetadata(
     }
 }
 
+data class CloudBackupMetadata(
+    val backupId: String,
+    val algorithm: String,
+    val keyRef: String,
+    val createdAtMs: Long
+) {
+    init {
+        requireSafeCloudBackupIdentifier(backupId, "backupId")
+        require(algorithm == "AES-256-GCM") { "unsupported cloud backup algorithm" }
+        requireSafeCloudBackupKeyRef(keyRef)
+        require(createdAtMs >= 0L) { "createdAtMs must not be negative" }
+    }
+}
+
+data class CloudBackupEnvelope(
+    val backupId: String,
+    val algorithm: String,
+    val keyRef: String,
+    val ciphertextBase64: String,
+    val createdAtMs: Long
+) {
+    init {
+        requireSafeCloudBackupIdentifier(backupId, "backupId")
+        require(algorithm == "AES-256-GCM") { "unsupported cloud backup algorithm" }
+        requireSafeCloudBackupKeyRef(keyRef)
+        require(
+            ciphertextBase64.length in 32..(EncryptedBackupCodec.MAX_PAYLOAD_BYTES * 3) &&
+                ciphertextBase64.matches(Regex("[A-Za-z0-9+/=_-]+"))
+        ) { "cloud backup ciphertext is invalid or too large" }
+        require(createdAtMs >= 0L) { "createdAtMs must not be negative" }
+    }
+}
+
 interface EncryptedBackupStore {
     fun put(artifact: EncryptedBackupArtifact, nowMs: Long)
 
@@ -144,5 +177,12 @@ private fun requireSafeCloudBackupIdentifier(value: String, fieldName: String) {
     require(value.length <= 160) { "$fieldName must be 160 characters or fewer" }
     require(!value.contains("://") && value.none(Char::isISOControl)) {
         "$fieldName must not contain a URL or control characters"
+    }
+}
+
+private fun requireSafeCloudBackupKeyRef(value: String) {
+    require(value.isNotBlank() && value.length <= 160) { "keyRef must be bounded and non-blank" }
+    require(!value.contains("://") && value.none(Char::isISOControl)) {
+        "keyRef must not contain a URL or control characters"
     }
 }
