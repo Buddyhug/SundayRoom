@@ -40,7 +40,10 @@ class WebWatchlistContractTests(unittest.TestCase):
         self.assertIn("syncWebProgress", HTML)
         self.assertIn("/api/v1/sync/pull", HTML)
         self.assertIn("/api/v1/sync/push", HTML)
-        self.assertIn("stable My List IDs and watch progress", HTML)
+        self.assertIn("stable My List IDs, watch progress, and reset markers", HTML)
+        self.assertIn("scope:'WATCH_PROGRESS'", HTML)
+        self.assertIn("pendingProgressResetAtMs", HTML)
+        self.assertIn("resetWebProgress", HTML)
         self.assertIn("$('webCloudPassword').value=''", HTML)
         self.assertNotIn("save('webCloud", HTML)
 
@@ -63,6 +66,12 @@ class WebWatchlistContractTests(unittest.TestCase):
     def test_my_list_renders_stable_id_matches(self):
         self.assertIn("watchlist.forEach(id=>{const t=catalog.find(v=>v.id===id)", HTML)
         self.assertIn("My List and watch progress are saved per profile.", HTML)
+
+    def test_progress_reset_is_profile_scoped_and_does_not_touch_player(self):
+        self.assertIn("id=\"webResetProgress\"", HTML)
+        self.assertIn("saveProfileValue('progress',progress)", HTML)
+        self.assertIn("playback stayed local", HTML)
+        self.assertNotIn("resetWebProgress();stopRedZone", HTML)
 
 
 if __name__ == "__main__":
