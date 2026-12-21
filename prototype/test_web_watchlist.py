@@ -31,12 +31,16 @@ class WebWatchlistContractTests(unittest.TestCase):
         self.assertIn("saveProfileValue('channels',custom)", HTML)
         self.assertIn("const loadProfileValue=(key,fallback)=>", HTML)
 
-    def test_optional_cloud_sync_uses_watchlist_entities_only(self):
+    def test_optional_cloud_sync_uses_profile_safe_entities(self):
         self.assertIn("const webCloud={baseUrl:'',token:'',householdId:'',cursor:0", HTML)
         self.assertIn("entityType:'WATCHLIST'", HTML)
+        self.assertIn("entityType:'WATCH_STATE'", HTML)
+        self.assertIn("progressEntityId", HTML)
+        self.assertIn("progressSyncPayload", HTML)
+        self.assertIn("syncWebProgress", HTML)
         self.assertIn("/api/v1/sync/pull", HTML)
         self.assertIn("/api/v1/sync/push", HTML)
-        self.assertIn("Syncs only this profile stable My List IDs.", HTML)
+        self.assertIn("stable My List IDs and watch progress", HTML)
         self.assertIn("$('webCloudPassword').value=''", HTML)
         self.assertNotIn("save('webCloud", HTML)
 
@@ -58,7 +62,7 @@ class WebWatchlistContractTests(unittest.TestCase):
 
     def test_my_list_renders_stable_id_matches(self):
         self.assertIn("watchlist.forEach(id=>{const t=catalog.find(v=>v.id===id)", HTML)
-        self.assertIn("My List is saved per profile.", HTML)
+        self.assertIn("My List and watch progress are saved per profile.", HTML)
 
 
 if __name__ == "__main__":
